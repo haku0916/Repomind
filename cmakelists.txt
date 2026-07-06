@@ -1,0 +1,53 @@
+cmake_minimum_required(VERSION 3.19)
+project(RepoMind LANGUAGES CXX)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets)
+
+qt_standard_project_setup()
+
+qt_add_executable(RepoMind
+    WIN32 MACOSX_BUNDLE
+    src/main.cpp
+    src/mainwindow.cpp
+    src/mainwindow.h
+    src/mainwindow.ui
+    src/domain/repository.h src/domain/repository.cpp
+    src/domain/commit.h src/domain/commit.cpp
+    src/domain/branch.h src/domain/branch.cpp
+    src/domain/filechange.h src/domain/filechange.cpp
+    src/domain/diff.h src/domain/diff.cpp
+    src/infrastructure/result.h
+    src/infrastructure/gitcommandexecutor.h src/infrastructure/gitcommandexecutor.cpp
+    src/infrastructure/logger.h src/infrastructure/logger.cpp
+    src/services/settingsservice.h src/services/settingsservice.cpp
+    src/services/gitservice.h src/services/gitservice.cpp
+    src/services/gittaskrunner.h src/services/gittaskrunner.cpp
+
+
+
+)
+
+target_include_directories(RepoMind PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_link_libraries(RepoMind
+    PRIVATE
+        Qt::Core
+        Qt::Widgets
+)
+
+include(GNUInstallDirs)
+
+install(TARGETS RepoMind
+    BUNDLE  DESTINATION .
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+)
+
+qt_generate_deploy_app_script(
+    TARGET RepoMind
+    OUTPUT_SCRIPT deploy_script
+    NO_UNSUPPORTED_PLATFORM_ERROR
+)
+install(SCRIPT ${deploy_script})
