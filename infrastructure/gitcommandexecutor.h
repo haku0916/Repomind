@@ -1,0 +1,107 @@
+#ifndef GITCOMMANDEXECUTOR_H
+#define GITCOMMANDEXECUTOR_H
+
+#include "result.h"
+
+#include <QString>
+#include <QStringList>
+
+class GitCommandExecutor
+{
+public:
+    // 保存一次 Git 命令执行后的完整结果
+    struct CommandResult {
+        // Git 进程退出码，0 通常表示成功
+        int exitCode = -1;
+
+        // 标准输出内容，例如 git status 的正常输出
+        QString standardOutput;
+
+        // 标准错误内容，例如 Git 报错信息
+        QString standardError;
+
+        // 判断命令是否执行成功
+        bool isSuccess() const
+        {
+            return exitCode == 0;
+        }
+
+        // 返回优先用于展示的消息
+        QString message() const
+        {
+            if (!standardError.trimmed().isEmpty()) {
+                return standardError.trimmed();
+            }
+
+            return standardOutput.trimmed();
+        }
+    };
+
+public:
+    // 创建 Git 命令执行器，默认使用系统 PATH 中的 git
+    GitCommandExecutor();
+
+    // 返回当前使用的 git 可执行文件路径
+    QString gitExecutablePath() const;
+
+    // 设置 git 可执行文件路径，例如 "git" 或 "C:/Program Files/Git/bin/git.exe"
+    void setGitExecutablePath(const QString& gitExecutablePath);
+
+    // 返回命令超时时间，单位毫秒
+    int timeoutMs() const;
+
+    // 设置命令超时时间，单位毫秒
+    void setTimeoutMs(int timeoutMs);
+
+    // 检查当前机器是否可以执行 git 命令
+    Result<void> checkGitAvailable() const;
+
+    // 在指定工作目录执行 git 命令
+    Result<CommandResult> run(const QStringList& arguments,
+                              const QString& workingDirectory = QString()) const;
+
+    // 判断指定路径是否是 Git 仓库
+    Result<bool> isRepository(const QString& repositoryPath) const;
+
+    // 获取当前分支名；detached HEAD 时可能返回空字符串
+    Result<QString> currentBranch(const QString& repositoryPath) const;
+
+    // 获取仓库根目录路径
+    Result<QString> repositoryRoot(const QString& repositoryPath) const;
+
+    // 获取指定 remote 的 URL，默认 remote 是 origin
+    Result<QString> remoteUrl(const QString& repositoryPath,
+                              const QString& remoteName = QStringLiteral("origin")) const;
+
+    // 获取工作区状态的 porcelain 输出
+    Result<QString> statusPorcelain(const QString& repositoryPath) const;
+
+    // 获取指定文件或整个仓库的 diff 文本
+    Result<QString> diff(const QString& repositoryPath,
+                         const QString& filePath = QString()) const;
+
+    // 获取提交历史文本输出
+    Result<QString> log(const QString& repositoryPath,
+                        int maxCount = 100) const;
+
+    // 暂存一个文件
+    Result<void> stageFile(const QString& repositoryPath,
+                           const QString& filePath) const;
+
+    // 取消暂存一个文件
+    Result<void> unstageFile(const QString& repositoryPath,
+                             const QString& filePath) const;
+
+    // 创建一次提交
+    Result<void> commit(const QString& repositoryPath,
+                        const QString& message) const;
+
+private:
+    // git 可执行文件路径
+    QString m_gitExecutablePath;
+
+    // 命令超时时间，单位毫秒
+    int m_timeoutMs;
+};
+
+#endif // GITCOMMANDEXECUTOR_H
