@@ -1,5 +1,7 @@
 #include "repositorylistmodel.h"
 
+#include "domain/gittypes.h"
+
 #include <QDateTime>
 #include <Qt>
 
@@ -53,11 +55,11 @@ QVariant RepositoryListModel::data(const QModelIndex& index, int role) const
     case ProviderRole:
         return static_cast<int>(repository.provider());
     case ProviderTextRole:
-        return Repository::providerToString(repository.provider());
+        return GitTypes::toString(repository.provider());
     case StateRole:
         return static_cast<int>(repository.state());
     case StateTextRole:
-        return Repository::stateToString(repository.state());
+        return GitTypes::toString(repository.state());
     case LastOpenedAtRole:
         return repository.lastOpenedAt();
     case FavoriteRole:

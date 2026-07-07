@@ -1,0 +1,83 @@
+我已经完整阅读了全部文件。下面是对 repository.h/.cpp 和 commit.h/.cpp 的修改建议，目标是复用 gittypes.h 中已有的枚举类和工具函数，消除重复定义。
+
+一、repository.h/.cpp 修改建议
+1. 枚举 Repository::Provider → 复用 GitTypes::RemoteProvider
+重复情况：两个枚举完全一致（Unknown, GitHub, GitLab, Bitbucket, Other），且 Repository::providerFromRemoteUrl() 和 GitTypes::remoteProviderFromUrl() 的实现逻辑完全相同。
+
+建议改动：
+
+位置	当前代码	建议改为
+repository.h:11-17	enum class Provider { Unknown, GitHub, GitLab, Bitbucket, Other };	删除整个枚举定义
+repository.h:52	Provider provider() const;	GitTypes::RemoteProvider provider() const;
+repository.h:53	void setProvider(Provider provider);	void setProvider(GitTypes::RemoteProvider provider);
+repository.h:73-74	static Provider providerFromRemoteUrl(...); static QString providerToString(...);	删除这两个静态方法声明（用 GitTypes 版本替代）
+repository.h:91	Provider m_provider;	GitTypes::RemoteProvider m_provider = GitTypes::RemoteProvider::Unknown;
+repository.cpp:7	m_provider(Provider::Unknown)	m_provider(GitTypes::RemoteProvider::Unknown)
+repository.cpp:100-103	m_provider = providerFromRemoteUrl(m_remoteUrl);	m_provider = GitTypes::remoteProviderFromUrl(m_remoteUrl);
+repository.cpp:106-114	Repository::Provider Repository::provider() / setProvider(Provider)	类型改为 GitTypes::RemoteProvider
+repository.cpp:163	m_provider == Provider::GitHub	m_provider == GitTypes::RemoteProvider::GitHub
+repository.cpp:195-216	Repository::providerFromRemoteUrl() 整个函数体	删除（用 GitTypes::remoteProviderFromUrl 替代）
+repository.cpp:218-233	Repository::providerToString() 整个函数体	删除（用 GitTypes::toString(GitTypes::RemoteProvider) 替代）
+还需要 #include "domain/gittypes.h"。
+
+2. 枚举 Repository::State → 复用 GitTypes::RepositoryState
+重复情况：Repository::State 只有 4 个值（Unknown, Ready, Missing, NotGitRepository），GitTypes::RepositoryState 有 10 个值，是前者的超集。改用 GitTypes::RepositoryState 不仅能消除重复，还让 Repository 可以表达更丰富的仓库状态（BareRepository, DetachedHead, Merging, Rebasing 等），这对后续功能扩展很有价值。
+
+建议改动：
+
+位置	当前代码	建议改为
+repository.h:19-24	enum class State { Unknown, Ready, Missing, NotGitRepository };	删除整个枚举定义
+repository.h:55	State state() const;	GitTypes::RepositoryState state() const;
+repository.h:56	void setState(State state);	void setState(GitTypes::RepositoryState state);
+repository.h:75	static QString stateToString(State state);	删除声明
+repository.h:92	State m_state;	GitTypes::RepositoryState m_state = GitTypes::RepositoryState::Unknown;
+repository.cpp:8	m_state(State::Unknown)	m_state(GitTypes::RepositoryState::Unknown)
+repository.cpp:116-124	Repository::State Repository::state() / setState(State)	类型改为 GitTypes::RepositoryState
+repository.cpp:148	m_state == State::Ready	m_state == GitTypes::RepositoryState::Ready
+repository.cpp:158	m_state == State::Missing	m_state == GitTypes::RepositoryState::Missing
+repository.cpp:235-248	Repository::stateToString() 整个函数体	删除（用 GitTypes::toString(GitTypes::RepositoryState) 替代）
+gitservice.cpp:261	repository.setState(Repository::State::Ready);	repository.setState(GitTypes::RepositoryState::Ready);
+⚠️ 注意：GitTypes::RepositoryState 比旧的 State 多出 6 个枚举值。如果项目中有 switch 语句对 State 做穷举匹配，需要补充 case 分支或 default 处理。就当前代码而言，Repository 内部只设置 Ready/Missing/Unknown，GitService 只设置 Ready，额外的枚举值不会产生运行时问题。
+
+3. 静态方法 Repository::normalizePath — 建议保留不动
+Repository::normalizePath() 的实现与 GitTypes::normalizePath() 有本质差异：
+
+方面	Repository::normalizePath	GitTypes::normalizePath
+实现	QDir::cleanPath(QDir(path).absolutePath())	path.trimmed().replace('\\', '/')
+语义	将路径解析为绝对路径（用于仓库标识）	简单清理路径分隔符（用于 Git 内部路径）
+用途	作为 Repository 的唯一标识 m_id	规范化 diff 输出中的文件路径
+两者不可互换，建议保持现状，但可考虑在注释中说明两者的职责边界。
+
+二、commit.h/.cpp 修改建议
+1. 静态方法 Commit::shortHashFromHash → 复用 GitTypes::shortHash
+重复情况：两个函数的实现完全一致（截取前 N 个字符）。
+
+位置	当前代码	建议改为
+commit.h:64	static QString shortHashFromHash(const QString& hash, int length = 7);	删除声明
+commit.cpp:28-31	return shortHashFromHash(m_hash, length);	return GitTypes::shortHash(m_hash, length);
+commit.cpp:228-237	Commit::shortHashFromHash() 整个函数体	删除
+同时需要 #include "domain/gittypes.h"。
+
+2. Commit 类本身没有自定义枚举需要替换
+Commit 类不包含枚举定义（没有 enum class），因此这个文件的改动范围较小。
+
+三、汇总对照表
+当前重复定义	所在文件	建议操作
+Repository::Provider	repository.h:11-17	删除，改用 GitTypes::RemoteProvider
+Repository::State	repository.h:19-24	删除，改用 GitTypes::RepositoryState
+Repository::providerFromRemoteUrl()	repository.cpp:195-216	删除，改用 GitTypes::remoteProviderFromUrl()
+Repository::providerToString()	repository.cpp:218-233	删除，改用 GitTypes::toString(RemoteProvider)
+Repository::stateToString()	repository.cpp:235-248	删除，改用 GitTypes::toString(RepositoryState)
+Commit::shortHashFromHash()	commit.cpp:228-237	删除，改用 GitTypes::shortHash()
+Repository::normalizePath()	repository.cpp:175-183	⚠️ 保留（语义不同：绝对路径 vs 分隔符规范化）
+四、同级文件中也存在的重复（供参考，非本次修改范围）
+虽然你只要求看 repository 和 commit，但以下重复也值得注意，遵循相同原则即可：
+
+Branch::Type ↔ GitTypes::BranchType
+FileChange::Status ↔ GitTypes::FileStatus
+FileChange::StageState ↔ GitTypes::StageState
+DiffLine::Type ↔ GitTypes::DiffLineType
+Branch::shortNameFromRef ↔ GitTypes::shortRefName
+FileDiff::cleanGitPath ↔ GitTypes::cleanDiffPath
+FileChange::cleanPath ↔ GitTypes::normalizePath（这两个语义一致，可统一）
+这些都是同样模式的重复——每个 domain 类内部定义了自己的枚举和工具函数，与 gittypes.h 中的定义完全或基本等价。建议在全项目范围内统一消除。

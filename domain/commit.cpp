@@ -1,5 +1,7 @@
 #include "commit.h"
 
+#include "gittypes.h"
+
 Commit::Commit()
 {
 }
@@ -27,7 +29,7 @@ void Commit::setHash(const QString& hash)
 
 QString Commit::shortHash(int length) const
 {
-    return shortHashFromHash(m_hash, length);
+    return GitTypes::shortHash(m_hash, length);
 }
 
 QString Commit::summary() const
@@ -223,17 +225,6 @@ QString Commit::displayDate(const QString& format) const
     }
 
     return m_authorDate.toString(format);
-}
-
-QString Commit::shortHashFromHash(const QString& hash, int length)
-{
-    const QString cleanHash = hash.trimmed();
-
-    if (length <= 0 || cleanHash.length() <= length) {
-        return cleanHash;
-    }
-
-    return cleanHash.left(length);
 }
 
 QString Commit::summaryFromMessage(const QString& message)

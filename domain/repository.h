@@ -5,24 +5,10 @@
 #include <QMetaType>
 #include <QString>
 
+#include "gittypes.h"
+
 class Repository
 {
-public:
-    enum class Provider {
-        Unknown,
-        GitHub,
-        GitLab,
-        Bitbucket,
-        Other
-    };
-
-    enum class State {
-        Unknown,
-        Ready,
-        Missing,
-        NotGitRepository
-    };
-
 public:
     Repository();
     explicit Repository(const QString& localPath);
@@ -49,11 +35,11 @@ public:
     QString remoteUrl() const;
     void setRemoteUrl(const QString& remoteUrl);
 
-    Provider provider() const;
-    void setProvider(Provider provider);
+    GitTypes::RemoteProvider provider() const;
+    void setProvider(GitTypes::RemoteProvider provider);
 
-    State state() const;
-    void setState(State state);
+    GitTypes::RepositoryState state() const;
+    void setState(GitTypes::RepositoryState state);
 
     QDateTime lastOpenedAt() const;
     void setLastOpenedAt(const QDateTime& lastOpenedAt);
@@ -70,9 +56,6 @@ public:
 
     static QString normalizePath(const QString& path);
     static QString nameFromPath(const QString& path);
-    static Provider providerFromRemoteUrl(const QString& remoteUrl);
-    static QString providerToString(Provider provider);
-    static QString stateToString(State state);
 
     bool operator==(const Repository& other) const;
     bool operator!=(const Repository& other) const;
@@ -88,8 +71,8 @@ private:
     QString m_remoteName;
     QString m_remoteUrl;
 
-    Provider m_provider;
-    State m_state;
+    GitTypes::RemoteProvider m_provider;
+    GitTypes::RepositoryState m_state;
 
     QDateTime m_lastOpenedAt;
     bool m_favorite;

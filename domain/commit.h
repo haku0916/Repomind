@@ -61,7 +61,6 @@ public:
     QString displayAuthor() const;
     QString displayDate(const QString& format = QStringLiteral("yyyy-MM-dd HH:mm")) const;
 
-    static QString shortHashFromHash(const QString& hash, int length = 7);
     static QString summaryFromMessage(const QString& message);
     static QString bodyFromMessage(const QString& message);
 
