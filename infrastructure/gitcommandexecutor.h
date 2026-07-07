@@ -53,10 +53,10 @@ public:
     // 设置命令超时时间，单位毫秒
     void setTimeoutMs(int timeoutMs);
 
-    // 检查当前机器是否可以执行 git 命令
+    // 检查当前机器是否可以执行 git 命令；失败时 Result::error() 包含结构化错误信息
     Result<void> checkGitAvailable() const;
 
-    // 在指定工作目录执行 git 命令
+    // 在指定工作目录执行 git 命令；进程启动失败或超时时返回结构化错误
     Result<CommandResult> run(const QStringList& arguments,
                               const QString& workingDirectory = QString()) const;
 

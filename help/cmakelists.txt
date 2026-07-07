@@ -8,9 +8,9 @@ qt_standard_project_setup()
 qt_add_executable(RepoMind
     WIN32 MACOSX_BUNDLE
     src/main.cpp
-    src/mainwindow.cpp
-    src/mainwindow.h
-    src/mainwindow.ui
+    src/ui/mainwindow.cpp
+    src/ui/mainwindow.h
+    src/ui/mainwindow.ui
     src/domain/repository.h src/domain/repository.cpp
     src/domain/commit.h src/domain/commit.cpp
     src/domain/branch.h src/domain/branch.cpp
@@ -22,6 +22,15 @@ qt_add_executable(RepoMind
     src/services/settingsservice.h src/services/settingsservice.cpp
     src/services/gitservice.h src/services/gitservice.cpp
     src/services/gittaskrunner.h src/services/gittaskrunner.cpp
+    src/models/repositorylistmodel.h src/models/repositorylistmodel.cpp
+    src/models/filechangemodel.h src/models/filechangemodel.cpp
+    src/models/commithistorymodel.h src/models/commithistorymodel.cpp
+    src/app/application.h src/app/application.cpp
+    src/app/appcontext.h src/app/appcontext.cpp
+    src/ui/repositorysidebar.h src/ui/repositorysidebar.cpp
+    src/infrastructure/error.h src/infrastructure/error.cpp
+    src/infrastructure/result.cpp
+    src/test/gitcommandexecutortest.h src/test/gitcommandexecutortest.cpp
 
 
 

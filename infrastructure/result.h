@@ -1,6 +1,8 @@
 #ifndef RESULT_H
 #define RESULT_H
 
+#include "error.h"
+
 #include <QString>
 #include <QtGlobal>
 
@@ -13,7 +15,8 @@ class Result
 public:
     // 创建一个默认失败的结果对象
     Result()
-        : m_success(false)
+        : m_success(false),
+        m_error(Error::unknown(QStringLiteral("Operation failed.")))
     {
     }
 
@@ -23,6 +26,7 @@ public:
         Result<T> result;
         result.m_success = true;
         result.m_value = value;
+        result.m_error = Error::none();
         return result;
     }
 
@@ -32,15 +36,22 @@ public:
         Result<T> result;
         result.m_success = true;
         result.m_value = std::move(value);
+        result.m_error = Error::none();
         return result;
     }
 
-    // 创建一个失败结果，并保存错误信息
+    // 创建一个失败结果，并保存错误信息；保留该接口以兼容旧调用点
     static Result<T> failure(const QString& errorMessage)
+    {
+        return failure(Error::unknown(errorMessage));
+    }
+
+    // 创建一个失败结果，并保存结构化错误信息
+    static Result<T> failure(const Error& error)
     {
         Result<T> result;
         result.m_success = false;
-        result.m_errorMessage = errorMessage;
+        result.m_error = error.isValid() ? error : Error::unknown(QStringLiteral("Operation failed."));
         return result;
     }
 
@@ -89,13 +100,19 @@ public:
     // 获取失败时的错误信息
     QString errorMessage() const
     {
-        return m_errorMessage;
+        return m_error.message();
+    }
+
+    // 获取失败时的结构化错误信息
+    Error error() const
+    {
+        return m_error;
     }
 
 private:
     bool m_success;
     std::optional<T> m_value;
-    QString m_errorMessage;
+    Error m_error;
 };
 
 template <>
@@ -104,7 +121,8 @@ class Result<void>
 public:
     // 创建一个默认失败的无返回值结果对象
     Result()
-        : m_success(false)
+        : m_success(false),
+        m_error(Error::unknown(QStringLiteral("Operation failed.")))
     {
     }
 
@@ -113,15 +131,22 @@ public:
     {
         Result<void> result;
         result.m_success = true;
+        result.m_error = Error::none();
         return result;
     }
 
-    // 创建一个失败的无返回值结果，并保存错误信息
+    // 创建一个失败的无返回值结果，并保存错误信息；保留该接口以兼容旧调用点
     static Result<void> failure(const QString& errorMessage)
+    {
+        return failure(Error::unknown(errorMessage));
+    }
+
+    // 创建一个失败的无返回值结果，并保存结构化错误信息
+    static Result<void> failure(const Error& error)
     {
         Result<void> result;
         result.m_success = false;
-        result.m_errorMessage = errorMessage;
+        result.m_error = error.isValid() ? error : Error::unknown(QStringLiteral("Operation failed."));
         return result;
     }
 
@@ -140,12 +165,18 @@ public:
     // 获取失败时的错误信息
     QString errorMessage() const
     {
-        return m_errorMessage;
+        return m_error.message();
+    }
+
+    // 获取失败时的结构化错误信息
+    Error error() const
+    {
+        return m_error;
     }
 
 private:
     bool m_success;
-    QString m_errorMessage;
+    Error m_error;
 };
 
 #endif // RESULT_H

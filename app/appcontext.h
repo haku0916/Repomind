@@ -1,0 +1,154 @@
+#ifndef APPCONTEXT_H
+#define APPCONTEXT_H
+
+#include "domain/repository.h"
+
+#include <QObject>
+#include <QString>
+
+#include <memory>
+
+class CommitHistoryModel;
+class FileChangeModel;
+class GitService;
+class GitTaskRunner;
+class MainWindow;
+class RepositoryListModel;
+class SettingsService;
+
+class AppContext : public QObject
+{
+    Q_OBJECT
+
+public:
+    // 创建应用上下文，并可选择指定父对象
+    explicit AppContext(QObject* parent = nullptr);
+
+    // 释放上下文持有的服务和模型
+    ~AppContext() override;
+
+    // 禁止拷贝，避免重复持有同一批共享对象
+    AppContext(const AppContext&) = delete;
+
+    // 禁止赋值，避免重复持有同一批共享对象
+    AppContext& operator=(const AppContext&) = delete;
+
+    // 创建默认服务和模型
+    void initialize();
+
+    // 判断上下文是否已经完成初始化
+    bool isInitialized() const;
+
+    // 释放上下文资源
+    void shutdown();
+
+    // 返回配置服务；初始化前可能为空
+    SettingsService* settingsService() const;
+
+    // 返回同步 Git 服务；初始化前可能为空
+    GitService* gitService() const;
+
+    // 返回异步 Git 任务执行器；初始化前可能为空
+    GitTaskRunner* gitTaskRunner() const;
+
+    // 返回仓库列表模型；初始化前可能为空
+    RepositoryListModel* repositoryListModel() const;
+
+    // 返回文件变更模型；初始化前可能为空
+    FileChangeModel* fileChangeModel() const;
+
+    // 返回提交历史模型；初始化前可能为空
+    CommitHistoryModel* commitHistoryModel() const;
+
+    // 返回当前主窗口；未设置时为空
+    MainWindow* mainWindow() const;
+
+    // 设置当前主窗口指针，上下文不拥有该对象
+    void setMainWindow(MainWindow* mainWindow);
+
+    // 返回当前打开的仓库
+    Repository currentRepository() const;
+
+    // 设置当前打开的仓库，并同步最近仓库列表
+    void setCurrentRepository(const Repository& repository);
+
+    // 清空当前仓库和仓库相关模型数据
+    void clearCurrentRepository();
+
+    // 判断当前是否存在可用仓库
+    bool hasCurrentRepository() const;
+
+    // 返回当前仓库路径；没有当前仓库时返回空字符串
+    QString currentRepositoryPath() const;
+
+    // 从配置中加载最近仓库到仓库列表模型
+    void loadRecentRepositories();
+
+    // 将仓库列表模型中的最近仓库保存到配置
+    void saveRecentRepositories();
+
+    // 添加或更新最近仓库，并保存配置
+    void addRecentRepository(const Repository& repository);
+
+    // 从最近仓库中移除指定路径，并保存配置
+    void removeRecentRepository(const QString& localPath);
+
+    // 清空仓库相关模型，包括文件变更和提交历史
+    void clearRepositoryData();
+
+    // 更新 Git 可执行文件路径，并同步到配置和 Git 服务
+    void updateGitExecutablePath(const QString& gitExecutablePath);
+
+signals:
+    // 上下文初始化完成时发出
+    void initialized();
+
+    // 上下文关闭时发出
+    void shutdownRequested();
+
+    // 当前主窗口变化时发出
+    void mainWindowChanged(MainWindow* mainWindow);
+
+    // 当前仓库变化时发出
+    void currentRepositoryChanged(const Repository& repository);
+
+    // 当前仓库被清空时发出
+    void currentRepositoryCleared();
+
+private:
+    // 创建配置服务、Git 服务、任务执行器和模型对象
+    void createDefaultObjects();
+
+    // 将配置中的 Git 路径应用到 Git 服务
+    void applyGitExecutablePath();
+
+private:
+    // 用户配置读写服务
+    std::unique_ptr<SettingsService> m_settingsService;
+
+    // 同步 Git 业务服务
+    std::unique_ptr<GitService> m_gitService;
+
+    // 异步 Git 任务执行器
+    std::unique_ptr<GitTaskRunner> m_gitTaskRunner;
+
+    // 最近仓库列表模型
+    std::unique_ptr<RepositoryListModel> m_repositoryListModel;
+
+    // 当前仓库文件变更模型
+    std::unique_ptr<FileChangeModel> m_fileChangeModel;
+
+    // 当前仓库提交历史模型
+    std::unique_ptr<CommitHistoryModel> m_commitHistoryModel;
+
+    // 当前主窗口指针，上下文不负责释放
+    MainWindow* m_mainWindow;
+
+    // 当前打开的仓库
+    Repository m_currentRepository;
+
+    // 是否已经完成初始化
+    bool m_initialized;
+};
+
+#endif // APPCONTEXT_H

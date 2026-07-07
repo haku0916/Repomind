@@ -1,0 +1,593 @@
+【开发顺序】
+
+```text
+基础工具层
+ → Git 命令执行层
+ → domain 数据结构
+ → service 业务层
+ → model 数据模型
+ → controller 控制层
+ → ui 界面层
+ → app 启动整合
+ → 全流程测试
+```
+
+# 一、第一阶段：先写基础工具层
+
+先写这些文件：
+
+```text
+infrastructure/
+├─ Result.h
+├─ Error.h
+├─ Error.cpp
+├─ Logger.h
+├─ Logger.cpp
+```
+
+作用：
+
+```text
+Result.h        统一返回成功/失败
+Error.h/.cpp    统一错误信息
+Logger.h/.cpp   统一日志输出
+```
+
+测试节点 1：
+
+```text
+tests/
+└─ GitCommandExecutorTest.cpp
+```
+
+先不用测 Git，只测试：
+
+```text
+Result 是否能返回成功
+Result 是否能返回失败
+Error 是否能保存错误信息
+Logger 是否能正常输出日志
+```
+
+---
+
+# 二、第二阶段：写 Git 命令执行层
+
+然后写：
+
+```text
+infrastructure/
+├─ GitCommandExecutor.h
+└─ GitCommandExecutor.cpp
+```
+
+它只负责一件事：
+
+```text
+接收 git 参数 → 执行 git 命令 → 返回 stdout/stderr/exitCode
+```
+
+例如：
+
+```text
+git status --porcelain
+git log --oneline
+git branch
+git diff
+```
+
+测试节点 2：
+
+```text
+tests/
+└─ GitCommandExecutorTest.cpp
+```
+
+测试内容：
+
+```text
+git --version 是否能执行
+无效 git 命令是否能返回错误
+在普通目录执行 git status 是否能正确报错
+在测试仓库执行 git status 是否正常
+```
+
+---
+
+# 三、第三阶段：写 domain 数据结构
+
+接着写纯数据类：
+
+```text
+domain/
+├─ GitTypes.h
+├─ Repository.h
+├─ Repository.cpp
+├─ Commit.h
+├─ Commit.cpp
+├─ Branch.h
+├─ Branch.cpp
+├─ FileChange.h
+├─ FileChange.cpp
+├─ Diff.h
+└─ Diff.cpp
+```
+
+推荐顺序：
+
+```text
+1. GitTypes.h
+2. Repository
+3. FileChange
+4. Diff
+5. Commit
+6. Branch
+```
+
+这些文件不要写复杂逻辑，只保存数据。
+
+例如：
+
+```text
+Repository：仓库路径、仓库名、当前分支
+FileChange：文件路径、变更状态、是否暂存
+Commit：hash、作者、时间、提交信息
+Branch：分支名、是否当前分支、是否远程分支
+Diff：文件路径、增删行内容
+```
+
+测试节点 3：
+
+```text
+tests/
+└─ DiffParseTest.cpp
+```
+
+测试内容：
+
+```text
+FileChange 状态是否正确
+Commit 信息是否能保存
+Branch 当前分支标记是否正确
+DiffLine 是否能表示新增/删除/上下文行
+```
+
+---
+
+# 四、第四阶段：写 GitService
+
+先写最核心业务：
+
+```text
+services/
+├─ GitService.h
+└─ GitService.cpp
+```
+
+GitService 负责封装常用 Git 操作：
+
+```text
+status()
+diff()
+addFile()
+unstageFile()
+commit()
+log()
+branches()
+checkoutBranch()
+```
+
+它内部调用：
+
+```text
+GitCommandExecutor
+```
+
+并把结果转换成：
+
+```text
+FileChange
+Diff
+Commit
+Branch
+```
+
+测试节点 4：
+
+```text
+tests/
+└─ GitServiceTest.cpp
+```
+
+测试内容：
+
+```text
+读取文件状态
+读取 diff
+暂存文件
+取消暂存文件
+提交 commit
+读取提交历史
+读取分支列表
+切换分支
+```
+
+这个阶段最关键，GitService 稳了，后面 UI 才好写。
+
+---
+
+# 五、第五阶段：写其他 Service
+
+再写：
+
+```text
+services/
+├─ RepositoryService.h
+├─ RepositoryService.cpp
+├─ BranchService.h
+├─ BranchService.cpp
+├─ SyncService.h
+├─ SyncService.cpp
+├─ SettingsService.h
+└─ SettingsService.cpp
+```
+
+推荐顺序：
+
+```text
+1. SettingsService
+2. RepositoryService
+3. BranchService
+4. SyncService
+```
+
+职责如下：
+
+```text
+SettingsService      保存用户设置，如默认仓库路径、用户名、邮箱
+RepositoryService    打开仓库、克隆仓库、读取当前仓库信息
+BranchService        分支创建、切换、删除
+SyncService          fetch、pull、push
+```
+
+测试节点 5：
+
+```text
+tests/
+├─ GitServiceTest.cpp
+└─ GitCommandExecutorTest.cpp
+```
+
+测试内容：
+
+```text
+打开仓库
+克隆仓库
+读取当前分支
+创建分支
+删除分支
+fetch/pull/push 命令是否能正确调用
+设置是否能保存和读取
+```
+
+---
+
+# 六、第六阶段：写 Models
+
+再写界面数据模型：
+
+```text
+models/
+├─ RepositoryListModel.h
+├─ RepositoryListModel.cpp
+├─ FileChangeModel.h
+├─ FileChangeModel.cpp
+├─ CommitHistoryModel.h
+├─ CommitHistoryModel.cpp
+├─ BranchListModel.h
+├─ BranchListModel.cpp
+├─ DiffLineModel.h
+└─ DiffLineModel.cpp
+```
+
+推荐顺序：
+
+```text
+1. FileChangeModel
+2. DiffLineModel
+3. CommitHistoryModel
+4. BranchListModel
+5. RepositoryListModel
+```
+
+它们负责把 service 返回的数据变成 UI 能显示的数据。
+
+测试节点 6：
+
+```text
+手动测试即可
+```
+
+测试内容：
+
+```text
+FileChangeModel 能显示文件列表
+DiffLineModel 能显示 diff 行
+CommitHistoryModel 能显示 commit 列表
+BranchListModel 能显示分支列表
+RepositoryListModel 能显示仓库列表
+```
+
+---
+
+# 七、第七阶段：写 Controllers
+
+然后写控制层：
+
+```text
+controllers/
+├─ MainController.h
+├─ MainController.cpp
+├─ RepositoryController.h
+├─ RepositoryController.cpp
+├─ ChangesController.h
+├─ ChangesController.cpp
+├─ HistoryController.h
+├─ HistoryController.cpp
+├─ BranchController.h
+├─ BranchController.cpp
+├─ SyncController.h
+└─ SyncController.cpp
+```
+
+推荐顺序：
+
+```text
+1. RepositoryController
+2. ChangesController
+3. HistoryController
+4. BranchController
+5. SyncController
+6. MainController
+```
+
+职责：
+
+```text
+RepositoryController   打开/克隆仓库
+ChangesController      刷新状态、暂存、取消暂存、提交
+HistoryController      加载提交历史
+BranchController       加载/切换/创建/删除分支
+SyncController         fetch/pull/push
+MainController         统一协调其他 controller
+```
+
+测试节点 7：
+
+```text
+手动联调测试
+```
+
+测试内容：
+
+```text
+Controller 调用 Service 是否正确
+Service 返回结果后 Model 是否刷新
+错误信息是否能传给 ToastManager
+```
+
+---
+
+# 八、第八阶段：写 UI
+
+最后写界面：
+
+```text
+ui/
+├─ MainWindow.h
+├─ MainWindow.cpp
+├─ RepositorySidebar.h
+├─ RepositorySidebar.cpp
+├─ ChangesPage.h
+├─ ChangesPage.cpp
+├─ HistoryPage.h
+├─ HistoryPage.cpp
+├─ BranchesPage.h
+├─ BranchesPage.cpp
+├─ DiffViewer.h
+├─ DiffViewer.cpp
+├─ CommitPanel.h
+├─ CommitPanel.cpp
+├─ CloneDialog.h
+├─ CloneDialog.cpp
+├─ PreferencesDialog.h
+├─ PreferencesDialog.cpp
+├─ ToastManager.h
+└─ ToastManager.cpp
+```
+
+推荐顺序：
+
+```text
+1. ToastManager
+2. MainWindow
+3. RepositorySidebar
+4. ChangesPage
+5. DiffViewer
+6. CommitPanel
+7. HistoryPage
+8. BranchesPage
+9. CloneDialog
+10. PreferencesDialog
+```
+
+测试节点 8：
+
+```text
+完整 UI 手动测试
+```
+
+测试内容：
+
+```text
+打开仓库
+查看文件变更
+点击文件显示 Diff
+暂存文件
+取消暂存文件
+输入 commit message
+提交
+查看历史记录
+切换分支
+pull/push/fetch
+设置保存
+错误提示
+```
+
+---
+
+# 九、第九阶段：写 app 启动整合
+
+最后写：
+
+```text
+app/
+├─ Application.h
+├─ Application.cpp
+├─ AppContext.h
+└─ AppContext.cpp
+
+src/
+└─ main.cpp
+```
+
+推荐顺序：
+
+```text
+1. AppContext
+2. Application
+3. main.cpp
+```
+
+作用：
+
+```text
+AppContext      创建并保存全局对象，如 service、controller、settings
+Application     初始化程序、加载设置、显示主窗口
+main.cpp        程序入口
+```
+
+测试节点 9：
+
+```text
+程序启动测试
+```
+
+测试内容：
+
+```text
+程序能启动
+主窗口能显示
+设置能加载
+服务对象能正常创建
+退出时无崩溃
+```
+
+---
+
+# 十、完整开发顺序总表
+
+```text
+第 1 步：Result / Error / Logger
+第 2 步：GitCommandExecutor
+第 3 步：GitTypes / Repository / FileChange / Diff / Commit / Branch
+第 4 步：GitService
+第 5 步：SettingsService
+第 6 步：RepositoryService
+第 7 步：BranchService
+第 8 步：SyncService
+第 9 步：FileChangeModel / DiffLineModel
+第10 步：CommitHistoryModel / BranchListModel / RepositoryListModel
+第11 步：RepositoryController
+第12 步：ChangesController
+第13 步：HistoryController
+第14 步：BranchController
+第15 步：SyncController
+第16 步：MainController
+第17 步：ToastManager
+第18 步：MainWindow
+第19 步：RepositorySidebar
+第20 步：ChangesPage
+第21 步：DiffViewer
+第22 步：CommitPanel
+第23 步：HistoryPage
+第24 步：BranchesPage
+第25 步：CloneDialog
+第26 步：PreferencesDialog
+第27 步：AppContext
+第28 步：Application
+第29 步：main.cpp
+第30 步：整体联调
+```
+
+# 十一、推荐测试节点汇总
+
+```text
+节点 1：基础工具测试
+测试 Result / Error / Logger
+
+节点 2：Git 执行测试
+测试 GitCommandExecutor
+
+节点 3：数据结构测试
+测试 Repository / Commit / Branch / FileChange / Diff
+
+节点 4：GitService 测试
+测试 status / diff / add / commit / log / branch
+
+节点 5：业务服务测试
+测试 RepositoryService / BranchService / SyncService / SettingsService
+
+节点 6：Model 显示测试
+测试各类 Model 能否正确装载数据
+
+节点 7：Controller 联调测试
+测试 UI 操作是否能调用业务逻辑
+
+节点 8：页面测试
+测试 Changes / History / Branches / Diff / CommitPanel
+
+节点 9：程序启动测试
+测试 AppContext / Application / main.cpp
+
+节点10：MVP 全流程验收
+从打开仓库到提交、查看历史、切换分支、同步远程
+```
+
+# 十二、MVP 最终验收流程
+
+```text
+1. 启动 RepoMind
+2. 打开一个已有 Git 仓库
+3. 显示当前分支
+4. 显示文件变更
+5. 点击变更文件
+6. 显示 Diff
+7. 暂存文件
+8. 输入 Commit Message
+9. 执行 Commit
+10. 查看提交历史
+11. 创建新分支
+12. 切换分支
+13. 执行 Fetch
+14. 执行 Pull
+15. 执行 Push
+16. 修改设置
+17. 关闭程序
+18. 重新打开后设置仍然存在
+```
+
+```text
+先写能执行 Git 命令的底层，再写业务服务，再写界面数据模型，最后写 UI 和程序入口。
+不要一开始就写 MainWindow，否则界面有了但没有功能支撑，后面会很乱。
+```
