@@ -1,0 +1,65 @@
+============================================================
+FileChange 类重构 —— 复用 gittypes.h 统一类型定义
+============================================================
+
+一、发现的重复项
+---------------
+
+| FileChange 原始定义    | gittypes.h 对应定义    | 重复程度          |
+|------------------------|------------------------|-------------------|
+| enum class Status      | enum class FileStatus  | 语义完全相同（10个值）|
+| enum class StageState  | enum class StageState  | 同名同值（5个值）   |
+| statusFromPorcelain()  | fileStatusFromPorcelain()  | 逻辑 100% 相同 |
+| stageStateFromPorcelain() | stageStateFromPorcelain() | 逻辑 100% 相同 |
+| statusToString()       | toString(FileStatus)   | 功能相同          |
+| stageStateToString()   | toString(StageState)   | 功能相同          |
+| cleanPath()            | normalizePath()        | 逻辑 100% 相同 |
+
+二、采取的方案
+-------------
+
+与 Branch 类不同，FileChange 采用了 using 类型别名方式：
+
+    // filechange.h
+    using Status = GitTypes::FileStatus;
+    using StageState = GitTypes::StageState;
+
+这样做的优点：
+  - FileChange::Status 和 FileChange::StageState 仍然可用，保持对外 API 兼容
+  - 枚举值 Status::Added、StageState::Staged 等全部仍然有效
+  - .cpp 文件中所有成员函数（isStaged、isConflict 等）无需修改
+  - 不会对现有调用方产生破坏性影响
+
+三、已实施的修改
+---------------
+
+### filechange.h
+
+- 新增 #include "gittypes.h"
+- 删除 enum class Status { ... } 定义
+- 删除 enum class StageState { ... } 定义
+- 新增 using Status = GitTypes::FileStatus;
+- 新增 using StageState = GitTypes::StageState;
+
+### filechange.cpp
+
+- statusFromPorcelain() → 委托到 GitTypes::fileStatusFromPorcelain()
+- stageStateFromPorcelain() → 委托到 GitTypes::stageStateFromPorcelain()
+- statusToString() → 委托到 GitTypes::toString(FileStatus)
+- stageStateToString() → 委托到 GitTypes::toString(StageState)
+- cleanPath() → 委托到 GitTypes::normalizePath()
+
+所有成员函数体（isStaged、isConflict、isDeleted、displayPath 等）
+保持不变，因为 Status:: 和 StageState:: 值通过 using 别名保持有效。
+
+四、与 Branch 重构方式的对比
+---------------------------
+
+Branch 类的重构直接删除了内部 Type 枚举，改为在所有签名处写出
+GitTypes::BranchType。FileChange 采用了更温和的 using 别名方式。
+两者效果相同，但 using 别名方式对现有代码侵入性更小，适合枚举使用
+范围广、外部依赖多的类。
+
+如果后续其他 domain 类也需要完全消除 FileChange::Status 等别名，
+仅需删除 using 行，并将所有 FileChange::Status 替换为 GitTypes::FileStatus
+即可——编译器会精确指出每一个需要修改的位置。
