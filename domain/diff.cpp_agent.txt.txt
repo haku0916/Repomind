@@ -1,0 +1,8 @@
+ diff.cpp 变更
+
+  1. 所有 Type:: 枚举值引用 → GitTypes::DiffLineType::（约 25 处）
+  2. 函数签名中的所有 Type →
+  GitTypes::DiffLineType（构造函数、type()、setType()、typeFromLine()、typeToString()）
+  3. Diff::fromUnifiedDiff() 中的局部变量和比较全部修正
+  4. FileDiff::cleanGitPath() — 实现从 15 行内联逻辑改为一行委托调用
+  GitTypes::cleanDiffPath(path)，消除重复代码
