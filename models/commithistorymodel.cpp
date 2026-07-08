@@ -2,18 +2,56 @@
 
 #include <Qt>
 
+// ---- 静态辅助函数 ----
+QString CommitHistoryModel::normalizedHash(const QString& hash)
+{
+    return hash.trimmed().toLower();
+}
+
+bool CommitHistoryModel::hashMatches(const QString& commitHash, const QString& queryHash)
+{
+    const QString cleanCommitHash = normalizedHash(commitHash);
+    const QString cleanQueryHash = normalizedHash(queryHash);
+
+    if (cleanCommitHash.isEmpty() || cleanQueryHash.isEmpty()) {
+        return false;
+    }
+
+    return cleanCommitHash == cleanQueryHash
+           || cleanCommitHash.startsWith(cleanQueryHash)
+           || cleanQueryHash.startsWith(cleanCommitHash);
+}
+
+QString CommitHistoryModel::normalizedFilePath(const QString& filePath)
+{
+    QString cleanPath = filePath.trimmed();
+    cleanPath.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    return cleanPath;
+}
+
+// ---- 构造 ----
 CommitHistoryModel::CommitHistoryModel(QObject* parent)
-    : QAbstractListModel(parent)
+    : QAbstractTableModel(parent)
 {
 }
 
+// ---- QAbstractTableModel 接口 ----
 int CommitHistoryModel::rowCount(const QModelIndex& parent) const
 {
     if (parent.isValid()) {
         return 0;
     }
 
-    return m_commits.size();
+    return static_cast<int>(m_commits.size());
+}
+
+int CommitHistoryModel::columnCount(const QModelIndex& parent) const
+{
+    if (parent.isValid()) {
+        return 0;
+    }
+
+    return ColumnCount;
 }
 
 QVariant CommitHistoryModel::data(const QModelIndex& index, int role) const
@@ -24,10 +62,24 @@ QVariant CommitHistoryModel::data(const QModelIndex& index, int role) const
 
     const Commit& commit = m_commits.at(index.row());
 
+    // ---- 按列处理的 DisplayRole ----
+    if (role == Qt::DisplayRole) {
+        switch (index.column()) {
+        case HashColumn:
+            return commit.shortHash();
+        case MessageColumn:
+            return commit.summary();
+        case AuthorColumn:
+            return commit.displayAuthor();
+        case DateColumn:
+            return commit.displayDate();
+        default:
+            return QVariant();
+        }
+    }
+
+    // ---- 自定义角色 ----
     switch (role) {
-    case Qt::DisplayRole:
-    case DisplayTitleRole:
-        return commit.displayTitle();
     case Qt::EditRole:
     case SummaryRole:
         return commit.summary();
@@ -39,19 +91,24 @@ QVariant CommitHistoryModel::data(const QModelIndex& index, int role) const
         return commit.hash();
     case ShortHashRole:
         return commit.shortHash();
-    case BodyRole:
-        return commit.body();
     case MessageRole:
         return commit.message();
+    case DisplayTitleRole:
+        return commit.displayTitle();
+    case BodyRole:
+        return commit.body();
+    case AuthorRole:
+    case AuthorDisplayRole:
+        return commit.displayAuthor();
     case AuthorNameRole:
         return commit.authorName();
     case AuthorEmailRole:
         return commit.authorEmail();
     case AuthorDateRole:
         return commit.authorDate();
-    case AuthorDisplayRole:
-        return commit.displayAuthor();
     case AuthorDateTextRole:
+        return commit.displayDate();
+    case DateRole:
         return commit.displayDate();
     case CommitterNameRole:
         return commit.committerName();
@@ -189,7 +246,6 @@ bool CommitHistoryModel::setData(const QModelIndex& index, const QVariant& value
         if (!value.canConvert<Commit>()) {
             return false;
         }
-
         commit = value.value<Commit>();
         changed = true;
         break;
@@ -206,6 +262,27 @@ bool CommitHistoryModel::setData(const QModelIndex& index, const QVariant& value
     return true;
 }
 
+QVariant CommitHistoryModel::headerData(int section, Qt::Orientation orientation,
+                                         int role) const
+{
+    if (orientation != Qt::Horizontal || role != Qt::DisplayRole) {
+        return QVariant();
+    }
+
+    switch (section) {
+    case HashColumn:
+        return QStringLiteral("Hash");
+    case MessageColumn:
+        return QStringLiteral("Message");
+    case AuthorColumn:
+        return QStringLiteral("Author");
+    case DateColumn:
+        return QStringLiteral("Date");
+    default:
+        return QVariant();
+    }
+}
+
 Qt::ItemFlags CommitHistoryModel::flags(const QModelIndex& index) const
 {
     if (!index.isValid() || !isValidRow(index.row())) {
@@ -219,13 +296,15 @@ Qt::ItemFlags CommitHistoryModel::flags(const QModelIndex& index) const
 
 QHash<int, QByteArray> CommitHistoryModel::roleNames() const
 {
-    QHash<int, QByteArray> roles = QAbstractListModel::roleNames();
-    roles.insert(CommitRole, "commit");
+    QHash<int, QByteArray> roles = QAbstractTableModel::roleNames();
     roles.insert(HashRole, "hash");
     roles.insert(ShortHashRole, "shortHash");
+    roles.insert(MessageRole, "message");
+    roles.insert(AuthorRole, "author");
+    roles.insert(DateRole, "date");
+    roles.insert(CommitRole, "commit");
     roles.insert(SummaryRole, "summary");
     roles.insert(BodyRole, "body");
-    roles.insert(MessageRole, "message");
     roles.insert(DisplayTitleRole, "displayTitle");
     roles.insert(AuthorNameRole, "authorName");
     roles.insert(AuthorEmailRole, "authorEmail");
@@ -245,12 +324,8 @@ QHash<int, QByteArray> CommitHistoryModel::roleNames() const
     return roles;
 }
 
-QList<Commit> CommitHistoryModel::commits() const
-{
-    return m_commits;
-}
-
-void CommitHistoryModel::setCommits(const QList<Commit>& commits)
+// ---- 规范要求的方法 ----
+void CommitHistoryModel::setCommits(const std::vector<Commit>& commits)
 {
     beginResetModel();
 
@@ -262,11 +337,10 @@ void CommitHistoryModel::setCommits(const QList<Commit>& commits)
         }
 
         const int existingRow = indexOfHash(commit.hash());
-
         if (existingRow >= 0) {
             m_commits[existingRow] = commit;
         } else {
-            m_commits.append(commit);
+            m_commits.push_back(commit);
         }
     }
 
@@ -274,14 +348,25 @@ void CommitHistoryModel::setCommits(const QList<Commit>& commits)
     emit commitsChanged();
 }
 
-bool CommitHistoryModel::isEmpty() const
+void CommitHistoryModel::appendCommits(const std::vector<Commit>& commits)
 {
-    return m_commits.isEmpty();
-}
+    if (commits.empty()) {
+        return;
+    }
 
-int CommitHistoryModel::count() const
-{
-    return m_commits.size();
+    const int firstRow = static_cast<int>(m_commits.size());
+    const int lastRow = firstRow + static_cast<int>(commits.size()) - 1;
+
+    beginInsertRows(QModelIndex(), firstRow, lastRow);
+
+    for (const Commit& commit : commits) {
+        if (commit.isValid()) {
+            m_commits.push_back(commit);
+        }
+    }
+
+    endInsertRows();
+    emit commitsChanged();
 }
 
 Commit CommitHistoryModel::commitAt(int row) const
@@ -293,10 +378,38 @@ Commit CommitHistoryModel::commitAt(int row) const
     return m_commits.at(row);
 }
 
+void CommitHistoryModel::clear()
+{
+    if (m_commits.empty()) {
+        return;
+    }
+
+    beginResetModel();
+    m_commits.clear();
+    endResetModel();
+
+    emit commitsChanged();
+}
+
+// ---- 扩展方法 ----
+std::vector<Commit> CommitHistoryModel::commits() const
+{
+    return m_commits;
+}
+
+bool CommitHistoryModel::isEmpty() const
+{
+    return m_commits.empty();
+}
+
+int CommitHistoryModel::count() const
+{
+    return static_cast<int>(m_commits.size());
+}
+
 Commit CommitHistoryModel::commitForHash(const QString& hash) const
 {
     const int row = indexOfHash(hash);
-
     if (row < 0) {
         return Commit();
     }
@@ -307,7 +420,6 @@ Commit CommitHistoryModel::commitForHash(const QString& hash) const
 QModelIndex CommitHistoryModel::indexForHash(const QString& hash) const
 {
     const int row = indexOfHash(hash);
-
     if (row < 0) {
         return QModelIndex();
     }
@@ -318,12 +430,11 @@ QModelIndex CommitHistoryModel::indexForHash(const QString& hash) const
 int CommitHistoryModel::indexOfHash(const QString& hash) const
 {
     const QString targetHash = normalizedHash(hash);
-
     if (targetHash.isEmpty()) {
         return -1;
     }
 
-    for (int row = 0; row < m_commits.size(); ++row) {
+    for (int row = 0; row < static_cast<int>(m_commits.size()); ++row) {
         if (hashMatches(m_commits.at(row).hash(), targetHash)) {
             return row;
         }
@@ -344,16 +455,15 @@ void CommitHistoryModel::addCommit(const Commit& commit)
     }
 
     const int existingRow = indexOfHash(commit.hash());
-
     if (existingRow >= 0) {
         m_commits[existingRow] = commit;
         emitCommitChanged(existingRow);
         return;
     }
 
-    const int row = m_commits.size();
+    const int row = static_cast<int>(m_commits.size());
     beginInsertRows(QModelIndex(), row, row);
-    m_commits.append(commit);
+    m_commits.push_back(commit);
     endInsertRows();
 
     emit commitAdded(commit);
@@ -363,7 +473,6 @@ void CommitHistoryModel::addCommit(const Commit& commit)
 bool CommitHistoryModel::updateCommit(const Commit& commit)
 {
     const int row = indexOfHash(commit.hash());
-
     if (row < 0) {
         return false;
     }
@@ -376,7 +485,6 @@ bool CommitHistoryModel::updateCommit(const Commit& commit)
 bool CommitHistoryModel::upsertCommit(const Commit& commit)
 {
     const int row = indexOfHash(commit.hash());
-
     if (row >= 0) {
         m_commits[row] = commit;
         emitCommitChanged(row);
@@ -396,7 +504,7 @@ bool CommitHistoryModel::removeCommitAt(int row)
     const QString removedHash = m_commits.at(row).hash();
 
     beginRemoveRows(QModelIndex(), row, row);
-    m_commits.removeAt(row);
+    m_commits.erase(m_commits.begin() + row);
     endRemoveRows();
 
     emit commitRemoved(removedHash);
@@ -407,7 +515,6 @@ bool CommitHistoryModel::removeCommitAt(int row)
 bool CommitHistoryModel::removeCommit(const QString& hash)
 {
     const int row = indexOfHash(hash);
-
     if (row < 0) {
         return false;
     }
@@ -415,80 +522,65 @@ bool CommitHistoryModel::removeCommit(const QString& hash)
     return removeCommitAt(row);
 }
 
-void CommitHistoryModel::clear()
+std::vector<Commit> CommitHistoryModel::mergeCommits() const
 {
-    if (m_commits.isEmpty()) {
-        return;
-    }
-
-    beginResetModel();
-    m_commits.clear();
-    endResetModel();
-
-    emit commitsChanged();
-}
-
-QList<Commit> CommitHistoryModel::mergeCommits() const
-{
-    QList<Commit> commits;
+    std::vector<Commit> result;
 
     for (const Commit& commit : m_commits) {
         if (commit.isMergeCommit()) {
-            commits.append(commit);
+            result.push_back(commit);
         }
     }
 
-    return commits;
+    return result;
 }
 
-QList<Commit> CommitHistoryModel::commitsTouchingFile(const QString& filePath) const
+std::vector<Commit> CommitHistoryModel::commitsTouchingFile(const QString& filePath) const
 {
-    QList<Commit> commits;
+    std::vector<Commit> result;
     const QString targetPath = normalizedFilePath(filePath);
 
     if (targetPath.isEmpty()) {
-        return commits;
+        return result;
     }
 
     for (const Commit& commit : m_commits) {
         const QStringList changedFiles = commit.changedFiles();
-
         for (const QString& changedFile : changedFiles) {
             if (normalizedFilePath(changedFile) == targetPath) {
-                commits.append(commit);
+                result.push_back(commit);
                 break;
             }
         }
     }
 
-    return commits;
+    return result;
 }
 
 int CommitHistoryModel::mergeCommitCount() const
 {
     int count = 0;
-
     for (const Commit& commit : m_commits) {
         if (commit.isMergeCommit()) {
             ++count;
         }
     }
-
     return count;
 }
 
 Commit CommitHistoryModel::latestCommit() const
 {
-    if (m_commits.isEmpty()) {
+    if (m_commits.empty()) {
         return Commit();
     }
 
-    return m_commits.first();
+    return m_commits.front();
 }
 
+// ---- 内部辅助 ----
 bool CommitHistoryModel::isValidRow(int row) const
 {
-    return row >= 0 && row < m_commits.size();
+    return row >= 0 && row < static_cast<int>(m_commits.size());
 }
 
 void CommitHistoryModel::emitCommitChanged(int row)
@@ -497,34 +589,9 @@ void CommitHistoryModel::emitCommitChanged(int row)
         return;
     }
 
-    const QModelIndex changedIndex = index(row, 0);
-    emit dataChanged(changedIndex, changedIndex);
+    const QModelIndex topLeft = index(row, 0);
+    const QModelIndex bottomRight = index(row, ColumnCount - 1);
+    emit dataChanged(topLeft, bottomRight);
     emit commitUpdated(m_commits.at(row));
     emit commitsChanged();
-}
-
-QString CommitHistoryModel::normalizedHash(const QString& hash)
-{
-    return hash.trimmed().toLower();
-}
-
-bool CommitHistoryModel::hashMatches(const QString& commitHash, const QString& queryHash)
-{
-    const QString cleanCommitHash = normalizedHash(commitHash);
-    const QString cleanQueryHash = normalizedHash(queryHash);
-
-    if (cleanCommitHash.isEmpty() || cleanQueryHash.isEmpty()) {
-        return false;
-    }
-
-    return cleanCommitHash == cleanQueryHash
-           || cleanCommitHash.startsWith(cleanQueryHash)
-           || cleanQueryHash.startsWith(cleanCommitHash);
-}
-
-QString CommitHistoryModel::normalizedFilePath(const QString& filePath)
-{
-    QString cleanPath = filePath.trimmed();
-    cleanPath.replace(QLatin1Char('\\'), QLatin1Char('/'));
-    return cleanPath;
 }

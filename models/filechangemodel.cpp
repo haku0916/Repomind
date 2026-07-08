@@ -2,18 +2,39 @@
 
 #include <Qt>
 
+// ---- 静态路径规范化工具 ----
+namespace {
+QString normalizedPath(const QString& path)
+{
+    QString clean = path.trimmed();
+    clean.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    return clean;
+}
+} // anonymous namespace
+
+// ---- 构造 ----
 FileChangeModel::FileChangeModel(QObject* parent)
-    : QAbstractListModel(parent)
+    : QAbstractTableModel(parent)
 {
 }
 
+// ---- QAbstractTableModel 接口 ----
 int FileChangeModel::rowCount(const QModelIndex& parent) const
 {
     if (parent.isValid()) {
         return 0;
     }
 
-    return m_fileChanges.size();
+    return static_cast<int>(m_fileChanges.size());
+}
+
+int FileChangeModel::columnCount(const QModelIndex& parent) const
+{
+    if (parent.isValid()) {
+        return 0;
+    }
+
+    return ColumnCount;
 }
 
 QVariant FileChangeModel::data(const QModelIndex& index, int role) const
@@ -24,12 +45,24 @@ QVariant FileChangeModel::data(const QModelIndex& index, int role) const
 
     const FileChange& fileChange = m_fileChanges.at(index.row());
 
+    // ---- 按列处理的 DisplayRole ----
+    if (role == Qt::DisplayRole) {
+        switch (index.column()) {
+        case FilePathColumn:
+            return fileChange.displayPath();
+        case StatusColumn:
+            return fileChange.statusText();
+        case StagedColumn:
+            return fileChange.stageStateText();
+        default:
+            return QVariant();
+        }
+    }
+
+    // ---- 自定义角色 ----
     switch (role) {
-    case Qt::DisplayRole:
-    case DisplayPathRole:
-        return fileChange.displayPath();
     case Qt::EditRole:
-    case PathRole:
+    case FilePathRole:
         return fileChange.path();
     case Qt::ToolTipRole:
         return fileChange.displayPath();
@@ -37,6 +70,8 @@ QVariant FileChangeModel::data(const QModelIndex& index, int role) const
         return QVariant::fromValue(fileChange);
     case OldPathRole:
         return fileChange.oldPath();
+    case DisplayPathRole:
+        return fileChange.displayPath();
     case StatusRole:
         return static_cast<int>(fileChange.status());
     case StatusTextRole:
@@ -85,8 +120,8 @@ bool FileChangeModel::setData(const QModelIndex& index, const QVariant& value, i
 
     switch (role) {
     case Qt::EditRole:
-    case PathRole: {
-        const QString path = FileChange::cleanPath(value.toString());
+    case FilePathRole: {
+        const QString path = GitTypes::normalizePath(value.toString());
         if (fileChange.path() != path) {
             fileChange.setPath(path);
             changed = true;
@@ -94,7 +129,7 @@ bool FileChangeModel::setData(const QModelIndex& index, const QVariant& value, i
         break;
     }
     case OldPathRole: {
-        const QString oldPath = FileChange::cleanPath(value.toString());
+        const QString oldPath = GitTypes::normalizePath(value.toString());
         if (fileChange.oldPath() != oldPath) {
             fileChange.setOldPath(oldPath);
             changed = true;
@@ -102,7 +137,7 @@ bool FileChangeModel::setData(const QModelIndex& index, const QVariant& value, i
         break;
     }
     case StatusRole: {
-        const FileChange::Status status = static_cast<FileChange::Status>(value.toInt());
+        const auto status = static_cast<GitTypes::FileStatus>(value.toInt());
         if (fileChange.status() != status) {
             fileChange.setStatus(status);
             changed = true;
@@ -110,7 +145,7 @@ bool FileChangeModel::setData(const QModelIndex& index, const QVariant& value, i
         break;
     }
     case StageStateRole: {
-        const FileChange::StageState stageState = static_cast<FileChange::StageState>(value.toInt());
+        const auto stageState = static_cast<GitTypes::StageState>(value.toInt());
         if (fileChange.stageState() != stageState) {
             fileChange.setStageState(stageState);
             changed = true;
@@ -137,7 +172,6 @@ bool FileChangeModel::setData(const QModelIndex& index, const QVariant& value, i
         if (!value.canConvert<FileChange>()) {
             return false;
         }
-
         fileChange = value.value<FileChange>();
         changed = true;
         break;
@@ -154,6 +188,25 @@ bool FileChangeModel::setData(const QModelIndex& index, const QVariant& value, i
     return true;
 }
 
+QVariant FileChangeModel::headerData(int section, Qt::Orientation orientation,
+                                      int role) const
+{
+    if (orientation != Qt::Horizontal || role != Qt::DisplayRole) {
+        return QVariant();
+    }
+
+    switch (section) {
+    case FilePathColumn:
+        return QStringLiteral("File");
+    case StatusColumn:
+        return QStringLiteral("Status");
+    case StagedColumn:
+        return QStringLiteral("Staged");
+    default:
+        return QVariant();
+    }
+}
+
 Qt::ItemFlags FileChangeModel::flags(const QModelIndex& index) const
 {
     if (!index.isValid() || !isValidRow(index.row())) {
@@ -167,19 +220,19 @@ Qt::ItemFlags FileChangeModel::flags(const QModelIndex& index) const
 
 QHash<int, QByteArray> FileChangeModel::roleNames() const
 {
-    QHash<int, QByteArray> roles = QAbstractListModel::roleNames();
+    QHash<int, QByteArray> roles = QAbstractTableModel::roleNames();
+    roles.insert(FilePathRole, "filePath");
+    roles.insert(StatusRole, "status");
+    roles.insert(StagedRole, "staged");
     roles.insert(FileChangeRole, "fileChange");
-    roles.insert(PathRole, "path");
     roles.insert(OldPathRole, "oldPath");
     roles.insert(DisplayPathRole, "displayPath");
-    roles.insert(StatusRole, "status");
     roles.insert(StatusTextRole, "statusText");
     roles.insert(StageStateRole, "stageState");
     roles.insert(StageStateTextRole, "stageStateText");
     roles.insert(IndexStatusRole, "indexStatus");
     roles.insert(WorktreeStatusRole, "worktreeStatus");
     roles.insert(PorcelainCodeRole, "porcelainCode");
-    roles.insert(StagedRole, "staged");
     roles.insert(UnstagedRole, "unstaged");
     roles.insert(PartiallyStagedRole, "partiallyStaged");
     roles.insert(ConflictRole, "conflict");
@@ -191,12 +244,46 @@ QHash<int, QByteArray> FileChangeModel::roleNames() const
     return roles;
 }
 
-QList<FileChange> FileChangeModel::fileChanges() const
+// ---- 规范要求的方法 ----
+void FileChangeModel::setChanges(const std::vector<FileChange>& changes)
+{
+    setFileChanges(changes);
+}
+
+FileChange FileChangeModel::changeAt(int row) const
+{
+    return fileChangeAt(row);
+}
+
+QString FileChangeModel::filePathAt(int row) const
+{
+    if (!isValidRow(row)) {
+        return QString();
+    }
+
+    return m_fileChanges.at(row).path();
+}
+
+void FileChangeModel::clear()
+{
+    if (m_fileChanges.empty()) {
+        return;
+    }
+
+    beginResetModel();
+    m_fileChanges.clear();
+    endResetModel();
+
+    emit fileChangesChanged();
+}
+
+// ---- 扩展方法 ----
+std::vector<FileChange> FileChangeModel::fileChanges() const
 {
     return m_fileChanges;
 }
 
-void FileChangeModel::setFileChanges(const QList<FileChange>& fileChanges)
+void FileChangeModel::setFileChanges(const std::vector<FileChange>& fileChanges)
 {
     beginResetModel();
 
@@ -208,11 +295,10 @@ void FileChangeModel::setFileChanges(const QList<FileChange>& fileChanges)
         }
 
         const int existingRow = indexOfPath(fileChange.path());
-
         if (existingRow >= 0) {
             m_fileChanges[existingRow] = fileChange;
         } else {
-            m_fileChanges.append(fileChange);
+            m_fileChanges.push_back(fileChange);
         }
     }
 
@@ -222,12 +308,12 @@ void FileChangeModel::setFileChanges(const QList<FileChange>& fileChanges)
 
 bool FileChangeModel::isEmpty() const
 {
-    return m_fileChanges.isEmpty();
+    return m_fileChanges.empty();
 }
 
 int FileChangeModel::count() const
 {
-    return m_fileChanges.size();
+    return static_cast<int>(m_fileChanges.size());
 }
 
 FileChange FileChangeModel::fileChangeAt(int row) const
@@ -242,7 +328,6 @@ FileChange FileChangeModel::fileChangeAt(int row) const
 FileChange FileChangeModel::fileChangeForPath(const QString& path) const
 {
     const int row = indexOfPath(path);
-
     if (row < 0) {
         return FileChange();
     }
@@ -253,7 +338,6 @@ FileChange FileChangeModel::fileChangeForPath(const QString& path) const
 QModelIndex FileChangeModel::indexForPath(const QString& path) const
 {
     const int row = indexOfPath(path);
-
     if (row < 0) {
         return QModelIndex();
     }
@@ -264,12 +348,11 @@ QModelIndex FileChangeModel::indexForPath(const QString& path) const
 int FileChangeModel::indexOfPath(const QString& path) const
 {
     const QString targetPath = normalizedPath(path);
-
     if (targetPath.isEmpty()) {
         return -1;
     }
 
-    for (int row = 0; row < m_fileChanges.size(); ++row) {
+    for (int row = 0; row < static_cast<int>(m_fileChanges.size()); ++row) {
         if (normalizedPath(m_fileChanges.at(row).path()) == targetPath) {
             return row;
         }
@@ -290,16 +373,15 @@ void FileChangeModel::addFileChange(const FileChange& fileChange)
     }
 
     const int existingRow = indexOfPath(fileChange.path());
-
     if (existingRow >= 0) {
         m_fileChanges[existingRow] = fileChange;
         emitFileChangeChanged(existingRow);
         return;
     }
 
-    const int row = m_fileChanges.size();
+    const int row = static_cast<int>(m_fileChanges.size());
     beginInsertRows(QModelIndex(), row, row);
-    m_fileChanges.append(fileChange);
+    m_fileChanges.push_back(fileChange);
     endInsertRows();
 
     emit fileChangeAdded(fileChange);
@@ -309,7 +391,6 @@ void FileChangeModel::addFileChange(const FileChange& fileChange)
 bool FileChangeModel::updateFileChange(const FileChange& fileChange)
 {
     const int row = indexOfPath(fileChange.path());
-
     if (row < 0) {
         return false;
     }
@@ -322,7 +403,6 @@ bool FileChangeModel::updateFileChange(const FileChange& fileChange)
 bool FileChangeModel::upsertFileChange(const FileChange& fileChange)
 {
     const int row = indexOfPath(fileChange.path());
-
     if (row >= 0) {
         m_fileChanges[row] = fileChange;
         emitFileChangeChanged(row);
@@ -342,7 +422,7 @@ bool FileChangeModel::removeFileChangeAt(int row)
     const QString removedPath = m_fileChanges.at(row).path();
 
     beginRemoveRows(QModelIndex(), row, row);
-    m_fileChanges.removeAt(row);
+    m_fileChanges.erase(m_fileChanges.begin() + row);
     endRemoveRows();
 
     emit fileChangeRemoved(removedPath);
@@ -353,7 +433,6 @@ bool FileChangeModel::removeFileChangeAt(int row)
 bool FileChangeModel::removeFileChange(const QString& path)
 {
     const int row = indexOfPath(path);
-
     if (row < 0) {
         return false;
     }
@@ -361,52 +440,39 @@ bool FileChangeModel::removeFileChange(const QString& path)
     return removeFileChangeAt(row);
 }
 
-void FileChangeModel::clear()
+std::vector<FileChange> FileChangeModel::stagedChanges() const
 {
-    if (m_fileChanges.isEmpty()) {
-        return;
-    }
-
-    beginResetModel();
-    m_fileChanges.clear();
-    endResetModel();
-
-    emit fileChangesChanged();
-}
-
-QList<FileChange> FileChangeModel::stagedChanges() const
-{
-    QList<FileChange> changes;
+    std::vector<FileChange> changes;
 
     for (const FileChange& fileChange : m_fileChanges) {
         if (fileChange.isStaged() || fileChange.isPartiallyStaged()) {
-            changes.append(fileChange);
+            changes.push_back(fileChange);
         }
     }
 
     return changes;
 }
 
-QList<FileChange> FileChangeModel::unstagedChanges() const
+std::vector<FileChange> FileChangeModel::unstagedChanges() const
 {
-    QList<FileChange> changes;
+    std::vector<FileChange> changes;
 
     for (const FileChange& fileChange : m_fileChanges) {
         if (fileChange.isUnstaged() || fileChange.isPartiallyStaged()) {
-            changes.append(fileChange);
+            changes.push_back(fileChange);
         }
     }
 
     return changes;
 }
 
-QList<FileChange> FileChangeModel::conflictedChanges() const
+std::vector<FileChange> FileChangeModel::conflictedChanges() const
 {
-    QList<FileChange> changes;
+    std::vector<FileChange> changes;
 
     for (const FileChange& fileChange : m_fileChanges) {
         if (fileChange.isConflict()) {
-            changes.append(fileChange);
+            changes.push_back(fileChange);
         }
     }
 
@@ -416,45 +482,40 @@ QList<FileChange> FileChangeModel::conflictedChanges() const
 int FileChangeModel::stagedCount() const
 {
     int count = 0;
-
     for (const FileChange& fileChange : m_fileChanges) {
         if (fileChange.isStaged() || fileChange.isPartiallyStaged()) {
             ++count;
         }
     }
-
     return count;
 }
 
 int FileChangeModel::unstagedCount() const
 {
     int count = 0;
-
     for (const FileChange& fileChange : m_fileChanges) {
         if (fileChange.isUnstaged() || fileChange.isPartiallyStaged()) {
             ++count;
         }
     }
-
     return count;
 }
 
 int FileChangeModel::conflictedCount() const
 {
     int count = 0;
-
     for (const FileChange& fileChange : m_fileChanges) {
         if (fileChange.isConflict()) {
             ++count;
         }
     }
-
     return count;
 }
 
+// ---- 内部辅助 ----
 bool FileChangeModel::isValidRow(int row) const
 {
-    return row >= 0 && row < m_fileChanges.size();
+    return row >= 0 && row < static_cast<int>(m_fileChanges.size());
 }
 
 void FileChangeModel::emitFileChangeChanged(int row)
@@ -463,13 +524,9 @@ void FileChangeModel::emitFileChangeChanged(int row)
         return;
     }
 
-    const QModelIndex changedIndex = index(row, 0);
-    emit dataChanged(changedIndex, changedIndex);
+    const QModelIndex topLeft = index(row, 0);
+    const QModelIndex bottomRight = index(row, ColumnCount - 1);
+    emit dataChanged(topLeft, bottomRight);
     emit fileChangeUpdated(m_fileChanges.at(row));
     emit fileChangesChanged();
-}
-
-QString FileChangeModel::normalizedPath(const QString& path)
-{
-    return FileChange::cleanPath(path);
 }

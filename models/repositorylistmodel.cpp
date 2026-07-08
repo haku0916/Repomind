@@ -5,18 +5,26 @@
 #include <QDateTime>
 #include <Qt>
 
+// ---- 静态路径规范化 ----
+QString RepositoryListModel::normalizedPath(const QString& localPath)
+{
+    return Repository::normalizePath(localPath);
+}
+
+// ---- 构造 ----
 RepositoryListModel::RepositoryListModel(QObject* parent)
     : QAbstractListModel(parent)
 {
 }
 
+// ---- QAbstractListModel 接口 ----
 int RepositoryListModel::rowCount(const QModelIndex& parent) const
 {
     if (parent.isValid()) {
         return 0;
     }
 
-    return m_repositories.size();
+    return static_cast<int>(m_repositories.size());
 }
 
 QVariant RepositoryListModel::data(const QModelIndex& index, int role) const
@@ -29,10 +37,10 @@ QVariant RepositoryListModel::data(const QModelIndex& index, int role) const
 
     switch (role) {
     case Qt::DisplayRole:
+    case NameRole:
     case DisplayNameRole:
         return repository.displayName();
     case Qt::EditRole:
-    case NameRole:
         return repository.name();
     case Qt::ToolTipRole:
         return repository.localPath();
@@ -42,7 +50,7 @@ QVariant RepositoryListModel::data(const QModelIndex& index, int role) const
         return QVariant::fromValue(repository);
     case IdRole:
         return repository.id();
-    case LocalPathRole:
+    case PathRole:
         return repository.localPath();
     case CurrentBranchRole:
         return repository.currentBranch();
@@ -138,7 +146,7 @@ bool RepositoryListModel::setData(const QModelIndex& index, const QVariant& valu
         break;
     }
     case ProviderRole: {
-        const GitTypes::RemoteProvider provider = static_cast<GitTypes::RemoteProvider>(value.toInt());
+        const auto provider = static_cast<GitTypes::RemoteProvider>(value.toInt());
         if (repository.provider() != provider) {
             repository.setProvider(provider);
             changed = true;
@@ -146,7 +154,7 @@ bool RepositoryListModel::setData(const QModelIndex& index, const QVariant& valu
         break;
     }
     case StateRole: {
-        const GitTypes::RepositoryState state = static_cast<GitTypes::RepositoryState>(value.toInt());
+        const auto state = static_cast<GitTypes::RepositoryState>(value.toInt());
         if (repository.state() != state) {
             repository.setState(state);
             changed = true;
@@ -165,7 +173,6 @@ bool RepositoryListModel::setData(const QModelIndex& index, const QVariant& valu
         if (!value.canConvert<Repository>()) {
             return false;
         }
-
         repository = value.value<Repository>();
         changed = true;
         break;
@@ -197,12 +204,12 @@ Qt::ItemFlags RepositoryListModel::flags(const QModelIndex& index) const
 QHash<int, QByteArray> RepositoryListModel::roleNames() const
 {
     QHash<int, QByteArray> roles = QAbstractListModel::roleNames();
+    roles.insert(NameRole, "name");
+    roles.insert(PathRole, "path");
+    roles.insert(CurrentBranchRole, "currentBranch");
     roles.insert(RepositoryRole, "repository");
     roles.insert(IdRole, "id");
-    roles.insert(NameRole, "name");
     roles.insert(DisplayNameRole, "displayName");
-    roles.insert(LocalPathRole, "localPath");
-    roles.insert(CurrentBranchRole, "currentBranch");
     roles.insert(DefaultBranchRole, "defaultBranch");
     roles.insert(RemoteNameRole, "remoteName");
     roles.insert(RemoteUrlRole, "remoteUrl");
@@ -218,12 +225,8 @@ QHash<int, QByteArray> RepositoryListModel::roleNames() const
     return roles;
 }
 
-QList<Repository> RepositoryListModel::repositories() const
-{
-    return m_repositories;
-}
-
-void RepositoryListModel::setRepositories(const QList<Repository>& repositories)
+// ---- 规范要求的方法 ----
+void RepositoryListModel::setRepositories(const std::vector<Repository>& repositories)
 {
     beginResetModel();
 
@@ -235,11 +238,10 @@ void RepositoryListModel::setRepositories(const QList<Repository>& repositories)
         }
 
         const int existingRow = indexOfPath(repository.localPath());
-
         if (existingRow >= 0) {
             m_repositories[existingRow] = repository;
         } else {
-            m_repositories.append(repository);
+            m_repositories.push_back(repository);
         }
     }
 
@@ -247,14 +249,36 @@ void RepositoryListModel::setRepositories(const QList<Repository>& repositories)
     emit repositoriesChanged();
 }
 
-bool RepositoryListModel::isEmpty() const
+void RepositoryListModel::addRepository(const Repository& repository)
 {
-    return m_repositories.isEmpty();
+    if (repository.localPath().isEmpty()) {
+        return;
+    }
+
+    const int existingRow = indexOfPath(repository.localPath());
+    if (existingRow >= 0) {
+        m_repositories[existingRow] = repository;
+        emitRepositoryChanged(existingRow);
+        return;
+    }
+
+    const int row = static_cast<int>(m_repositories.size());
+    beginInsertRows(QModelIndex(), row, row);
+    m_repositories.push_back(repository);
+    endInsertRows();
+
+    emit repositoryAdded(repository);
+    emit repositoriesChanged();
 }
 
-int RepositoryListModel::count() const
+void RepositoryListModel::removeRepository(const QString& path)
 {
-    return m_repositories.size();
+    const int row = indexOfPath(path);
+    if (row < 0) {
+        return;
+    }
+
+    removeRepositoryAt(row);
 }
 
 Repository RepositoryListModel::repositoryAt(int row) const
@@ -266,10 +290,38 @@ Repository RepositoryListModel::repositoryAt(int row) const
     return m_repositories.at(row);
 }
 
+void RepositoryListModel::clear()
+{
+    if (m_repositories.empty()) {
+        return;
+    }
+
+    beginResetModel();
+    m_repositories.clear();
+    endResetModel();
+
+    emit repositoriesChanged();
+}
+
+// ---- 扩展方法 ----
+std::vector<Repository> RepositoryListModel::repositories() const
+{
+    return m_repositories;
+}
+
+bool RepositoryListModel::isEmpty() const
+{
+    return m_repositories.empty();
+}
+
+int RepositoryListModel::count() const
+{
+    return static_cast<int>(m_repositories.size());
+}
+
 Repository RepositoryListModel::repositoryForPath(const QString& localPath) const
 {
     const int row = indexOfPath(localPath);
-
     if (row < 0) {
         return Repository();
     }
@@ -280,7 +332,6 @@ Repository RepositoryListModel::repositoryForPath(const QString& localPath) cons
 QModelIndex RepositoryListModel::indexForPath(const QString& localPath) const
 {
     const int row = indexOfPath(localPath);
-
     if (row < 0) {
         return QModelIndex();
     }
@@ -291,12 +342,11 @@ QModelIndex RepositoryListModel::indexForPath(const QString& localPath) const
 int RepositoryListModel::indexOfPath(const QString& localPath) const
 {
     const QString targetPath = normalizedPath(localPath);
-
     if (targetPath.isEmpty()) {
         return -1;
     }
 
-    for (int row = 0; row < m_repositories.size(); ++row) {
+    for (int row = 0; row < static_cast<int>(m_repositories.size()); ++row) {
         if (normalizedPath(m_repositories.at(row).localPath()) == targetPath) {
             return row;
         }
@@ -310,33 +360,9 @@ bool RepositoryListModel::containsPath(const QString& localPath) const
     return indexOfPath(localPath) >= 0;
 }
 
-void RepositoryListModel::addRepository(const Repository& repository)
-{
-    if (repository.localPath().isEmpty()) {
-        return;
-    }
-
-    const int existingRow = indexOfPath(repository.localPath());
-
-    if (existingRow >= 0) {
-        m_repositories[existingRow] = repository;
-        emitRepositoryChanged(existingRow);
-        return;
-    }
-
-    const int row = m_repositories.size();
-    beginInsertRows(QModelIndex(), row, row);
-    m_repositories.append(repository);
-    endInsertRows();
-
-    emit repositoryAdded(repository);
-    emit repositoriesChanged();
-}
-
 bool RepositoryListModel::updateRepository(const Repository& repository)
 {
     const int row = indexOfPath(repository.localPath());
-
     if (row < 0) {
         return false;
     }
@@ -349,7 +375,6 @@ bool RepositoryListModel::updateRepository(const Repository& repository)
 bool RepositoryListModel::upsertRepository(const Repository& repository)
 {
     const int row = indexOfPath(repository.localPath());
-
     if (row >= 0) {
         m_repositories[row] = repository;
         emitRepositoryChanged(row);
@@ -369,7 +394,7 @@ bool RepositoryListModel::removeRepositoryAt(int row)
     const QString removedPath = m_repositories.at(row).localPath();
 
     beginRemoveRows(QModelIndex(), row, row);
-    m_repositories.removeAt(row);
+    m_repositories.erase(m_repositories.begin() + row);
     endRemoveRows();
 
     emit repositoryRemoved(removedPath);
@@ -377,34 +402,9 @@ bool RepositoryListModel::removeRepositoryAt(int row)
     return true;
 }
 
-bool RepositoryListModel::removeRepository(const QString& localPath)
-{
-    const int row = indexOfPath(localPath);
-
-    if (row < 0) {
-        return false;
-    }
-
-    return removeRepositoryAt(row);
-}
-
-void RepositoryListModel::clear()
-{
-    if (m_repositories.isEmpty()) {
-        return;
-    }
-
-    beginResetModel();
-    m_repositories.clear();
-    endResetModel();
-
-    emit repositoriesChanged();
-}
-
 bool RepositoryListModel::setFavorite(const QString& localPath, bool favorite)
 {
     const int row = indexOfPath(localPath);
-
     if (row < 0) {
         return false;
     }
@@ -418,9 +418,10 @@ bool RepositoryListModel::setFavorite(const QString& localPath, bool favorite)
     return true;
 }
 
+// ---- 内部辅助 ----
 bool RepositoryListModel::isValidRow(int row) const
 {
-    return row >= 0 && row < m_repositories.size();
+    return row >= 0 && row < static_cast<int>(m_repositories.size());
 }
 
 void RepositoryListModel::emitRepositoryChanged(int row)
@@ -433,9 +434,4 @@ void RepositoryListModel::emitRepositoryChanged(int row)
     emit dataChanged(changedIndex, changedIndex);
     emit repositoryUpdated(m_repositories.at(row));
     emit repositoriesChanged();
-}
-
-QString RepositoryListModel::normalizedPath(const QString& localPath)
-{
-    return Repository::normalizePath(localPath);
 }
