@@ -8,6 +8,7 @@
 #include <QModelIndex>
 #include <QVariant>
 #include <vector>
+#include <QColor>
 
 // Diff 行显示模型——将 std::vector<DiffLine> 包装为 QAbstractTableModel，
 // 供 DiffViewer 以四列表格形式展示 diff 内容。

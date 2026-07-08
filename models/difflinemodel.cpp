@@ -136,7 +136,7 @@ void DiffLineModel::setDiff(const Diff& diff)
     for (const FileDiff& fileDiff : diff.files()) {
         for (const DiffHunk& hunk : fileDiff.hunks()) {
             // 为每个 hunk 先加入一条 hunk 头部行
-            DiffLine headerLine(DiffLine::Type::HunkHeader, hunk.header());
+            DiffLine headerLine(GitTypes::DiffLineType::HunkHeader, hunk.header());
             allLines.push_back(headerLine);
 
             for (const DiffLine& line : hunk.lines()) {
