@@ -11,6 +11,7 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 class GitService
 {
@@ -80,6 +81,56 @@ public:
     Result<void> push(const QString& repositoryPath,
                       const QString& remoteName = QString(),
                       const QString& branchName = QString()) const;
+
+    // --- 仓库初始化与克隆 ---
+
+    // 在指定路径初始化一个新的 Git 仓库
+    Result<void> init(const QString& path) const;
+
+    // 克隆远程仓库到本地目标路径
+    Result<void> clone(const QString& url,
+                       const QString& targetPath) const;
+
+    // 判断指定路径是否为 Git 仓库
+    Result<bool> isGitRepository(const QString& path) const;
+
+    // --- 分支管理 ---
+
+    // 在指定仓库中创建新分支
+    Result<void> createBranch(const QString& repoPath,
+                              const QString& branchName) const;
+
+    // 切换到指定分支
+    Result<void> checkoutBranch(const QString& repoPath,
+                                const QString& branchName) const;
+
+    // 删除指定分支
+    Result<void> deleteBranch(const QString& repoPath,
+                              const QString& branchName,
+                              bool force = false) const;
+
+    // 将指定分支合并到当前分支
+    Result<void> merge(const QString& repoPath,
+                       const QString& branchName) const;
+
+    // 重命名分支
+    Result<void> renameBranch(const QString& repoPath,
+                              const QString& oldName,
+                              const QString& newName) const;
+
+    // --- Remote 管理 ---
+
+    // 列出指定仓库的所有 remote 名称
+    Result<QStringList> listRemotes(const QString& repoPath) const;
+
+    // 添加一个 remote
+    Result<void> addRemote(const QString& repoPath,
+                           const QString& name,
+                           const QString& url) const;
+
+    // 移除一个 remote
+    Result<void> removeRemote(const QString& repoPath,
+                              const QString& name) const;
 
 private:
     // 底层 Git 命令执行器

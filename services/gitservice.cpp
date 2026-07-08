@@ -42,8 +42,8 @@ QList<FileChange> parseStatusOutput(const QString& output)
         FileChange change;
         change.setIndexStatus(code.left(1));
         change.setWorktreeStatus(code.mid(1, 1));
-        change.setStatus(FileChange::statusFromPorcelain(code));
-        change.setStageState(FileChange::stageStateFromPorcelain(code));
+        change.setStatus(GitTypes::fileStatusFromPorcelain(code));
+        change.setStageState(GitTypes::stageStateFromPorcelain(code));
 
         const int renameIndex = pathText.indexOf(QStringLiteral(" -> "));
         if (renameIndex >= 0) {
@@ -121,7 +121,7 @@ QString readDefaultBranch(const GitCommandExecutor& executor, const QString& rep
         return QString();
     }
 
-    return Branch::localNameFromRemoteBranchName(result.value().standardOutput.trimmed());
+    return GitTypes::localNameFromRemoteBranchName(result.value().standardOutput.trimmed());
 }
 
 void fillAheadBehind(const GitCommandExecutor& executor, const QString& repositoryPath, Branch& branch)
@@ -175,9 +175,9 @@ QList<Branch> parseBranchOutput(const QString& output,
             continue;
         }
 
-        const Branch::Type type = fullName.startsWith(QStringLiteral("refs/remotes/"))
-                                      ? Branch::Type::Remote
-                                      : Branch::Type::Local;
+        const GitTypes::BranchType type = fullName.startsWith(QStringLiteral("refs/remotes/"))
+                                      ? GitTypes::BranchType::Remote
+                                      : GitTypes::BranchType::Local;
 
         Branch branch(shortName, type);
         branch.setFullName(fullName);
@@ -187,9 +187,9 @@ QList<Branch> parseBranchOutput(const QString& output,
         branch.setUpstreamName(fields.at(5));
 
         if (branch.isRemote()) {
-            branch.setRemoteName(Branch::remoteNameFromBranchName(branch.name()));
+            branch.setRemoteName(GitTypes::remoteNameFromBranchName(branch.name()));
         } else if (branch.hasUpstream()) {
-            branch.setRemoteName(Branch::remoteNameFromBranchName(branch.upstreamName()));
+            branch.setRemoteName(GitTypes::remoteNameFromBranchName(branch.upstreamName()));
             fillAheadBehind(executor, repositoryPath, branch);
         }
 
@@ -423,4 +423,207 @@ Result<void> GitService::push(const QString& repositoryPath,
     }
 
     return toVoidResult(m_executor.run(arguments, repositoryPath));
+}
+
+// ============================================================================
+// 仓库初始化与克隆
+// ============================================================================
+
+Result<void> GitService::init(const QString& path) const
+{
+    const QString cleanPath = Repository::normalizePath(path);
+
+    if (cleanPath.isEmpty()) {
+        return Result<void>::failure(QStringLiteral("Repository path cannot be empty."));
+    }
+
+    // git init <path> 会创建目录（如果不存在）并在其中初始化仓库
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("init") << cleanPath));
+}
+
+Result<void> GitService::clone(const QString& url, const QString& targetPath) const
+{
+    const QString cleanUrl = url.trimmed();
+
+    if (cleanUrl.isEmpty()) {
+        return Result<void>::failure(QStringLiteral("Clone URL cannot be empty."));
+    }
+
+    const QString cleanTarget = targetPath.trimmed();
+
+    if (cleanTarget.isEmpty()) {
+        return Result<void>::failure(QStringLiteral("Target path cannot be empty."));
+    }
+
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("clone") << cleanUrl << cleanTarget));
+}
+
+Result<bool> GitService::isGitRepository(const QString& path) const
+{
+    return m_executor.isRepository(path);
+}
+
+// ============================================================================
+// 分支管理
+// ============================================================================
+
+Result<void> GitService::createBranch(const QString& repoPath,
+                                      const QString& branchName) const
+{
+    const QString cleanName = branchName.trimmed();
+
+    if (cleanName.isEmpty()) {
+        return Result<void>::failure(QStringLiteral("Branch name cannot be empty."));
+    }
+
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("branch") << cleanName, repoPath));
+}
+
+Result<void> GitService::checkoutBranch(const QString& repoPath,
+                                        const QString& branchName) const
+{
+    const QString cleanName = branchName.trimmed();
+
+    if (cleanName.isEmpty()) {
+        return Result<void>::failure(QStringLiteral("Branch name cannot be empty."));
+    }
+
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("checkout") << cleanName, repoPath));
+}
+
+Result<void> GitService::deleteBranch(const QString& repoPath,
+                                      const QString& branchName,
+                                      bool force) const
+{
+    const QString cleanName = branchName.trimmed();
+
+    if (cleanName.isEmpty()) {
+        return Result<void>::failure(QStringLiteral("Branch name cannot be empty."));
+    }
+
+    QStringList arguments;
+    arguments << QStringLiteral("branch");
+
+    if (force) {
+        arguments << QStringLiteral("-D");
+    } else {
+        arguments << QStringLiteral("-d");
+    }
+
+    arguments << cleanName;
+
+    return toVoidResult(m_executor.run(arguments, repoPath));
+}
+
+Result<void> GitService::merge(const QString& repoPath,
+                               const QString& branchName) const
+{
+    const QString cleanName = branchName.trimmed();
+
+    if (cleanName.isEmpty()) {
+        return Result<void>::failure(QStringLiteral("Branch name cannot be empty."));
+    }
+
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("merge") << cleanName, repoPath));
+}
+
+Result<void> GitService::renameBranch(const QString& repoPath,
+                                      const QString& oldName,
+                                      const QString& newName) const
+{
+    const QString cleanOldName = oldName.trimmed();
+    const QString cleanNewName = newName.trimmed();
+
+    if (cleanOldName.isEmpty()) {
+        return Result<void>::failure(QStringLiteral("Old branch name cannot be empty."));
+    }
+
+    if (cleanNewName.isEmpty()) {
+        return Result<void>::failure(QStringLiteral("New branch name cannot be empty."));
+    }
+
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("branch")
+                      << QStringLiteral("-m")
+                      << cleanOldName
+                      << cleanNewName,
+        repoPath));
+}
+
+// ============================================================================
+// Remote 管理
+// ============================================================================
+
+Result<QStringList> GitService::listRemotes(const QString& repoPath) const
+{
+    const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
+        QStringList() << QStringLiteral("remote"), repoPath);
+
+    if (result.isFailure()) {
+        return Result<QStringList>::failure(result.errorMessage());
+    }
+
+    if (!result.value().isSuccess()) {
+        return Result<QStringList>::failure(result.value().message());
+    }
+
+    const QStringList remotes = result.value().standardOutput
+                                    .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+
+    QStringList trimmedRemotes;
+    trimmedRemotes.reserve(remotes.size());
+
+    for (const QString& remote : remotes) {
+        const QString trimmed = remote.trimmed();
+
+        if (!trimmed.isEmpty()) {
+            trimmedRemotes.append(trimmed);
+        }
+    }
+
+    return Result<QStringList>::success(trimmedRemotes);
+}
+
+Result<void> GitService::addRemote(const QString& repoPath,
+                                   const QString& name,
+                                   const QString& url) const
+{
+    const QString cleanName = name.trimmed();
+    const QString cleanUrl = url.trimmed();
+
+    if (cleanName.isEmpty()) {
+        return Result<void>::failure(QStringLiteral("Remote name cannot be empty."));
+    }
+
+    if (cleanUrl.isEmpty()) {
+        return Result<void>::failure(QStringLiteral("Remote URL cannot be empty."));
+    }
+
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("remote")
+                      << QStringLiteral("add")
+                      << cleanName
+                      << cleanUrl,
+        repoPath));
+}
+
+Result<void> GitService::removeRemote(const QString& repoPath,
+                                      const QString& name) const
+{
+    const QString cleanName = name.trimmed();
+
+    if (cleanName.isEmpty()) {
+        return Result<void>::failure(QStringLiteral("Remote name cannot be empty."));
+    }
+
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("remote")
+                      << QStringLiteral("remove")
+                      << cleanName,
+        repoPath));
 }
