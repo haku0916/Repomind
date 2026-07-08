@@ -138,7 +138,7 @@ bool RepositoryListModel::setData(const QModelIndex& index, const QVariant& valu
         break;
     }
     case ProviderRole: {
-        const Repository::Provider provider = static_cast<Repository::Provider>(value.toInt());
+        const GitTypes::RemoteProvider provider = static_cast<GitTypes::RemoteProvider>(value.toInt());
         if (repository.provider() != provider) {
             repository.setProvider(provider);
             changed = true;
@@ -146,7 +146,7 @@ bool RepositoryListModel::setData(const QModelIndex& index, const QVariant& valu
         break;
     }
     case StateRole: {
-        const Repository::State state = static_cast<Repository::State>(value.toInt());
+        const GitTypes::RepositoryState state = static_cast<GitTypes::RepositoryState>(value.toInt());
         if (repository.state() != state) {
             repository.setState(state);
             changed = true;
