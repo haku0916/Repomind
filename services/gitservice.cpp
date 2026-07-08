@@ -8,6 +8,10 @@ namespace {
 const QChar FieldSeparator(0x1f);
 const QChar RecordSeparator(0x1e);
 
+// for-each-ref --format 不支持 %xNN hex 编码，用 tab 作为字段分隔符
+// （refname、objectname、subject 等 git 输出字段不会包含 tab）
+const QChar RefFieldSeparator = QLatin1Char('\t');
+
 Result<void> toVoidResult(const Result<GitCommandExecutor::CommandResult>& result)
 {
     if (result.isFailure()) {
@@ -162,7 +166,7 @@ QList<Branch> parseBranchOutput(const QString& output,
     const QStringList lines = output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
 
     for (const QString& line : lines) {
-        const QStringList fields = line.split(FieldSeparator, Qt::KeepEmptyParts);
+        const QStringList fields = line.split(RefFieldSeparator, Qt::KeepEmptyParts);
 
         if (fields.size() < 6) {
             continue;
@@ -347,8 +351,9 @@ Result<QList<Branch>> GitService::branches(const QString& repositoryPath) const
         currentName = currentResult.value();
     }
 
+    // for-each-ref --format 不支持 %xNN，使用字面量 tab（\t）作为字段分隔符
     const QString format = QStringLiteral(
-        "--format=%(refname)%x1f%(refname:short)%x1f%(objectname)%x1f%(subject)%x1f%(committerdate:iso-strict)%x1f%(upstream:short)");
+        "--format=%(refname)\t%(refname:short)\t%(objectname)\t%(subject)\t%(committerdate:iso-strict)\t%(upstream:short)");
 
     const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
         QStringList() << QStringLiteral("for-each-ref")
