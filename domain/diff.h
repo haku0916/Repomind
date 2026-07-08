@@ -58,12 +58,6 @@ public:
     // 返回用于显示的前缀字符
     QString displayPrefix() const;
 
-    // 根据一行 diff 文本判断行类型
-    static GitTypes::DiffLineType typeFromLine(const QString& line);
-
-    // 将行类型转换为字符串
-    static QString typeToString(GitTypes::DiffLineType type);
-
 private:
     // 当前 diff 行类型
     GitTypes::DiffLineType m_type;

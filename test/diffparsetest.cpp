@@ -13,10 +13,10 @@ QString statusLabel(FileChange::Status s)
     return FileChange::statusToString(s);
 }
 
-// 将 DiffLine::Type 枚举值转换为便于断言输出的字符串
-QString diffTypeLabel(DiffLine::Type t)
+// 将 GitTypes::DiffLineType 枚举值转换为便于断言输出的字符串
+QString diffTypeLabel(GitTypes::DiffLineType t)
 {
-    return DiffLine::typeToString(t);
+    return GitTypes::toString(t);
 }
 
 } // anonymous namespace
@@ -714,7 +714,7 @@ bool DiffParseTest::diffLineTypeRepresentation(QString* errorMessage) const
     // 1) 默认构造
     {
         DiffLine line;
-        if (line.type() != DiffLine::Type::Unknown) {
+        if (line.type() != GitTypes::DiffLineType::Unknown) {
             return fail(errorMessage,
                         QStringLiteral("default-constructed DiffLine should have Type::Unknown"));
         }
@@ -737,7 +737,7 @@ bool DiffParseTest::diffLineTypeRepresentation(QString* errorMessage) const
 
     // 2) 新增行
     {
-        DiffLine line(DiffLine::Type::Added, QStringLiteral("int x = 42;"), -1, 10);
+        DiffLine line(GitTypes::DiffLineType::Added, QStringLiteral("int x = 42;"), -1, 10);
 
         if (!line.isAdded()) {
             return fail(errorMessage,
@@ -772,7 +772,7 @@ bool DiffParseTest::diffLineTypeRepresentation(QString* errorMessage) const
 
     // 3) 删除行
     {
-        DiffLine line(DiffLine::Type::Removed, QStringLiteral("int y = 0;"), 5, -1);
+        DiffLine line(GitTypes::DiffLineType::Removed, QStringLiteral("int y = 0;"), 5, -1);
 
         if (!line.isRemoved()) {
             return fail(errorMessage,
@@ -802,7 +802,7 @@ bool DiffParseTest::diffLineTypeRepresentation(QString* errorMessage) const
 
     // 4) 上下文行
     {
-        DiffLine line(DiffLine::Type::Context, QStringLiteral("#include <QString>"), 15, 17);
+        DiffLine line(GitTypes::DiffLineType::Context, QStringLiteral("#include <QString>"), 15, 17);
 
         if (!line.isContext()) {
             return fail(errorMessage,
@@ -822,7 +822,7 @@ bool DiffParseTest::diffLineTypeRepresentation(QString* errorMessage) const
 
     // 5) HunkHeader 行
     {
-        DiffLine line(DiffLine::Type::HunkHeader, QStringLiteral("@@ -1,3 +1,4 @@"));
+        DiffLine line(GitTypes::DiffLineType::HunkHeader, QStringLiteral("@@ -1,3 +1,4 @@"));
 
         if (!line.isHunkHeader()) {
             return fail(errorMessage,
@@ -840,27 +840,27 @@ bool DiffParseTest::diffLineTypeRepresentation(QString* errorMessage) const
 
 bool DiffParseTest::diffLineTypeFromLine(QString* errorMessage) const
 {
-    // 验证 DiffLine::typeFromLine 静态方法能否从原始行文本正确识别类型。
+    // 验证 GitTypes::diffLineTypeFromLine 函数能否从原始行文本正确识别类型。
 
     struct Case {
         QString input;
-        DiffLine::Type expected;
+        GitTypes::DiffLineType expected;
     };
 
     const QList<Case> cases = {
-        { QStringLiteral(" unchanged context line"), DiffLine::Type::Context     },
-        { QStringLiteral("+added line"),            DiffLine::Type::Added        },
-        { QStringLiteral("-removed line"),          DiffLine::Type::Removed      },
-        { QStringLiteral("@@ -1,4 +1,5 @@"),        DiffLine::Type::HunkHeader   },
-        { QStringLiteral("\\ No newline at end of file"), DiffLine::Type::NoNewline },
-        { QStringLiteral("--- a/src/main.cpp"),     DiffLine::Type::Unknown      },
-        { QStringLiteral("+++ b/src/main.cpp"),     DiffLine::Type::Unknown      },
-        { QStringLiteral("diff --git a/file b/file"),DiffLine::Type::Unknown     },
-        { QStringLiteral(""),                       DiffLine::Type::Unknown      },
+        { QStringLiteral(" unchanged context line"), GitTypes::DiffLineType::Context     },
+        { QStringLiteral("+added line"),            GitTypes::DiffLineType::Added        },
+        { QStringLiteral("-removed line"),          GitTypes::DiffLineType::Removed      },
+        { QStringLiteral("@@ -1,4 +1,5 @@"),        GitTypes::DiffLineType::HunkHeader   },
+        { QStringLiteral("\\ No newline at end of file"), GitTypes::DiffLineType::NoNewline },
+        { QStringLiteral("--- a/src/main.cpp"),     GitTypes::DiffLineType::Unknown      },
+        { QStringLiteral("+++ b/src/main.cpp"),     GitTypes::DiffLineType::Unknown      },
+        { QStringLiteral("diff --git a/file b/file"),GitTypes::DiffLineType::Unknown     },
+        { QStringLiteral(""),                       GitTypes::DiffLineType::Unknown      },
     };
 
     for (const Case& c : cases) {
-        const DiffLine::Type actual = DiffLine::typeFromLine(c.input);
+        const GitTypes::DiffLineType actual = GitTypes::diffLineTypeFromLine(c.input);
 
         if (actual != c.expected) {
             return fail(errorMessage,
@@ -877,17 +877,17 @@ bool DiffParseTest::diffLineDisplayPrefix(QString* errorMessage) const
     // 验证 displayPrefix 对各种类型的返回值。
 
     struct Case {
-        DiffLine::Type type;
+        GitTypes::DiffLineType type;
         QString expectedPrefix;
     };
 
     const QList<Case> cases = {
-        { DiffLine::Type::Added,      QStringLiteral("+") },
-        { DiffLine::Type::Removed,    QStringLiteral("-") },
-        { DiffLine::Type::Context,    QStringLiteral(" ") },
-        { DiffLine::Type::NoNewline,  QStringLiteral("\\") },
-        { DiffLine::Type::HunkHeader, QString()           },
-        { DiffLine::Type::Unknown,    QString()           },
+        { GitTypes::DiffLineType::Added,      QStringLiteral("+") },
+        { GitTypes::DiffLineType::Removed,    QStringLiteral("-") },
+        { GitTypes::DiffLineType::Context,    QStringLiteral(" ") },
+        { GitTypes::DiffLineType::NoNewline,  QStringLiteral("\\") },
+        { GitTypes::DiffLineType::HunkHeader, QString()           },
+        { GitTypes::DiffLineType::Unknown,    QString()           },
     };
 
     for (const Case& c : cases) {

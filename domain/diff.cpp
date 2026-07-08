@@ -102,50 +102,6 @@ QString DiffLine::displayPrefix() const
     }
 }
 
-GitTypes::DiffLineType DiffLine::typeFromLine(const QString& line)
-{
-    if (line.startsWith(QStringLiteral("@@"))) {
-        return GitTypes::DiffLineType::HunkHeader;
-    }
-
-    if (line.startsWith(QStringLiteral("\\ No newline"))) {
-        return GitTypes::DiffLineType::NoNewline;
-    }
-
-    if (line.startsWith(QLatin1Char('+')) && !line.startsWith(QStringLiteral("+++"))) {
-        return GitTypes::DiffLineType::Added;
-    }
-
-    if (line.startsWith(QLatin1Char('-')) && !line.startsWith(QStringLiteral("---"))) {
-        return GitTypes::DiffLineType::Removed;
-    }
-
-    if (line.startsWith(QLatin1Char(' '))) {
-        return GitTypes::DiffLineType::Context;
-    }
-
-    return GitTypes::DiffLineType::Unknown;
-}
-
-QString DiffLine::typeToString(GitTypes::DiffLineType type)
-{
-    switch (type) {
-    case GitTypes::DiffLineType::Context:
-        return QStringLiteral("Context");
-    case GitTypes::DiffLineType::Added:
-        return QStringLiteral("Added");
-    case GitTypes::DiffLineType::Removed:
-        return QStringLiteral("Removed");
-    case GitTypes::DiffLineType::HunkHeader:
-        return QStringLiteral("Hunk header");
-    case GitTypes::DiffLineType::NoNewline:
-        return QStringLiteral("No newline");
-    case GitTypes::DiffLineType::Unknown:
-    default:
-        return QStringLiteral("Unknown");
-    }
-}
-
 DiffHunk::DiffHunk()
     : m_oldStart(0),
     m_oldLineCount(0),
@@ -569,7 +525,7 @@ Diff Diff::fromUnifiedDiff(const QString& text)
             continue;
         }
 
-        const GitTypes::DiffLineType type = DiffLine::typeFromLine(line);
+        const GitTypes::DiffLineType type = GitTypes::diffLineTypeFromLine(line);
         QString content = line;
 
         if (!content.isEmpty()

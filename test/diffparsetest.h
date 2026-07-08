@@ -46,7 +46,7 @@ public:
     // 检查 DiffLine 能否正确表示新增 / 删除 / 上下文行
     bool diffLineTypeRepresentation(QString* errorMessage = nullptr) const;
 
-    // 检查 DiffLine::typeFromLine 静态方法能否从原始文本识别行类型
+    // 检查 GitTypes::diffLineTypeFromLine 函数能否从原始文本识别行类型
     bool diffLineTypeFromLine(QString* errorMessage = nullptr) const;
 
     // 检查 DiffLine::displayPrefix 返回值
