@@ -5,11 +5,11 @@
 
 #include <QAbstractListModel>
 #include <QHash>
+#include <QList>
 #include <QModelIndex>
 #include <QVariant>
-#include <vector>
 
-// 仓库列表模型——将 std::vector<Repository> 包装为 QAbstractListModel，
+// 仓库列表模型——将 QList<Repository> 包装为 QAbstractListModel，
 // 供 RepositorySidebar 显示仓库名、路径和当前分支。
 class RepositoryListModel : public QAbstractListModel
 {
@@ -53,7 +53,7 @@ public:
     // ---- 规范要求的方法 ----
 
     // 整体替换仓库列表
-    void setRepositories(const std::vector<Repository>& repositories);
+    void setRepositories(const QList<Repository>& repositories);
 
     // 添加仓库；路径重复则更新
     void addRepository(const Repository& repository);
@@ -69,7 +69,7 @@ public:
 
     // ---- 扩展方法 ----
 
-    std::vector<Repository> repositories() const; // 返回当前所有仓库
+    QList<Repository> repositories() const; // 返回当前所有仓库
 
     bool isEmpty() const;  // 判断列表是否为空
     int count() const;     // 返回仓库数量
@@ -99,7 +99,7 @@ private:
     static QString normalizedPath(const QString& localPath); // 规范化仓库路径
 
 private:
-    std::vector<Repository> m_repositories; // 当前持有的仓库列表
+    QList<Repository> m_repositories; // 当前持有的仓库列表
 };
 
 #endif // REPOSITORYLISTMODEL_H

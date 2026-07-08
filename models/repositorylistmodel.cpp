@@ -226,7 +226,7 @@ QHash<int, QByteArray> RepositoryListModel::roleNames() const
 }
 
 // ---- 规范要求的方法 ----
-void RepositoryListModel::setRepositories(const std::vector<Repository>& repositories)
+void RepositoryListModel::setRepositories(const QList<Repository>& repositories)
 {
     beginResetModel();
 
@@ -241,7 +241,7 @@ void RepositoryListModel::setRepositories(const std::vector<Repository>& reposit
         if (existingRow >= 0) {
             m_repositories[existingRow] = repository;
         } else {
-            m_repositories.push_back(repository);
+            m_repositories.append(repository);
         }
     }
 
@@ -264,7 +264,7 @@ void RepositoryListModel::addRepository(const Repository& repository)
 
     const int row = static_cast<int>(m_repositories.size());
     beginInsertRows(QModelIndex(), row, row);
-    m_repositories.push_back(repository);
+    m_repositories.append(repository);
     endInsertRows();
 
     emit repositoryAdded(repository);
@@ -292,7 +292,7 @@ Repository RepositoryListModel::repositoryAt(int row) const
 
 void RepositoryListModel::clear()
 {
-    if (m_repositories.empty()) {
+    if (m_repositories.isEmpty()) {
         return;
     }
 
@@ -304,14 +304,14 @@ void RepositoryListModel::clear()
 }
 
 // ---- 扩展方法 ----
-std::vector<Repository> RepositoryListModel::repositories() const
+QList<Repository> RepositoryListModel::repositories() const
 {
     return m_repositories;
 }
 
 bool RepositoryListModel::isEmpty() const
 {
-    return m_repositories.empty();
+    return m_repositories.isEmpty();
 }
 
 int RepositoryListModel::count() const
@@ -394,7 +394,7 @@ bool RepositoryListModel::removeRepositoryAt(int row)
     const QString removedPath = m_repositories.at(row).localPath();
 
     beginRemoveRows(QModelIndex(), row, row);
-    m_repositories.erase(m_repositories.begin() + row);
+    m_repositories.removeAt(row);
     endRemoveRows();
 
     emit repositoryRemoved(removedPath);
