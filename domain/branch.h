@@ -5,18 +5,14 @@
 #include <QMetaType>
 #include <QString>
 
+#include "gittypes.h"
+
 class Branch
 {
 public:
-    enum class Type {
-        Local,
-        Remote
-    };
-
-public:
     Branch();
     explicit Branch(const QString& name);
-    Branch(const QString& name, Type type);
+    Branch(const QString& name, GitTypes::BranchType type);
 
     QString name() const;
     void setName(const QString& name);
@@ -24,8 +20,8 @@ public:
     QString fullName() const;
     void setFullName(const QString& fullName);
 
-    Type type() const;
-    void setType(Type type);
+    GitTypes::BranchType type() const;
+    void setType(GitTypes::BranchType type);
 
     bool isLocal() const;
     bool isRemote() const;
@@ -71,7 +67,7 @@ public:
     static QString shortNameFromRef(const QString& refName);
     static QString remoteNameFromBranchName(const QString& branchName);
     static QString localNameFromRemoteBranchName(const QString& branchName);
-    static QString typeToString(Type type);
+    static QString typeToString(GitTypes::BranchType type);
     static QString shortHashFromHash(const QString& hash, int length = 7);
 
     bool operator==(const Branch& other) const;
@@ -81,7 +77,7 @@ private:
     QString m_name;
     QString m_fullName;
 
-    Type m_type;
+    GitTypes::BranchType m_type;
     bool m_current;
 
     QString m_remoteName;

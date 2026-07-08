@@ -4,29 +4,14 @@
 #include <QMetaType>
 #include <QString>
 
+#include "gittypes.h"
+
 class FileChange
 {
 public:
-    enum class Status {
-        Unknown,
-        Added,
-        Modified,
-        Deleted,
-        Renamed,
-        Copied,
-        TypeChanged,
-        Untracked,
-        Ignored,
-        Conflicted
-    };
-
-    enum class StageState {
-        Unknown,
-        Unstaged,
-        Staged,
-        PartiallyStaged,
-        Conflict
-    };
+    // 直接复用 GitTypes 命名空间中的统一类型定义，不再重复声明枚举
+    using Status = GitTypes::FileStatus;
+    using StageState = GitTypes::StageState;
 
 public:
     FileChange();
