@@ -81,3 +81,37 @@ Branch::shortNameFromRef ↔ GitTypes::shortRefName
 FileDiff::cleanGitPath ↔ GitTypes::cleanDiffPath
 FileChange::cleanPath ↔ GitTypes::normalizePath（这两个语义一致，可统一）
 这些都是同样模式的重复——每个 domain 类内部定义了自己的枚举和工具函数，与 gittypes.h 中的定义完全或基本等价。建议在全项目范围内统一消除。
+
+----------------------------------------------------------------------------------------------------------------------------------------
+
+经过仔细对比分析，我发现这四个文件中大部分重复函数已经在之前的清理中被删除了。以下是分析结果：
+
+已清理的重复（无需再动）
+根据之前的分析报告（commit&repository_agent.txt），以下重复已经被消除：
+
+原重复项	所在文件	状态
+Repository::Provider 枚举	repository.h	✅ 已删除，改用 GitTypes::RemoteProvider
+Repository::State 枚举	repository.h	✅ 已删除，改用 GitTypes::RepositoryState
+Repository::providerFromRemoteUrl()	repository.cpp	✅ 已删除，改用 GitTypes::remoteProviderFromUrl()
+Repository::providerToString()	repository.cpp	✅ 已删除，改用 GitTypes::toString(RemoteProvider)
+Repository::stateToString()	repository.cpp	✅ 已删除，改用 GitTypes::toString(RepositoryState)
+Commit::shortHashFromHash()	commit.cpp	✅ 已删除，改用 GitTypes::shortHash()
+剩余分析
+1. Repository::normalizePath — ❌ 不是重复，不能删
+repository.cpp:175-183 与 gittypes.h:95-100 实现语义完全不同：
+
+Repository::normalizePath	GitTypes::normalizePath
+实现	QDir::cleanPath(dir.absolutePath())	path.replace('\\', '/')
+语义	解析为绝对路径（仓库标识用）	分隔符规范化（Git 内部路径用）
+外部有 6 处调用点（appcontext.cpp、gitservice.cpp、settingsservice.cpp），不可互换。
+
+2. Commit::shortHash() — ⚠️ 薄封装，已委托给 GitTypes
+commit.cpp:30-33 只是一个成员便利方法，内部直接调用 GitTypes::shortHash(m_hash, length)，没有重复实现逻辑。外部 commithistorymodel.cpp:41 调用了 commit.shortHash()，而你要求不修改其他文件，因此不能删除。
+
+3. RepositoryListModel::normalizedPath — ❌ 不是重复
+repositorylistmodel.cpp:438-441 是私有辅助方法，委托给 Repository::normalizePath，GitTypes 中没有对应函数。
+
+结论
+这四个文件中目前已没有可以安全删除的重复函数。 真正重复的函数（枚举、providerFromRemoteUrl、providerToString、stateToString、shortHashFromHash）在之前的清理中已经全部移除并统一使用了 gittypes.h 中的版本。剩余的同名函数要么语义不同（normalizePath），要么是必要的 API 薄封装（Commit::shortHash）。
+
+如果你希望我进一步处理（例如重命名 Repository::normalizePath 为 resolveAbsolutePath 以避免混淆，或者连 commithistorymodel.cpp 一起改来删除 Commit::shortHash），请告诉我。
