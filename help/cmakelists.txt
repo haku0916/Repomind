@@ -36,6 +36,11 @@ qt_add_executable(RepoMind
     src/infrastructure/error.h src/infrastructure/error.cpp
     src/infrastructure/result.cpp
     src/test/gitcommandexecutortest.h src/test/gitcommandexecutortest.cpp
+    src/test/diffparsetest.h src/test/diffparsetest.cpp
+    src/test/BranchServiceTest.h src/test/BranchServiceTest.cpp
+    src/test/RepositoryServiceTest.h src/test/RepositoryServiceTest.cpp
+    src/test/SettingServiceTest.h src/test/SettingServiceTest.cpp
+    src/test/SyncServiceTest.h src/test/SyncServiceTest.cpp
     src/domain/gittypes.h src/domain/gittypes.cpp
 )
 
