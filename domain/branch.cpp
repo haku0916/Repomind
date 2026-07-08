@@ -1,7 +1,7 @@
 #include "branch.h"
 
 Branch::Branch()
-    : m_type(Type::Local),
+    : m_type(GitTypes::BranchType::Local),
     m_current(false),
     m_aheadCount(0),
     m_behindCount(0)
@@ -11,10 +11,18 @@ Branch::Branch()
 Branch::Branch(const QString& name)
     : Branch()
 {
+    // 先从完整 ref 名推断分支类型
+    const GitTypes::RefType refType = GitTypes::refTypeFromName(name);
+    if (refType == GitTypes::RefType::RemoteBranch) {
+        setType(GitTypes::BranchType::Remote);
+    } else if (refType == GitTypes::RefType::LocalBranch) {
+        setType(GitTypes::BranchType::Local);
+    }
+
     setName(name);
 }
 
-Branch::Branch(const QString& name, Type type)
+Branch::Branch(const QString& name, GitTypes::BranchType type)
     : Branch()
 {
     setName(name);
@@ -28,14 +36,14 @@ QString Branch::name() const
 
 void Branch::setName(const QString& name)
 {
-    m_name = shortNameFromRef(name.trimmed());
+    m_name = GitTypes::shortRefName(name.trimmed());
 
     if (m_fullName.isEmpty()) {
         m_fullName = name.trimmed();
     }
 
-    if (m_type == Type::Remote && m_remoteName.isEmpty()) {
-        m_remoteName = remoteNameFromBranchName(m_name);
+    if (m_type == GitTypes::BranchType::Remote && m_remoteName.isEmpty()) {
+        m_remoteName = GitTypes::remoteNameFromBranchName(m_name);
     }
 }
 
@@ -49,32 +57,40 @@ void Branch::setFullName(const QString& fullName)
     m_fullName = fullName.trimmed();
 
     if (m_name.isEmpty()) {
-        m_name = shortNameFromRef(m_fullName);
+        m_name = GitTypes::shortRefName(m_fullName);
+    }
+
+    // 从完整 ref 名自动推断分支类型
+    const GitTypes::RefType refType = GitTypes::refTypeFromName(m_fullName);
+    if (refType == GitTypes::RefType::RemoteBranch) {
+        m_type = GitTypes::BranchType::Remote;
+    } else if (refType == GitTypes::RefType::LocalBranch) {
+        m_type = GitTypes::BranchType::Local;
     }
 }
 
-Branch::Type Branch::type() const
+GitTypes::BranchType Branch::type() const
 {
     return m_type;
 }
 
-void Branch::setType(Type type)
+void Branch::setType(GitTypes::BranchType type)
 {
     m_type = type;
 
-    if (m_type == Type::Remote && m_remoteName.isEmpty()) {
-        m_remoteName = remoteNameFromBranchName(m_name);
+    if (m_type == GitTypes::BranchType::Remote && m_remoteName.isEmpty()) {
+        m_remoteName = GitTypes::remoteNameFromBranchName(m_name);
     }
 }
 
 bool Branch::isLocal() const
 {
-    return m_type == Type::Local;
+    return m_type == GitTypes::BranchType::Local;
 }
 
 bool Branch::isRemote() const
 {
-    return m_type == Type::Remote;
+    return m_type == GitTypes::BranchType::Remote;
 }
 
 bool Branch::isCurrent() const
@@ -164,7 +180,7 @@ void Branch::setHeadCommitHash(const QString& headCommitHash)
 
 QString Branch::shortHeadCommitHash(int length) const
 {
-    return shortHashFromHash(m_headCommitHash, length);
+    return GitTypes::shortHash(m_headCommitHash, length);
 }
 
 QString Branch::lastCommitSummary() const
@@ -228,73 +244,11 @@ QString Branch::syncStatusText() const
     return QStringLiteral("Unknown");
 }
 
-QString Branch::shortNameFromRef(const QString& refName)
-{
-    QString cleanRef = refName.trimmed();
-
-    if (cleanRef.startsWith(QStringLiteral("refs/heads/"))) {
-        cleanRef.remove(0, QStringLiteral("refs/heads/").length());
-        return cleanRef;
-    }
-
-    if (cleanRef.startsWith(QStringLiteral("refs/remotes/"))) {
-        cleanRef.remove(0, QStringLiteral("refs/remotes/").length());
-        return cleanRef;
-    }
-
-    return cleanRef;
-}
-
-QString Branch::remoteNameFromBranchName(const QString& branchName)
-{
-    const QString cleanName = branchName.trimmed();
-    const int slashIndex = cleanName.indexOf(QLatin1Char('/'));
-
-    if (slashIndex <= 0) {
-        return QString();
-    }
-
-    return cleanName.left(slashIndex);
-}
-
-QString Branch::localNameFromRemoteBranchName(const QString& branchName)
-{
-    const QString cleanName = branchName.trimmed();
-    const int slashIndex = cleanName.indexOf(QLatin1Char('/'));
-
-    if (slashIndex < 0 || slashIndex + 1 >= cleanName.length()) {
-        return cleanName;
-    }
-
-    return cleanName.mid(slashIndex + 1);
-}
-
-QString Branch::typeToString(Type type)
-{
-    switch (type) {
-    case Type::Remote:
-        return QStringLiteral("Remote");
-    case Type::Local:
-    default:
-        return QStringLiteral("Local");
-    }
-}
-
-QString Branch::shortHashFromHash(const QString& hash, int length)
-{
-    const QString cleanHash = hash.trimmed();
-
-    if (length <= 0 || cleanHash.length() <= length) {
-        return cleanHash;
-    }
-
-    return cleanHash.left(length);
-}
-
 bool Branch::operator==(const Branch& other) const
 {
     if (!m_fullName.isEmpty() || !other.m_fullName.isEmpty()) {
-        return m_fullName == other.m_fullName;
+        return m_fullName == other.m_fullName
+               && m_type == other.m_type;
     }
 
     return m_type == other.m_type && m_name == other.m_name;

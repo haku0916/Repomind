@@ -4,29 +4,14 @@
 #include <QMetaType>
 #include <QString>
 
+#include "gittypes.h"
+
 class FileChange
 {
 public:
-    enum class Status {
-        Unknown,
-        Added,
-        Modified,
-        Deleted,
-        Renamed,
-        Copied,
-        TypeChanged,
-        Untracked,
-        Ignored,
-        Conflicted
-    };
-
-    enum class StageState {
-        Unknown,
-        Unstaged,
-        Staged,
-        PartiallyStaged,
-        Conflict
-    };
+    // 直接复用 GitTypes 命名空间中的统一类型定义，不再重复声明枚举
+    using Status = GitTypes::FileStatus;
+    using StageState = GitTypes::StageState;
 
 public:
     FileChange();
@@ -66,12 +51,6 @@ public:
     QString statusText() const;
     QString stageStateText() const;
     QString porcelainCode() const;
-
-    static Status statusFromPorcelain(const QString& code);
-    static StageState stageStateFromPorcelain(const QString& code);
-    static QString statusToString(Status status);
-    static QString stageStateToString(StageState stageState);
-    static QString cleanPath(const QString& path);
 
     bool operator==(const FileChange& other) const;
     bool operator!=(const FileChange& other) const;

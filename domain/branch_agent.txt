@@ -1,0 +1,119 @@
+============================================================
+Branch 类重构建议 —— 复用 gittypes.h 统一类型定义
+============================================================
+
+一、核心原则
+-----------
+gittypes.h 作为 domain 层的统一类型定义中心，定义了 BranchType、RefType
+等枚举以及 shortRefName、remoteNameFromBranchName、shortHash 等工具函数。
+branch.h / branch.cpp 应当复用这些统一定义，避免重复维护两套类型体系和
+相同逻辑的静态方法。
+
+二、已实施的修改
+---------------
+
+### 修改 1：用 GitTypes::BranchType 替换 Branch::Type 枚举
+
+branch.h 中删除了重复的枚举定义：
+    enum class Type { Local, Remote };
+
+所有出现 Type 的地方（方法签名、成员变量）替换为 GitTypes::BranchType。
+头文件新增 #include "gittypes.h"。
+
+优点：
+  - 消除 Branch::Type 与 GitTypes::BranchType 之间的语义重复。
+  - 调用方无需在两种类型间做无意义转换。
+
+### 修改 2：静态工具函数改为委托 GitTypes 命名空间
+
+以下 Branch 静态方法在 gittypes.h 中有完全相同的实现，现已改为委托调用：
+
+| Branch 静态方法                       | 委托到                                      |
+|---------------------------------------|---------------------------------------------|
+| Branch::shortNameFromRef()            | GitTypes::shortRefName()                    |
+| Branch::remoteNameFromBranchName()    | GitTypes::remoteNameFromBranchName()        |
+| Branch::localNameFromRemoteBranchName() | GitTypes::localNameFromRemoteBranchName() |
+| Branch::typeToString()                | GitTypes::toString(BranchType)              |
+| Branch::shortHashFromHash()           | GitTypes::shortHash()                       |
+
+另外 Branch::shortHeadCommitHash() 内部也改为调用 GitTypes::shortHash()。
+
+优点：
+  - 遵循 DRY 原则，避免重复逻辑。
+  - 后续维护只需修改 gittypes.h 一处。
+
+### 修改 3：构造函数中利用 refTypeFromName() 自动推断类型
+
+Branch(const QString& name) 构造函数现在会调用 GitTypes::refTypeFromName(name)
+自动判断传入的是本地分支还是远程分支的全名，并设置对应的 BranchType：
+
+  - refs/heads/main   → BranchType::Local
+  - refs/remotes/origin/main → BranchType::Remote
+
+### 修改 4：setFullName() 中利用 refTypeFromName() 自动推断类型
+
+当调用 setFullName("refs/remotes/origin/main") 时，原先只提取短名，
+现在同时自动将 m_type 设置为 GitTypes::BranchType::Remote。
+
+### 修改 5：operator== 中加入类型比较
+
+operator== 在比较 fullName 时新增 m_type 的比较，避免 fullName 相同但
+类型不同的两个分支对象被错误判定为相等。
+
+修改前：
+    return m_fullName == other.m_fullName;
+
+修改后：
+    return m_fullName == other.m_fullName && m_type == other.m_type;
+
+三、延伸建议（domain 层其他类）
+-------------------------------
+
+相同的问题在以下类中同样存在，建议按相同思路重构：
+
+| 类                   | 内部枚举             | 应复用 GitTypes::         |
+|----------------------|----------------------|----------------------------|
+| Repository           | Provider             | RemoteProvider             |
+| Repository           | State                | RepositoryState（注意补充状态值）|
+| FileChange           | Status               | FileStatus                 |
+| FileChange           | StageState           | StageState                 |
+| DiffLine             | Type                 | DiffLineType               |
+
+这些类的静态工具函数（statusFromPorcelain、stageStateFromPorcelain、
+typeFromLine、toString 等）也与 gittypes.h 中的对应函数高度重复，
+建议一并委托到 GitTypes 命名空间。
+
+四、注意事项
+-----------
+- 对外 API 保持不变：静态方法签名保留，仅内部委托到 GitTypes，不影响调用方。
+- 如果后续确认调用方已全部迁移到 GitTypes::，可将 Branch 的静态方法
+  标记为 [[deprecated]]，引导最终移除。
+
+=================================================================
+第二轮清理：删除 Branch 类中仅做委托的静态方法
+=================================================================
+
+五、删除的冗余函数（共 5 个）
+---------------------------
+
+Branch 类中 5 个静态方法仅做了一层委托调用（如 shortNameFromRef 内部
+只调用了 GitTypes::shortRefName），现直接删除，调用方统一使用 GitTypes::
+
+### branch.h 删除声明：
+    static QString shortNameFromRef(const QString& refName);
+    static QString remoteNameFromBranchName(const QString& branchName);
+    static QString localNameFromRemoteBranchName(const QString& branchName);
+    static QString typeToString(GitTypes::BranchType type);
+    static QString shortHashFromHash(const QString& hash, int length = 7);
+
+### branch.cpp 删除定义（共 5 个函数体）：
+    shortNameFromRef()            → GitTypes::shortRefName()
+    remoteNameFromBranchName()    → GitTypes::remoteNameFromBranchName()
+    localNameFromRemoteBranchName() → GitTypes::localNameFromRemoteBranchName()
+    typeToString()               → GitTypes::toString(BranchType)
+    shortHashFromHash()          → GitTypes::shortHash()
+
+### 内部调用方影响：无
+
+Branch 类内部代码（setName、setType、shortHeadCommitHash）在第一轮重构中
+已经直接调用 GitTypes:: 版本，因此删除这 5 个静态方法对内部逻辑零影响。

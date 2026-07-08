@@ -31,7 +31,7 @@ QString FileChange::path() const
 
 void FileChange::setPath(const QString& path)
 {
-    m_path = cleanPath(path);
+    m_path = GitTypes::normalizePath(path);
 }
 
 QString FileChange::oldPath() const
@@ -41,7 +41,7 @@ QString FileChange::oldPath() const
 
 void FileChange::setOldPath(const QString& oldPath)
 {
-    m_oldPath = cleanPath(oldPath);
+    m_oldPath = GitTypes::normalizePath(oldPath);
 }
 
 FileChange::Status FileChange::status() const
@@ -140,12 +140,12 @@ QString FileChange::displayPath() const
 
 QString FileChange::statusText() const
 {
-    return statusToString(m_status);
+    return GitTypes::toString(m_status);
 }
 
 QString FileChange::stageStateText() const
 {
-    return stageStateToString(m_stageState);
+    return GitTypes::toString(m_stageState);
 }
 
 QString FileChange::porcelainCode() const
@@ -154,148 +154,6 @@ QString FileChange::porcelainCode() const
     const QString worktree = m_worktreeStatus.isEmpty() ? QStringLiteral(" ") : m_worktreeStatus.left(1);
 
     return index + worktree;
-}
-
-FileChange::Status FileChange::statusFromPorcelain(const QString& code)
-{
-    const QString cleanCode = code.left(2);
-
-    if (cleanCode == QStringLiteral("??")) {
-        return Status::Untracked;
-    }
-
-    if (cleanCode == QStringLiteral("!!")) {
-        return Status::Ignored;
-    }
-
-    if (cleanCode.contains(QLatin1Char('U'))) {
-        return Status::Conflicted;
-    }
-
-    if (cleanCode == QStringLiteral("AA")
-        || cleanCode == QStringLiteral("DD")
-        || cleanCode == QStringLiteral("AU")
-        || cleanCode == QStringLiteral("UA")
-        || cleanCode == QStringLiteral("DU")
-        || cleanCode == QStringLiteral("UD")) {
-        return Status::Conflicted;
-    }
-
-    if (cleanCode.contains(QLatin1Char('R'))) {
-        return Status::Renamed;
-    }
-
-    if (cleanCode.contains(QLatin1Char('C'))) {
-        return Status::Copied;
-    }
-
-    if (cleanCode.contains(QLatin1Char('A'))) {
-        return Status::Added;
-    }
-
-    if (cleanCode.contains(QLatin1Char('D'))) {
-        return Status::Deleted;
-    }
-
-    if (cleanCode.contains(QLatin1Char('T'))) {
-        return Status::TypeChanged;
-    }
-
-    if (cleanCode.contains(QLatin1Char('M'))) {
-        return Status::Modified;
-    }
-
-    return Status::Unknown;
-}
-
-FileChange::StageState FileChange::stageStateFromPorcelain(const QString& code)
-{
-    const QString cleanCode = code.left(2);
-
-    if (cleanCode.length() < 2) {
-        return StageState::Unknown;
-    }
-
-    if (cleanCode == QStringLiteral("??")) {
-        return StageState::Unstaged;
-    }
-
-    if (cleanCode.contains(QLatin1Char('U'))
-        || cleanCode == QStringLiteral("AA")
-        || cleanCode == QStringLiteral("DD")) {
-        return StageState::Conflict;
-    }
-
-    const QChar indexStatus = cleanCode.at(0);
-    const QChar worktreeStatus = cleanCode.at(1);
-
-    const bool hasIndexChange = indexStatus != QLatin1Char(' ');
-    const bool hasWorktreeChange = worktreeStatus != QLatin1Char(' ');
-
-    if (hasIndexChange && hasWorktreeChange) {
-        return StageState::PartiallyStaged;
-    }
-
-    if (hasIndexChange) {
-        return StageState::Staged;
-    }
-
-    if (hasWorktreeChange) {
-        return StageState::Unstaged;
-    }
-
-    return StageState::Unknown;
-}
-
-QString FileChange::statusToString(Status status)
-{
-    switch (status) {
-    case Status::Added:
-        return QStringLiteral("Added");
-    case Status::Modified:
-        return QStringLiteral("Modified");
-    case Status::Deleted:
-        return QStringLiteral("Deleted");
-    case Status::Renamed:
-        return QStringLiteral("Renamed");
-    case Status::Copied:
-        return QStringLiteral("Copied");
-    case Status::TypeChanged:
-        return QStringLiteral("Type changed");
-    case Status::Untracked:
-        return QStringLiteral("Untracked");
-    case Status::Ignored:
-        return QStringLiteral("Ignored");
-    case Status::Conflicted:
-        return QStringLiteral("Conflicted");
-    case Status::Unknown:
-    default:
-        return QStringLiteral("Unknown");
-    }
-}
-
-QString FileChange::stageStateToString(StageState stageState)
-{
-    switch (stageState) {
-    case StageState::Unstaged:
-        return QStringLiteral("Unstaged");
-    case StageState::Staged:
-        return QStringLiteral("Staged");
-    case StageState::PartiallyStaged:
-        return QStringLiteral("Partially staged");
-    case StageState::Conflict:
-        return QStringLiteral("Conflict");
-    case StageState::Unknown:
-    default:
-        return QStringLiteral("Unknown");
-    }
-}
-
-QString FileChange::cleanPath(const QString& path)
-{
-    QString clean = path.trimmed();
-    clean.replace(QLatin1Char('\\'), QLatin1Char('/'));
-    return clean;
 }
 
 bool FileChange::operator==(const FileChange& other) const
