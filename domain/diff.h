@@ -1,6 +1,8 @@
 #ifndef DIFF_H
 #define DIFF_H
 
+#include "gittypes.h"
+
 #include <QList>
 #include <QMetaType>
 #include <QString>
@@ -8,30 +10,20 @@
 class DiffLine
 {
 public:
-    // 表示 diff 行的类型
-    enum class Type {
-        Unknown,
-        Context,
-        Added,
-        Removed,
-        HunkHeader,
-        NoNewline,
-    };
-
     // 创建空 diff 行
     DiffLine();
 
     // 使用行类型和文本创建 diff 行
-    DiffLine(Type type, const QString& text);
+    DiffLine(GitTypes::DiffLineType type, const QString& text);
 
     // 使用完整信息创建 diff 行
-    DiffLine(Type type, const QString& text, int oldLineNumber, int newLineNumber);
+    DiffLine(GitTypes::DiffLineType type, const QString& text, int oldLineNumber, int newLineNumber);
 
     // 返回行类型
-    Type type() const;
+    GitTypes::DiffLineType type() const;
 
     // 设置行类型
-    void setType(Type type);
+    void setType(GitTypes::DiffLineType type);
 
     // 返回行文本
     QString text() const;
@@ -66,15 +58,9 @@ public:
     // 返回用于显示的前缀字符
     QString displayPrefix() const;
 
-    // 根据一行 diff 文本判断行类型
-    static Type typeFromLine(const QString& line);
-
-    // 将行类型转换为字符串
-    static QString typeToString(Type type);
-
 private:
     // 当前 diff 行类型
-    Type m_type;
+    GitTypes::DiffLineType m_type;
 
     // 当前 diff 行文本
     QString m_text;
