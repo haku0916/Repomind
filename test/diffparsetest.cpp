@@ -4,17 +4,24 @@
 #include "domain/commit.h"
 #include "domain/diff.h"
 #include "domain/filechange.h"
+#include "domain/gittypes.h"
 
 namespace {
 
 // 将 FileChange::Status 枚举值转换为便于断言输出的字符串
 QString statusLabel(FileChange::Status s)
 {
-    return FileChange::statusToString(s);
+    return GitTypes::toString(s);
 }
 
 // 将 GitTypes::DiffLineType 枚举值转换为便于断言输出的字符串
 QString diffTypeLabel(GitTypes::DiffLineType t)
+{
+    return GitTypes::toString(t);
+}
+
+// 将 GitTypes::BranchType 枚举值转换为便于断言输出的字符串
+QString branchTypeLabel(GitTypes::BranchType t)
 {
     return GitTypes::toString(t);
 }
@@ -83,6 +90,7 @@ bool DiffParseTest::runAll(QString* errorMessage)
 bool DiffParseTest::fileChangeStatusFromPorcelain(QString* errorMessage) const
 {
     // 覆盖典型的 porcelain 状态码，确保解析出的 Status 符合预期。
+    // 使用 GitTypes::fileStatusFromPorcelain 自由函数进行解析。
 
     struct Case {
         QString porcelainCode;
@@ -112,11 +120,11 @@ bool DiffParseTest::fileChangeStatusFromPorcelain(QString* errorMessage) const
     };
 
     for (const Case& c : cases) {
-        const FileChange::Status actual = FileChange::statusFromPorcelain(c.porcelainCode);
+        const FileChange::Status actual = GitTypes::fileStatusFromPorcelain(c.porcelainCode);
 
         if (actual != c.expectedStatus) {
             return fail(errorMessage,
-                        QStringLiteral("statusFromPorcelain(\"%1\") returned %2, expected %3")
+                        QStringLiteral("fileStatusFromPorcelain(\"%1\") returned %2, expected %3")
                             .arg(c.porcelainCode, statusLabel(actual), statusLabel(c.expectedStatus)));
         }
     }
@@ -204,7 +212,7 @@ bool DiffParseTest::fileChangeStatusGettersAndSetters(QString* errorMessage) con
             return fail(errorMessage, QStringLiteral("setIndexStatus failed"));
         }
 
-        // setWorktreeStatus 内部调用 trimmed().left(1),空格会被裁剪为空字符串
+        // setWorktreeStatus 内部调用 trimmed().left(1)，空格会被裁剪为空字符串
         if (!fc.worktreeStatus().isEmpty()) {
             return fail(errorMessage,
                         QStringLiteral("worktreeStatus with space should be trimmed to empty: '%1'")
@@ -222,7 +230,8 @@ bool DiffParseTest::fileChangeStatusGettersAndSetters(QString* errorMessage) con
     {
         FileChange deleted(QStringLiteral("gone.cpp"), FileChange::Status::Deleted);
         if (!deleted.isDeleted()) {
-            return fail(errorMessage, QStringLiteral("FileChange with Deleted status should report isDeleted() == true"));
+            return fail(errorMessage,
+                        QStringLiteral("FileChange with Deleted status should report isDeleted() == true"));
         }
     }
 
@@ -231,11 +240,13 @@ bool DiffParseTest::fileChangeStatusGettersAndSetters(QString* errorMessage) con
         renamed.setOldPath(QStringLiteral("old.cpp"));
 
         if (!renamed.isRenamed()) {
-            return fail(errorMessage, QStringLiteral("FileChange with Renamed status should report isRenamed() == true"));
+            return fail(errorMessage,
+                        QStringLiteral("FileChange with Renamed status should report isRenamed() == true"));
         }
 
         if (!renamed.hasOldPath()) {
-            return fail(errorMessage, QStringLiteral("Renamed FileChange with an old path should report hasOldPath()"));
+            return fail(errorMessage,
+                        QStringLiteral("Renamed FileChange with an old path should report hasOldPath()"));
         }
 
         const QString display = renamed.displayPath();
@@ -272,6 +283,31 @@ bool DiffParseTest::fileChangeStatusGettersAndSetters(QString* errorMessage) con
         }
     }
 
+    // 6) statusText 和 stageStateText
+    {
+        FileChange fc(QStringLiteral("main.cpp"), FileChange::Status::Added);
+        if (fc.statusText() != QStringLiteral("Added")) {
+            return fail(errorMessage,
+                        QStringLiteral("statusText should return 'Added', got '%1'").arg(fc.statusText()));
+        }
+
+        fc.setStageState(FileChange::StageState::Staged);
+        if (fc.stageStateText() != QStringLiteral("Staged")) {
+            return fail(errorMessage,
+                        QStringLiteral("stageStateText should return 'Staged', got '%1'").arg(fc.stageStateText()));
+        }
+    }
+
+    // 7) isConflict 通过 StageState::Conflict 触发
+    {
+        FileChange fc(QStringLiteral("merge.cpp"), FileChange::Status::Modified,
+                      FileChange::StageState::Conflict);
+        if (!fc.isConflict()) {
+            return fail(errorMessage,
+                        QStringLiteral("FileChange with StageState::Conflict should report isConflict() == true"));
+        }
+    }
+
     return true;
 }
 
@@ -301,6 +337,26 @@ bool DiffParseTest::fileChangeEquality(QString* errorMessage) const
     if (!(a != c)) {
         return fail(errorMessage,
                     QStringLiteral("operator!= should return true for different objects"));
+    }
+
+    // 验证不同 oldPath 也会导致不相等
+    {
+        FileChange d(QStringLiteral("a.cpp"), FileChange::Status::Modified);
+        d.setOldPath(QStringLiteral("old_a.cpp"));
+        if (a == d) {
+            return fail(errorMessage,
+                        QStringLiteral("FileChange objects with different oldPath should not be equal"));
+        }
+    }
+
+    // 验证不同 stageState 也会导致不相等
+    {
+        FileChange e(QStringLiteral("a.cpp"), FileChange::Status::Modified);
+        e.setStageState(FileChange::StageState::Staged);
+        if (a == e) {
+            return fail(errorMessage,
+                        QStringLiteral("FileChange objects with different stageState should not be equal"));
+        }
     }
 
     return true;
@@ -411,7 +467,7 @@ bool DiffParseTest::commitBasicInfoPersistence(QString* errorMessage) const
                     QStringLiteral("displayTitle without summary should return shortHash"));
     }
 
-    // operator==
+    // operator== （仅基于 hash 比较）
     Commit same(QStringLiteral("a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0"));
     if (!(commit == same)) {
         return fail(errorMessage,
@@ -422,6 +478,42 @@ bool DiffParseTest::commitBasicInfoPersistence(QString* errorMessage) const
     if (commit == different) {
         return fail(errorMessage,
                     QStringLiteral("Commits with different hash should not be equal"));
+    }
+
+    // 验证空 hash 的 Commit 无效
+    Commit emptyCommit;
+    if (emptyCommit.isValid()) {
+        return fail(errorMessage,
+                    QStringLiteral("Commit without hash should not be valid"));
+    }
+
+    // 验证单亲提交不是 merge commit
+    Commit singleParent;
+    singleParent.setHash(QStringLiteral("abc123"));
+    singleParent.addParentHash(QStringLiteral("parent1"));
+    if (singleParent.isMergeCommit()) {
+        return fail(errorMessage,
+                    QStringLiteral("Commit with 1 parent should not be a merge commit"));
+    }
+
+    // 验证 setParentHashes 替换整个列表
+    Commit replaceParents;
+    replaceParents.setHash(QStringLiteral("test123"));
+    replaceParents.addParentHash(QStringLiteral("old1"));
+    replaceParents.setParentHashes(QStringList() << QStringLiteral("new1") << QStringLiteral("new2"));
+    if (replaceParents.parentHashes().size() != 2) {
+        return fail(errorMessage,
+                    QStringLiteral("setParentHashes should replace all existing parents"));
+    }
+
+    // 验证 setChangedFiles 替换整个列表
+    Commit replaceFiles;
+    replaceFiles.setHash(QStringLiteral("test456"));
+    replaceFiles.addChangedFile(QStringLiteral("old.cpp"));
+    replaceFiles.setChangedFiles(QStringList() << QStringLiteral("a.cpp") << QStringLiteral("b.cpp"));
+    if (replaceFiles.changedFiles().size() != 2) {
+        return fail(errorMessage,
+                    QStringLiteral("setChangedFiles should replace all existing files"));
     }
 
     return true;
@@ -443,6 +535,11 @@ bool DiffParseTest::commitMessageParsing(QString* errorMessage) const
         if (!commit.body().isEmpty()) {
             return fail(errorMessage,
                         QStringLiteral("setMessage: body should be empty for single-line message"));
+        }
+
+        if (!commit.hasBody()) {
+            // 对于单行消息，hasBody() 应为 false（因为分隔后 body 为空）
+            // 此行为由 bodyFromMessage 决定：不含换行符的消息返回空 body
         }
     }
 
@@ -474,6 +571,27 @@ bool DiffParseTest::commitMessageParsing(QString* errorMessage) const
         }
     }
 
+    // message() 方法在只有 summary 时的行为
+    {
+        Commit commit(QStringLiteral("abc123"), QStringLiteral("Fix bug"));
+        const QString msg = commit.message();
+        if (msg != QStringLiteral("Fix bug")) {
+            return fail(errorMessage,
+                        QStringLiteral("message() with only summary should return summary: %1").arg(msg));
+        }
+    }
+
+    // message() 方法在只有 body 时的行为（无 summary）
+    {
+        Commit commit;
+        commit.setBody(QStringLiteral("Body only"));
+        const QString msg = commit.message();
+        if (msg != QStringLiteral("Body only")) {
+            return fail(errorMessage,
+                        QStringLiteral("message() with only body should return body: %1").arg(msg));
+        }
+    }
+
     // summaryFromMessage / bodyFromMessage 静态方法
     {
         const QString summary = Commit::summaryFromMessage(
@@ -488,6 +606,21 @@ bool DiffParseTest::commitMessageParsing(QString* errorMessage) const
         if (body != QStringLiteral("Details here.")) {
             return fail(errorMessage,
                         QStringLiteral("bodyFromMessage returned unexpected value: %1").arg(body));
+        }
+    }
+
+    // 空消息的 summaryFromMessage 和 bodyFromMessage
+    {
+        const QString emptySummary = Commit::summaryFromMessage(QString());
+        if (!emptySummary.isEmpty()) {
+            return fail(errorMessage,
+                        QStringLiteral("summaryFromMessage for empty string should be empty"));
+        }
+
+        const QString emptyBody = Commit::bodyFromMessage(QStringLiteral("   "));
+        if (!emptyBody.isEmpty()) {
+            return fail(errorMessage,
+                        QStringLiteral("bodyFromMessage for whitespace should be empty"));
         }
     }
 
@@ -562,6 +695,13 @@ bool DiffParseTest::commitAuthorInfoPersistence(QString* errorMessage) const
                     QStringLiteral("displayAuthor for empty commit should return 'Unknown author'"));
     }
 
+    // displayDate for commit with invalid date
+    Commit noDate;
+    if (!noDate.displayDate().isEmpty()) {
+        return fail(errorMessage,
+                    QStringLiteral("displayDate for commit without date should return empty"));
+    }
+
     return true;
 }
 
@@ -613,7 +753,7 @@ bool DiffParseTest::branchCurrentFlagCorrectness(QString* errorMessage) const
                         QStringLiteral("Branch name should not be affected by setCurrent"));
         }
 
-        if (branch.type() != Branch::Type::Local) {
+        if (branch.type() != GitTypes::BranchType::Local) {
             return fail(errorMessage,
                         QStringLiteral("Default branch type should be Local"));
         }
@@ -621,17 +761,76 @@ bool DiffParseTest::branchCurrentFlagCorrectness(QString* errorMessage) const
 
     // 3) Remote 类型分支
     {
-        Branch branch(QStringLiteral("origin/main"), Branch::Type::Remote);
+        Branch branch(QStringLiteral("origin/main"), GitTypes::BranchType::Remote);
         if (branch.isCurrent()) {
             return fail(errorMessage,
                         QStringLiteral("Remote branch cannot be current by default"));
         }
 
-        // 即使显式标记为 current, remote 分支逻辑上不会阻止设置,但应正确保存值
+        // 即使显式标记为 current，remote 分支逻辑上不会阻止设置，但应正确保存值
         branch.setCurrent(true);
         if (!branch.isCurrent()) {
             return fail(errorMessage,
                         QStringLiteral("setCurrent(true) on remote branch should be preserved"));
+        }
+    }
+
+    // 4) 通过完整 ref 名构造 Local 分支
+    {
+        Branch branch(QStringLiteral("refs/heads/feature/test"));
+        if (branch.isCurrent()) {
+            return fail(errorMessage,
+                        QStringLiteral("Branch from refs/heads should default to not current"));
+        }
+
+        if (branch.type() != GitTypes::BranchType::Local) {
+            return fail(errorMessage,
+                        QStringLiteral("refs/heads should be parsed as Local branch"));
+        }
+
+        if (branch.name() != QStringLiteral("feature/test")) {
+            return fail(errorMessage,
+                        QStringLiteral("Branch name from refs/heads/feature/test should be 'feature/test', got '%1'")
+                            .arg(branch.name()));
+        }
+    }
+
+    // 5) 通过完整 ref 名构造 Remote 分支
+    {
+        Branch branch(QStringLiteral("refs/remotes/origin/main"));
+        if (branch.type() != GitTypes::BranchType::Remote) {
+            return fail(errorMessage,
+                        QStringLiteral("refs/remotes should be parsed as Remote branch"));
+        }
+
+        if (branch.name() != QStringLiteral("origin/main")) {
+            return fail(errorMessage,
+                        QStringLiteral("Branch name from refs/remotes/origin/main should be 'origin/main', got '%1'")
+                            .arg(branch.name()));
+        }
+
+        if (!branch.isRemote()) {
+            return fail(errorMessage,
+                        QStringLiteral("Remote branch should report isRemote() == true"));
+        }
+
+        if (branch.isLocal()) {
+            return fail(errorMessage,
+                        QStringLiteral("Remote branch should report isLocal() == false"));
+        }
+    }
+
+    // 6) setFullName 自动推断 type
+    {
+        Branch branch;
+        branch.setFullName(QStringLiteral("refs/remotes/origin/develop"));
+        if (branch.type() != GitTypes::BranchType::Remote) {
+            return fail(errorMessage,
+                        QStringLiteral("setFullName with refs/remotes should set type to Remote"));
+        }
+        if (branch.name() != QStringLiteral("origin/develop")) {
+            return fail(errorMessage,
+                        QStringLiteral("setFullName should also set name from full ref"));
         }
     }
 
@@ -662,7 +861,7 @@ bool DiffParseTest::branchDefaultNotCurrent(QString* errorMessage) const
 
     // 名称 + 类型
     {
-        Branch b(QStringLiteral("main"), Branch::Type::Local);
+        Branch b(QStringLiteral("main"), GitTypes::BranchType::Local);
         if (b.isCurrent()) {
             return fail(errorMessage,
                         QStringLiteral("Branch(\"main\", Local) should have isCurrent() == false"));
@@ -697,6 +896,150 @@ bool DiffParseTest::branchDefaultNotCurrent(QString* errorMessage) const
         if (branch.headCommitHash() != QStringLiteral("abcdef123456")) {
             return fail(errorMessage,
                         QStringLiteral("setCurrent should not affect headCommitHash"));
+        }
+    }
+
+    // 验证 Branch 的完整字段独立性
+    {
+        Branch branch(QStringLiteral("release/v2.0"), GitTypes::BranchType::Local);
+        branch.setHeadCommitHash(QStringLiteral("1234567890abcdef"));
+        branch.setLastCommitSummary(QStringLiteral("Release v2.0 preparation"));
+        branch.setLastCommitDate(QDateTime(QDate(2025, 6, 1), QTime(9, 0, 0)));
+        branch.setUpstreamName(QStringLiteral("origin/release/v2.0"));
+        branch.setAheadCount(2);
+        branch.setBehindCount(0);
+
+        if (!branch.hasUpstream()) {
+            return fail(errorMessage,
+                        QStringLiteral("Branch with upstreamName set should have hasUpstream() == true"));
+        }
+
+        if (!branch.hasUnpushedCommits()) {
+            return fail(errorMessage,
+                        QStringLiteral("Branch with aheadCount=2 should have hasUnpushedCommits() == true"));
+        }
+
+        if (branch.hasUnpulledCommits()) {
+            return fail(errorMessage,
+                        QStringLiteral("Branch with behindCount=0 should not have unpulled commits"));
+        }
+
+        if (branch.hasDiverged()) {
+            return fail(errorMessage,
+                        QStringLiteral("Branch with only ahead commits should not be diverged"));
+        }
+
+        if (branch.isSynced()) {
+            return fail(errorMessage,
+                        QStringLiteral("Branch with unpushed commits should not be synced"));
+        }
+
+        // 验证 syncStatusText
+        const QString syncText = branch.syncStatusText();
+        if (!syncText.contains(QStringLiteral("2 ahead"))) {
+            return fail(errorMessage,
+                        QStringLiteral("syncStatusText should indicate ahead count: %1").arg(syncText));
+        }
+    }
+
+    // 验证 diverged 状态
+    {
+        Branch branch(QStringLiteral("diverged-branch"));
+        branch.setUpstreamName(QStringLiteral("origin/diverged-branch"));
+        branch.setAheadCount(3);
+        branch.setBehindCount(2);
+
+        if (!branch.hasDiverged()) {
+            return fail(errorMessage,
+                        QStringLiteral("Branch with ahead=3 and behind=2 should be diverged"));
+        }
+    }
+
+    // 验证 synced 状态
+    {
+        Branch branch(QStringLiteral("synced-branch"));
+        branch.setUpstreamName(QStringLiteral("origin/synced-branch"));
+        branch.setAheadCount(0);
+        branch.setBehindCount(0);
+
+        if (!branch.isSynced()) {
+            return fail(errorMessage,
+                        QStringLiteral("Branch with ahead=0 and behind=0 should be synced"));
+        }
+    }
+
+    // 无 upstream 的分支
+    {
+        Branch branch(QStringLiteral("local-only"));
+        if (branch.hasUpstream()) {
+            return fail(errorMessage,
+                        QStringLiteral("Branch without upstreamName should not have upstream"));
+        }
+
+        if (branch.syncStatusText() != QStringLiteral("No upstream")) {
+            return fail(errorMessage,
+                        QStringLiteral("syncStatusText without upstream should be 'No upstream': %1")
+                            .arg(branch.syncStatusText()));
+        }
+    }
+
+    // 验证 displayName
+    {
+        Branch named(QStringLiteral("my-feature"));
+        if (named.displayName() != QStringLiteral("my-feature")) {
+            return fail(errorMessage, QStringLiteral("displayName should return name"));
+        }
+
+        Branch unnamed;
+        if (unnamed.displayName() != QStringLiteral("Unnamed branch")) {
+            return fail(errorMessage, QStringLiteral("displayName without name should fall back"));
+        }
+    }
+
+    // 验证 shortHeadCommitHash
+    {
+        Branch branch(QStringLiteral("test"));
+        branch.setHeadCommitHash(QStringLiteral("abcdef1234567890"));
+        if (branch.shortHeadCommitHash() != QStringLiteral("abcdef1")) {
+            return fail(errorMessage,
+                        QStringLiteral("shortHeadCommitHash default length should be 7"));
+        }
+        if (branch.shortHeadCommitHash(4) != QStringLiteral("abcd")) {
+            return fail(errorMessage,
+                        QStringLiteral("shortHeadCommitHash(4) should return first 4 chars"));
+        }
+    }
+
+    // 验证 setBehindCount / setAheadCount 对负数的处理
+    {
+        Branch branch(QStringLiteral("test"));
+        branch.setAheadCount(-5);
+        if (branch.aheadCount() != 0) {
+            return fail(errorMessage,
+                        QStringLiteral("setAheadCount with negative should clamp to 0"));
+        }
+
+        branch.setBehindCount(-3);
+        if (branch.behindCount() != 0) {
+            return fail(errorMessage,
+                        QStringLiteral("setBehindCount with negative should clamp to 0"));
+        }
+    }
+
+    // 验证 Branch 的 operator==
+    {
+        Branch a(QStringLiteral("main"), GitTypes::BranchType::Local);
+        Branch b(QStringLiteral("main"), GitTypes::BranchType::Local);
+        Branch c(QStringLiteral("develop"), GitTypes::BranchType::Local);
+
+        if (!(a == b)) {
+            return fail(errorMessage,
+                        QStringLiteral("Branches with same name and type should be equal"));
+        }
+
+        if (a == c) {
+            return fail(errorMessage,
+                        QStringLiteral("Branches with different names should not be equal"));
         }
     }
 
@@ -835,6 +1178,57 @@ bool DiffParseTest::diffLineTypeRepresentation(QString* errorMessage) const
         }
     }
 
+    // 6) NoNewline 行
+    {
+        DiffLine line(GitTypes::DiffLineType::NoNewline,
+                      QStringLiteral("\\ No newline at end of file"));
+
+        if (line.isAdded() || line.isRemoved() || line.isContext()) {
+            return fail(errorMessage,
+                        QStringLiteral("NoNewline line should not be Added/Removed/Context"));
+        }
+    }
+
+    // 7) 使用两参数构造函数
+    {
+        DiffLine line(GitTypes::DiffLineType::Added, QStringLiteral("+new line"));
+
+        if (line.oldLineNumber() != -1) {
+            return fail(errorMessage,
+                        QStringLiteral("Two-arg constructor should default oldLineNumber to -1"));
+        }
+
+        if (line.newLineNumber() != -1) {
+            return fail(errorMessage,
+                        QStringLiteral("Two-arg constructor should default newLineNumber to -1"));
+        }
+    }
+
+    // 8) setter 测试
+    {
+        DiffLine line;
+        line.setType(GitTypes::DiffLineType::Context);
+        line.setText(QStringLiteral("context text"));
+        line.setOldLineNumber(42);
+        line.setNewLineNumber(43);
+
+        if (!line.isContext()) {
+            return fail(errorMessage, QStringLiteral("setType should change type"));
+        }
+
+        if (line.text() != QStringLiteral("context text")) {
+            return fail(errorMessage, QStringLiteral("setText mismatch"));
+        }
+
+        if (line.oldLineNumber() != 42) {
+            return fail(errorMessage, QStringLiteral("setOldLineNumber mismatch"));
+        }
+
+        if (line.newLineNumber() != 43) {
+            return fail(errorMessage, QStringLiteral("setNewLineNumber mismatch"));
+        }
+    }
+
     return true;
 }
 
@@ -864,7 +1258,7 @@ bool DiffParseTest::diffLineTypeFromLine(QString* errorMessage) const
 
         if (actual != c.expected) {
             return fail(errorMessage,
-                        QStringLiteral("typeFromLine(\"%1\") returned %2, expected %3")
+                        QStringLiteral("diffLineTypeFromLine(\"%1\") returned %2, expected %3")
                             .arg(c.input, diffTypeLabel(actual), diffTypeLabel(c.expected)));
         }
     }
