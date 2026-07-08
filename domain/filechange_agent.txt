@@ -63,3 +63,43 @@ GitTypes::BranchType。FileChange 采用了更温和的 using 别名方式。
 如果后续其他 domain 类也需要完全消除 FileChange::Status 等别名，
 仅需删除 using 行，并将所有 FileChange::Status 替换为 GitTypes::FileStatus
 即可——编译器会精确指出每一个需要修改的位置。
+
+=================================================================
+第二轮清理：删除 FileChange 类中仅做委托的静态方法
+=================================================================
+
+五、删除的冗余函数（共 5 个）
+---------------------------
+
+FileChange 类中 5 个静态方法仅做了一层委托调用，现直接删除。
+
+### filechange.h 删除声明：
+    static Status statusFromPorcelain(const QString& code);
+    static StageState stageStateFromPorcelain(const QString& code);
+    static QString statusToString(Status status);
+    static QString stageStateToString(StageState stageState);
+    static QString cleanPath(const QString& path);
+
+### filechange.cpp 删除定义（共 5 个函数体）：
+    statusFromPorcelain()       → GitTypes::fileStatusFromPorcelain()
+    stageStateFromPorcelain()   → GitTypes::stageStateFromPorcelain()
+    statusToString()            → GitTypes::toString(FileStatus)
+    stageStateToString()        → GitTypes::toString(StageState)
+    cleanPath()                 → GitTypes::normalizePath()
+
+### 内部调用方修改（共 4 处）：
+    setPath():
+        旧: m_path = cleanPath(path)
+        新: m_path = GitTypes::normalizePath(path)
+
+    setOldPath():
+        旧: m_oldPath = cleanPath(oldPath)
+        新: m_oldPath = GitTypes::normalizePath(oldPath)
+
+    statusText():
+        旧: return statusToString(m_status)
+        新: return GitTypes::toString(m_status)
+
+    stageStateText():
+        旧: return stageStateToString(m_stageState)
+        新: return GitTypes::toString(m_stageState)

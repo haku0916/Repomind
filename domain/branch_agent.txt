@@ -88,3 +88,32 @@ typeFromLine、toString 等）也与 gittypes.h 中的对应函数高度重复�
 - 对外 API 保持不变：静态方法签名保留，仅内部委托到 GitTypes，不影响调用方。
 - 如果后续确认调用方已全部迁移到 GitTypes::，可将 Branch 的静态方法
   标记为 [[deprecated]]，引导最终移除。
+
+=================================================================
+第二轮清理：删除 Branch 类中仅做委托的静态方法
+=================================================================
+
+五、删除的冗余函数（共 5 个）
+---------------------------
+
+Branch 类中 5 个静态方法仅做了一层委托调用（如 shortNameFromRef 内部
+只调用了 GitTypes::shortRefName），现直接删除，调用方统一使用 GitTypes::
+
+### branch.h 删除声明：
+    static QString shortNameFromRef(const QString& refName);
+    static QString remoteNameFromBranchName(const QString& branchName);
+    static QString localNameFromRemoteBranchName(const QString& branchName);
+    static QString typeToString(GitTypes::BranchType type);
+    static QString shortHashFromHash(const QString& hash, int length = 7);
+
+### branch.cpp 删除定义（共 5 个函数体）：
+    shortNameFromRef()            → GitTypes::shortRefName()
+    remoteNameFromBranchName()    → GitTypes::remoteNameFromBranchName()
+    localNameFromRemoteBranchName() → GitTypes::localNameFromRemoteBranchName()
+    typeToString()               → GitTypes::toString(BranchType)
+    shortHashFromHash()          → GitTypes::shortHash()
+
+### 内部调用方影响：无
+
+Branch 类内部代码（setName、setType、shortHeadCommitHash）在第一轮重构中
+已经直接调用 GitTypes:: 版本，因此删除这 5 个静态方法对内部逻辑零影响。
