@@ -1,0 +1,64 @@
+创建/修改的文件
+
+  新建文件
+
+  src/test/diffparsetest.h — 测试类头文件，声明了 11 个测试方法和 runAll() 入口。
+
+  src/test/diffparsetest.cpp — 完整测试实现，覆盖以下四大类测试：
+
+  ┌────────┬──────────────────┬─────────────────────────────────────────────────────────────────┐
+  │ 测试类 │     测试方法     │                            验证内容                             │
+  ├────────┼──────────────────┼─────────────────────────────────────────────────────────────────┤
+  │ FileCh │ fileChangeStatus │ 19 种 porcelain                                                 │
+  │ ange   │ FromPorcelain    │ 状态码（A/M/D/R/C/T/?/!/U/AA/DD/AU/UA/DU/UD）解析为正确的       │
+  │ 状态   │                  │ Status 枚举                                                     │
+  ├────────┼──────────────────┼─────────────────────────────────────────────────────────────────┤
+  │        │ fileChangeStatus │ setter/getter                                                   │
+  │        │ GettersAndSetter │ 通道、isValid/isStaged/isUnstaged/isDeleted/isRenamed/isUntrack │
+  │        │ s                │ ed/isConflict/isPartiallyStaged、displayPath、porcelainCode     │
+  ├────────┼──────────────────┼─────────────────────────────────────────────────────────────────┤
+  │        │ fileChangeEquali │ operator== / operator!= 行为正确性                              │
+  │        │ ty               │                                                                 │
+  ├────────┼──────────────────┼─────────────────────────────────────────────────────────────────┤
+  │ Commit │ commitBasicInfoP │ hash/shortHash、summary/body/message、parentHashes（含去重）、c │
+  │  信息  │ ersistence       │ hangedFiles（含去重）、isMergeCommit、displayTitle、operator==  │
+  │ 保存   │                  │                                                                 │
+  ├────────┼──────────────────┼─────────────────────────────────────────────────────────────────┤
+  │        │ commitMessagePar │ setMessage 拆分为                                               │
+  │        │ sing             │ summary/body（单行/多行）、summaryFromMessage/bodyFromMessage   │
+  │        │                  │ 静态方法                                                        │
+  ├────────┼──────────────────┼─────────────────────────────────────────────────────────────────┤
+  │        │ commitAuthorInfo │ authorName/Email/Date、committerName/Email/Date、displayAuthor  │
+  │        │ Persistence      │ （含 fallback 到 email）、displayDate 格式化                    │
+  ├────────┼──────────────────┼─────────────────────────────────────────────────────────────────┤
+  │ Branch │                  │                                                                 │
+  │        │ branchCurrentFla │ isCurrent/setCurrent                                            │
+  │ 当前分 │ gCorrectness     │ 在各种构造路径下（默认/命名/Local/Remote）的正确性              │
+  │ 支标记 │                  │                                                                 │
+  ├────────┼──────────────────┼─────────────────────────────────────────────────────────────────┤
+  │        │ branchDefaultNot │ 验证所有构造函数下 isCurrent() 默认为 false，且 setCurrent      │
+  │        │ Current          │ 不影响其他字段（aheadCount/behindCount/headCommitHash）         │
+  ├────────┼──────────────────┼─────────────────────────────────────────────────────────────────┤
+  │ DiffLi │ diffLineTypeRepr │ Added/Removed/Context/HunkHeader                                │
+  │ ne 类  │ esentation       │ 四种类型的构造、isAdded/isRemoved/isContext/isHunkHeader        │
+  │ 型表示 │                  │ 判断、行号携带                                                  │
+  ├────────┼──────────────────┼─────────────────────────────────────────────────────────────────┤
+  │        │ diffLineTypeFrom │ 9 种原始行文本 → 类型识别（含 ---/+++ 不误判为 Added/Removed）  │
+  │        │ Line             │                                                                 │
+  ├────────┼──────────────────┼─────────────────────────────────────────────────────────────────┤
+  │        │ diffLineDisplayP │ 六种类型的 displayPrefix 返回值（+/-/ /\/空/空）                │
+  │        │ refix            │                                                                 │
+  └────────┴──────────────────┴─────────────────────────────────────────────────────────────────┘
+
+  修改文件
+
+  src/main.cpp — 新增 --run-diffparsetest 命令行参数支持，与已有的 --run-gitcommandexecutortest
+  模式一致。
+
+  CMakeLists.txt — 添加 src/test/diffparsetest.h 和 src/test/diffparsetest.cpp 到构建目标。
+
+  运行方式
+
+  .\RepoMind.exe --run-diffparsetest
+
+  输出：DiffParseTest passed.（exit code 0），共 11 项测试全部通过。
