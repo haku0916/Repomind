@@ -258,7 +258,7 @@ Result<Repository> GitService::openRepository(const QString& repositoryPath) con
     }
 
     Repository repository(rootResult.value());
-    repository.setState(Repository::State::Ready);
+    repository.setState(GitTypes::RepositoryState::Ready);
     repository.setLastOpenedAt(QDateTime::currentDateTime());
 
     const Result<QString> branchResult = m_executor.currentBranch(rootResult.value());

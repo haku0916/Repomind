@@ -4,8 +4,8 @@
 #include <QFileInfo>
 
 Repository::Repository()
-    : m_provider(Provider::Unknown),
-    m_state(State::Unknown),
+    : m_provider(GitTypes::RemoteProvider::Unknown),
+    m_state(GitTypes::RepositoryState::Unknown),
     m_favorite(false)
 {
 }
@@ -100,25 +100,25 @@ QString Repository::remoteUrl() const
 void Repository::setRemoteUrl(const QString& remoteUrl)
 {
     m_remoteUrl = remoteUrl.trimmed();
-    m_provider = providerFromRemoteUrl(m_remoteUrl);
+    m_provider = GitTypes::remoteProviderFromUrl(m_remoteUrl);
 }
 
-Repository::Provider Repository::provider() const
+GitTypes::RemoteProvider Repository::provider() const
 {
     return m_provider;
 }
 
-void Repository::setProvider(Provider provider)
+void Repository::setProvider(GitTypes::RemoteProvider provider)
 {
     m_provider = provider;
 }
 
-Repository::State Repository::state() const
+GitTypes::RepositoryState Repository::state() const
 {
     return m_state;
 }
 
-void Repository::setState(State state)
+void Repository::setState(GitTypes::RepositoryState state)
 {
     m_state = state;
 }
@@ -145,7 +145,7 @@ void Repository::setFavorite(bool favorite)
 
 bool Repository::isValid() const
 {
-    return !m_localPath.isEmpty() && m_state == State::Ready;
+    return !m_localPath.isEmpty() && m_state == GitTypes::RepositoryState::Ready;
 }
 
 bool Repository::hasRemote() const
@@ -155,12 +155,12 @@ bool Repository::hasRemote() const
 
 bool Repository::isMissing() const
 {
-    return m_state == State::Missing;
+    return m_state == GitTypes::RepositoryState::Missing;
 }
 
 bool Repository::isGitHubRepository() const
 {
-    return m_provider == Provider::GitHub;
+    return m_provider == GitTypes::RemoteProvider::GitHub;
 }
 
 QString Repository::displayName() const
@@ -190,61 +190,6 @@ QString Repository::nameFromPath(const QString& path)
 
     QFileInfo info(normalizePath(path));
     return info.fileName();
-}
-
-Repository::Provider Repository::providerFromRemoteUrl(const QString& remoteUrl)
-{
-    const QString url = remoteUrl.toLower();
-
-    if (url.contains("github.com")) {
-        return Provider::GitHub;
-    }
-
-    if (url.contains("gitlab.com")) {
-        return Provider::GitLab;
-    }
-
-    if (url.contains("bitbucket.org")) {
-        return Provider::Bitbucket;
-    }
-
-    if (!url.isEmpty()) {
-        return Provider::Other;
-    }
-
-    return Provider::Unknown;
-}
-
-QString Repository::providerToString(Provider provider)
-{
-    switch (provider) {
-    case Provider::GitHub:
-        return QStringLiteral("GitHub");
-    case Provider::GitLab:
-        return QStringLiteral("GitLab");
-    case Provider::Bitbucket:
-        return QStringLiteral("Bitbucket");
-    case Provider::Other:
-        return QStringLiteral("Other");
-    case Provider::Unknown:
-    default:
-        return QStringLiteral("Unknown");
-    }
-}
-
-QString Repository::stateToString(State state)
-{
-    switch (state) {
-    case State::Ready:
-        return QStringLiteral("Ready");
-    case State::Missing:
-        return QStringLiteral("Missing");
-    case State::NotGitRepository:
-        return QStringLiteral("NotGitRepository");
-    case State::Unknown:
-    default:
-        return QStringLiteral("Unknown");
-    }
 }
 
 bool Repository::operator==(const Repository& other) const

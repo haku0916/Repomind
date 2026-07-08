@@ -1,5 +1,7 @@
 #include "repositorylistmodel.h"
 
+#include "domain/gittypes.h"
+
 #include <QDateTime>
 #include <Qt>
 
@@ -53,11 +55,11 @@ QVariant RepositoryListModel::data(const QModelIndex& index, int role) const
     case ProviderRole:
         return static_cast<int>(repository.provider());
     case ProviderTextRole:
-        return Repository::providerToString(repository.provider());
+        return GitTypes::toString(repository.provider());
     case StateRole:
         return static_cast<int>(repository.state());
     case StateTextRole:
-        return Repository::stateToString(repository.state());
+        return GitTypes::toString(repository.state());
     case LastOpenedAtRole:
         return repository.lastOpenedAt();
     case FavoriteRole:
@@ -136,7 +138,7 @@ bool RepositoryListModel::setData(const QModelIndex& index, const QVariant& valu
         break;
     }
     case ProviderRole: {
-        const Repository::Provider provider = static_cast<Repository::Provider>(value.toInt());
+        const GitTypes::RemoteProvider provider = static_cast<GitTypes::RemoteProvider>(value.toInt());
         if (repository.provider() != provider) {
             repository.setProvider(provider);
             changed = true;
@@ -144,7 +146,7 @@ bool RepositoryListModel::setData(const QModelIndex& index, const QVariant& valu
         break;
     }
     case StateRole: {
-        const Repository::State state = static_cast<Repository::State>(value.toInt());
+        const GitTypes::RepositoryState state = static_cast<GitTypes::RepositoryState>(value.toInt());
         if (repository.state() != state) {
             repository.setState(state);
             changed = true;

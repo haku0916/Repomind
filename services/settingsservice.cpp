@@ -291,8 +291,8 @@ void SettingsService::writeRepository(const Repository& repository)
     m_settings.setValue(QStringLiteral("defaultBranch"), repository.defaultBranch());
     m_settings.setValue(QStringLiteral("remoteName"), repository.remoteName());
     m_settings.setValue(QStringLiteral("remoteUrl"), repository.remoteUrl());
-    m_settings.setValue(QStringLiteral("provider"), Repository::providerToString(repository.provider()));
-    m_settings.setValue(QStringLiteral("state"), Repository::stateToString(repository.state()));
+    m_settings.setValue(QStringLiteral("provider"), GitTypes::toString(repository.provider()));
+    m_settings.setValue(QStringLiteral("state"), GitTypes::toString(repository.state()));
     m_settings.setValue(QStringLiteral("lastOpenedAt"), repository.lastOpenedAt());
     m_settings.setValue(QStringLiteral("favorite"), repository.isFavorite());
 }
@@ -314,13 +314,13 @@ Repository SettingsService::readRepository() const
     const QString state = m_settings.value(QStringLiteral("state")).toString();
 
     if (state == QStringLiteral("Ready")) {
-        repository.setState(Repository::State::Ready);
+        repository.setState(GitTypes::RepositoryState::Ready);
     } else if (state == QStringLiteral("Missing")) {
-        repository.setState(Repository::State::Missing);
+        repository.setState(GitTypes::RepositoryState::Missing);
     } else if (state == QStringLiteral("NotGitRepository")) {
-        repository.setState(Repository::State::NotGitRepository);
+        repository.setState(GitTypes::RepositoryState::NotGitRepository);
     } else {
-        repository.setState(Repository::State::Unknown);
+        repository.setState(GitTypes::RepositoryState::Unknown);
     }
 
     return repository;
