@@ -22,9 +22,14 @@ qt_add_executable(RepoMind
     src/services/settingsservice.h src/services/settingsservice.cpp
     src/services/gitservice.h src/services/gitservice.cpp
     src/services/gittaskrunner.h src/services/gittaskrunner.cpp
+    src/services/syncservice.h src/services/syncservice.cpp
+    src/services/branchservice.h src/services/branchservice.cpp
+    src/services/repositoryservice.h src/services/repositoryservice.cpp
     src/models/repositorylistmodel.h src/models/repositorylistmodel.cpp
     src/models/filechangemodel.h src/models/filechangemodel.cpp
     src/models/commithistorymodel.h src/models/commithistorymodel.cpp
+    src/models/difflinemodel.h src/models/difflinemodel.cpp
+    src/models/branchlistmodel.h src/models/branchlistmodel.cpp
     src/app/application.h src/app/application.cpp
     src/app/appcontext.h src/app/appcontext.cpp
     src/ui/repositorysidebar.h src/ui/repositorysidebar.cpp
@@ -32,9 +37,6 @@ qt_add_executable(RepoMind
     src/infrastructure/result.cpp
     src/test/gitcommandexecutortest.h src/test/gitcommandexecutortest.cpp
     src/domain/gittypes.h src/domain/gittypes.cpp
-
-
-
 )
 
 target_include_directories(RepoMind PRIVATE
