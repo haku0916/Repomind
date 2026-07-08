@@ -7,3 +7,6 @@
     - 构造函数参数、type() 返回值、setType() 参数
     - 静态方法 typeFromLine() 返回值、typeToString() 参数
     - 成员变量 m_type
+
+
+ 删除 typeFromLine 和 typeToString 声明（第 62-65 行）
