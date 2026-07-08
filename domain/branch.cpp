@@ -244,31 +244,6 @@ QString Branch::syncStatusText() const
     return QStringLiteral("Unknown");
 }
 
-QString Branch::shortNameFromRef(const QString& refName)
-{
-    return GitTypes::shortRefName(refName);
-}
-
-QString Branch::remoteNameFromBranchName(const QString& branchName)
-{
-    return GitTypes::remoteNameFromBranchName(branchName);
-}
-
-QString Branch::localNameFromRemoteBranchName(const QString& branchName)
-{
-    return GitTypes::localNameFromRemoteBranchName(branchName);
-}
-
-QString Branch::typeToString(GitTypes::BranchType type)
-{
-    return GitTypes::toString(type);
-}
-
-QString Branch::shortHashFromHash(const QString& hash, int length)
-{
-    return GitTypes::shortHash(hash, length);
-}
-
 bool Branch::operator==(const Branch& other) const
 {
     if (!m_fullName.isEmpty() || !other.m_fullName.isEmpty()) {

@@ -1,0 +1,88 @@
+=================================================================
+删除重复函数记录 —— branch & FileChange 与 gittypes.h 对齐
+=================================================================
+
+一、删除原则
+-----------
+gittypes.h 是 domain 层的工具基类，其中的函数和枚举应当作为唯一的数据源。
+branch.h/cpp 和 filechange.h/cpp 中凡是与其完全重复的静态函数，均应删除，
+内部调用统一改为直接使用 GitTypes 命名空间下的版本。
+
+二、Branch 类删除的冗余函数（共 5 个）
+------------------------------------
+
+### branch.h 删除声明：
+
+    static QString shortNameFromRef(const QString& refName);
+    static QString remoteNameFromBranchName(const QString& branchName);
+    static QString localNameFromRemoteBranchName(const QString& branchName);
+    static QString typeToString(GitTypes::BranchType type);
+    static QString shortHashFromHash(const QString& hash, int length = 7);
+
+### branch.cpp 删除定义：
+
+    QString Branch::shortNameFromRef(...)      → 调用方改用 GitTypes::shortRefName()
+    QString Branch::remoteNameFromBranchName(...) → 调用方改用 GitTypes::remoteNameFromBranchName()
+    QString Branch::localNameFromRemoteBranchName(...) → 调用方改用 GitTypes::localNameFromRemoteBranchName()
+    QString Branch::typeToString(...)           → 调用方改用 GitTypes::toString(BranchType)
+    QString Branch::shortHashFromHash(...)      → 调用方改用 GitTypes::shortHash()
+
+### 内部调用方影响：无
+
+Branch 类内部代码（setName、setType、shortHeadCommitHash）在此前的
+重构中已经直接使用 GitTypes:: 版本，因此删除这 5 个静态方法对内部无影响。
+
+三、FileChange 类删除的冗余函数（共 5 个）
+----------------------------------------
+
+### filechange.h 删除声明：
+
+    static Status statusFromPorcelain(const QString& code);
+    static StageState stageStateFromPorcelain(const QString& code);
+    static QString statusToString(Status status);
+    static QString stageStateToString(StageState stageState);
+    static QString cleanPath(const QString& path);
+
+### filechange.cpp 删除定义：
+
+    statusFromPorcelain()       → 调用方改用 GitTypes::fileStatusFromPorcelain()
+    stageStateFromPorcelain()   → 调用方改用 GitTypes::stageStateFromPorcelain()
+    statusToString()            → 调用方改用 GitTypes::toString(FileStatus)
+    stageStateToString()        → 调用方改用 GitTypes::toString(StageState)
+    cleanPath()                 → 调用方改用 GitTypes::normalizePath()
+
+### 内部调用方修改（共 4 处）：
+
+    setPath() 内部:
+        旧: m_path = cleanPath(path)
+        新: m_path = GitTypes::normalizePath(path)
+
+    setOldPath() 内部:
+        旧: m_oldPath = cleanPath(oldPath)
+        新: m_oldPath = GitTypes::normalizePath(oldPath)
+
+    statusText() 内部:
+        旧: return statusToString(m_status)
+        新: return GitTypes::toString(m_status)
+
+    stageStateText() 内部:
+        旧: return stageStateToString(m_stageState)
+        新: return GitTypes::toString(m_stageState)
+
+四、汇总对比
+-----------
+
+| 文件          | 删除声明 | 删除定义 | 内部调用更新 |
+|---------------|---------|---------|-------------|
+| branch.h      | 5       | —       | —           |
+| branch.cpp    | —       | 5       | 0（无内部依赖）|
+| filechange.h  | 5       | —       | —           |
+| filechange.cpp| —       | 5       | 4           |
+
+合计删除：20 个重复的声明/定义，更新 4 处内部调用。
+
+五、剩余工作
+-----------
+domain 层中 Repository、DiffLine、Diff 等类仍有类似的静态工具函数重复问题，
+建议按相同模式清理。参见 branch_agent.txt 和 filechange_agent.txt 中的
+延伸建议部分。

@@ -52,12 +52,6 @@ public:
     QString stageStateText() const;
     QString porcelainCode() const;
 
-    static Status statusFromPorcelain(const QString& code);
-    static StageState stageStateFromPorcelain(const QString& code);
-    static QString statusToString(Status status);
-    static QString stageStateToString(StageState stageState);
-    static QString cleanPath(const QString& path);
-
     bool operator==(const FileChange& other) const;
     bool operator!=(const FileChange& other) const;
 

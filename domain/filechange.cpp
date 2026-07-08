@@ -31,7 +31,7 @@ QString FileChange::path() const
 
 void FileChange::setPath(const QString& path)
 {
-    m_path = cleanPath(path);
+    m_path = GitTypes::normalizePath(path);
 }
 
 QString FileChange::oldPath() const
@@ -41,7 +41,7 @@ QString FileChange::oldPath() const
 
 void FileChange::setOldPath(const QString& oldPath)
 {
-    m_oldPath = cleanPath(oldPath);
+    m_oldPath = GitTypes::normalizePath(oldPath);
 }
 
 FileChange::Status FileChange::status() const
@@ -140,12 +140,12 @@ QString FileChange::displayPath() const
 
 QString FileChange::statusText() const
 {
-    return statusToString(m_status);
+    return GitTypes::toString(m_status);
 }
 
 QString FileChange::stageStateText() const
 {
-    return stageStateToString(m_stageState);
+    return GitTypes::toString(m_stageState);
 }
 
 QString FileChange::porcelainCode() const
@@ -154,36 +154,6 @@ QString FileChange::porcelainCode() const
     const QString worktree = m_worktreeStatus.isEmpty() ? QStringLiteral(" ") : m_worktreeStatus.left(1);
 
     return index + worktree;
-}
-
-FileChange::Status FileChange::statusFromPorcelain(const QString& code)
-{
-    // 委托到 GitTypes 统一实现
-    return GitTypes::fileStatusFromPorcelain(code);
-}
-
-FileChange::StageState FileChange::stageStateFromPorcelain(const QString& code)
-{
-    // 委托到 GitTypes 统一实现
-    return GitTypes::stageStateFromPorcelain(code);
-}
-
-QString FileChange::statusToString(Status status)
-{
-    // 委托到 GitTypes 统一实现
-    return GitTypes::toString(status);
-}
-
-QString FileChange::stageStateToString(StageState stageState)
-{
-    // 委托到 GitTypes 统一实现
-    return GitTypes::toString(stageState);
-}
-
-QString FileChange::cleanPath(const QString& path)
-{
-    // 委托到 GitTypes 统一实现
-    return GitTypes::normalizePath(path);
 }
 
 bool FileChange::operator==(const FileChange& other) const

@@ -64,12 +64,6 @@ public:
     QString displayName() const;
     QString syncStatusText() const;
 
-    static QString shortNameFromRef(const QString& refName);
-    static QString remoteNameFromBranchName(const QString& branchName);
-    static QString localNameFromRemoteBranchName(const QString& branchName);
-    static QString typeToString(GitTypes::BranchType type);
-    static QString shortHashFromHash(const QString& hash, int length = 7);
-
     bool operator==(const Branch& other) const;
     bool operator!=(const Branch& other) const;
 
