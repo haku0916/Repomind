@@ -13,6 +13,7 @@ class AppContext;
 class GitService;
 class GitTaskRunner;
 class MainWindow;
+class Repository;
 class SettingsService;
 
 class Application final
@@ -81,6 +82,14 @@ private:
 
     // 创建主窗口、恢复窗口状态并注册到 AppContext
     void initializeMainWindow();
+    void bindMainWindowModels();
+    void connectMainWindowSignals();
+    void connectControllerSignals();
+    QString currentRepositoryPath() const;
+    void activateRepository(const Repository& repository);
+    bool ensureCurrentRepository(const QString& operation) const;
+    void showInfo(const QString& message) const;
+    void showError(const QString& title, const QString& message) const;
 
     // 从配置中恢复主窗口几何和停靠状态
     void restoreMainWindowState();

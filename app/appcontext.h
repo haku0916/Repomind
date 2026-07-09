@@ -8,13 +8,24 @@
 
 #include <memory>
 
+class BranchController;
+class BranchListModel;
+class BranchService;
+class ChangesController;
 class CommitHistoryModel;
+class DiffLineModel;
 class FileChangeModel;
 class GitService;
 class GitTaskRunner;
+class HistoryController;
+class MainController;
 class MainWindow;
+class RepositoryController;
 class RepositoryListModel;
+class RepositoryService;
 class SettingsService;
+class SyncController;
+class SyncService;
 
 class AppContext : public QObject
 {
@@ -50,15 +61,27 @@ public:
 
     // 返回异步 Git 任务执行器；初始化前可能为空
     GitTaskRunner* gitTaskRunner() const;
+    RepositoryService* repositoryService() const;
+    BranchService* branchService() const;
+    SyncService* syncService() const;
 
     // 返回仓库列表模型；初始化前可能为空
     RepositoryListModel* repositoryListModel() const;
 
     // 返回文件变更模型；初始化前可能为空
     FileChangeModel* fileChangeModel() const;
+    DiffLineModel* diffLineModel() const;
 
     // 返回提交历史模型；初始化前可能为空
     CommitHistoryModel* commitHistoryModel() const;
+    BranchListModel* branchListModel() const;
+
+    MainController* mainController() const;
+    RepositoryController* repositoryController() const;
+    ChangesController* changesController() const;
+    HistoryController* historyController() const;
+    BranchController* branchController() const;
+    SyncController* syncController() const;
 
     // 返回当前主窗口；未设置时为空
     MainWindow* mainWindow() const;
@@ -131,15 +154,27 @@ private:
 
     // 异步 Git 任务执行器
     std::unique_ptr<GitTaskRunner> m_gitTaskRunner;
+    std::unique_ptr<RepositoryService> m_repositoryService;
+    std::unique_ptr<BranchService> m_branchService;
+    std::unique_ptr<SyncService> m_syncService;
 
     // 最近仓库列表模型
     std::unique_ptr<RepositoryListModel> m_repositoryListModel;
 
     // 当前仓库文件变更模型
     std::unique_ptr<FileChangeModel> m_fileChangeModel;
+    std::unique_ptr<DiffLineModel> m_diffLineModel;
 
     // 当前仓库提交历史模型
     std::unique_ptr<CommitHistoryModel> m_commitHistoryModel;
+    std::unique_ptr<BranchListModel> m_branchListModel;
+
+    std::unique_ptr<MainController> m_mainController;
+    std::unique_ptr<RepositoryController> m_repositoryController;
+    std::unique_ptr<ChangesController> m_changesController;
+    std::unique_ptr<HistoryController> m_historyController;
+    std::unique_ptr<BranchController> m_branchController;
+    std::unique_ptr<SyncController> m_syncController;
 
     // 当前主窗口指针，上下文不负责释放
     MainWindow* m_mainWindow;

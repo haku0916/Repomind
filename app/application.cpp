@@ -1,13 +1,31 @@
 #include "application.h"
 
 #include "appcontext.h"
+#include "controllers/branchcontroller.h"
+#include "controllers/changescontroller.h"
+#include "controllers/historycontroller.h"
+#include "controllers/maincontroller.h"
+#include "controllers/repositorycontroller.h"
+#include "controllers/synccontroller.h"
+#include "domain/commit.h"
+#include "domain/filechange.h"
+#include "domain/repository.h"
 #include "infrastructure/logger.h"
+#include "models/branchlistmodel.h"
+#include "models/commithistorymodel.h"
+#include "models/difflinemodel.h"
+#include "models/filechangemodel.h"
+#include "models/repositorylistmodel.h"
 #include "services/settingsservice.h"
+#include "ui/clonedialog.h"
 #include "ui/mainwindow.h"
+#include "ui/toastmanager.h"
 
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileDialog>
+#include <QModelIndex>
 #include <QStandardPaths>
 
 namespace {
@@ -205,7 +223,433 @@ void Application::initializeMainWindow()
         m_appContext->setMainWindow(m_mainWindow.get());
     }
 
+    bindMainWindowModels();
+    connectMainWindowSignals();
+    connectControllerSignals();
     restoreMainWindowState();
+}
+
+void Application::bindMainWindowModels()
+{
+    if (!m_appContext || !m_mainWindow) {
+        return;
+    }
+
+    m_mainWindow->setRepositoryModel(m_appContext->repositoryListModel());
+    m_mainWindow->setFileChangeModel(m_appContext->fileChangeModel());
+    m_mainWindow->setDiffLineModel(m_appContext->diffLineModel());
+    m_mainWindow->setCommitHistoryModel(m_appContext->commitHistoryModel());
+    m_mainWindow->setBranchListModel(m_appContext->branchListModel());
+}
+
+void Application::connectMainWindowSignals()
+{
+    if (!m_appContext || !m_mainWindow) {
+        return;
+    }
+
+    MainWindow* window = m_mainWindow.get();
+
+    QObject::connect(window, &MainWindow::openRepositoryRequested, window, [this]() {
+        SettingsService* settings = m_appContext ? m_appContext->settingsService() : nullptr;
+        const QString startPath = settings && !settings->lastOpenedRepositoryPath().isEmpty()
+                                      ? settings->lastOpenedRepositoryPath()
+                                      : QDir::homePath();
+
+        const QString path = QFileDialog::getExistingDirectory(
+            m_mainWindow.get(),
+            QStringLiteral("Open Repository"),
+            startPath);
+
+        if (path.isEmpty()) {
+            return;
+        }
+
+        if (settings) {
+            settings->setLastOpenedRepositoryPath(path);
+        }
+
+        showInfo(QStringLiteral("Opening repository..."));
+        m_appContext->repositoryController()->openRepository(path);
+    });
+
+    QObject::connect(window, &MainWindow::cloneRepositoryRequested, window, [this]() {
+        CloneDialog dialog(m_mainWindow.get());
+
+        SettingsService* settings = m_appContext ? m_appContext->settingsService() : nullptr;
+        const QString defaultPath = settings && !settings->defaultClonePath().isEmpty()
+                                        ? settings->defaultClonePath()
+                                        : QDir::homePath();
+        dialog.setDefaultPath(defaultPath);
+
+        if (dialog.exec() != QDialog::Accepted) {
+            return;
+        }
+
+        if (settings) {
+            settings->setDefaultClonePath(dialog.targetPath());
+        }
+
+        showInfo(QStringLiteral("Cloning repository..."));
+        m_appContext->repositoryController()->cloneRepository(dialog.url(), dialog.targetPath());
+    });
+
+    QObject::connect(window, &MainWindow::refreshRequested, window, [this]() {
+        if (!ensureCurrentRepository(QStringLiteral("Refresh"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Refreshing repository..."));
+        m_appContext->mainController()->refreshAll();
+    });
+
+    QObject::connect(window, &MainWindow::fetchRequested, window, [this]() {
+        if (!ensureCurrentRepository(QStringLiteral("Fetch"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Fetching..."));
+        m_appContext->syncController()->fetch(currentRepositoryPath());
+    });
+
+    QObject::connect(window, &MainWindow::pullRequested, window, [this]() {
+        if (!ensureCurrentRepository(QStringLiteral("Pull"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Pulling..."));
+        m_appContext->syncController()->pull(currentRepositoryPath());
+    });
+
+    QObject::connect(window, &MainWindow::pushRequested, window, [this]() {
+        if (!ensureCurrentRepository(QStringLiteral("Push"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Pushing..."));
+        m_appContext->syncController()->push(currentRepositoryPath());
+    });
+
+    QObject::connect(window, &MainWindow::repositoryActivated, window, [this](const QModelIndex& index) {
+        RepositoryListModel* model = m_appContext ? m_appContext->repositoryListModel() : nullptr;
+        if (!model || !index.isValid()) {
+            return;
+        }
+
+        const Repository repository = model->repositoryAt(index.row());
+        if (!repository.localPath().isEmpty()) {
+            activateRepository(repository);
+        }
+    });
+
+    QObject::connect(window, &MainWindow::removeRepositoryRequested, window, [this](const QModelIndex& index) {
+        RepositoryListModel* model = m_appContext ? m_appContext->repositoryListModel() : nullptr;
+        if (!model || !index.isValid()) {
+            return;
+        }
+
+        const Repository repository = model->repositoryAt(index.row());
+        if (!repository.localPath().isEmpty()) {
+            m_appContext->removeRecentRepository(repository.localPath());
+            showInfo(QStringLiteral("Repository removed from recent list."));
+        }
+    });
+
+    QObject::connect(window, &MainWindow::favoriteRepositoryRequested, window,
+                     [this](const QModelIndex& index, bool favorite) {
+        RepositoryListModel* model = m_appContext ? m_appContext->repositoryListModel() : nullptr;
+        if (!model || !index.isValid()) {
+            return;
+        }
+
+        const Repository repository = model->repositoryAt(index.row());
+        if (!repository.localPath().isEmpty() && model->setFavorite(repository.localPath(), favorite)) {
+            m_appContext->saveRecentRepositories();
+        }
+    });
+
+    QObject::connect(window, &MainWindow::fileChangeActivated, window, [this](const QModelIndex& index) {
+        if (!ensureCurrentRepository(QStringLiteral("Load diff"))) {
+            return;
+        }
+
+        FileChangeModel* model = m_appContext ? m_appContext->fileChangeModel() : nullptr;
+        if (!model || !index.isValid()) {
+            return;
+        }
+
+        const FileChange change = model->fileChangeAt(index.row());
+        if (!change.path().isEmpty()) {
+            m_appContext->changesController()->loadDiff(currentRepositoryPath(), change.path());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::commitActivated, window, [this](const QModelIndex& index) {
+        if (!ensureCurrentRepository(QStringLiteral("Load commit diff"))) {
+            return;
+        }
+
+        CommitHistoryModel* model = m_appContext ? m_appContext->commitHistoryModel() : nullptr;
+        if (!model || !index.isValid()) {
+            return;
+        }
+
+        const Commit commit = model->commitAt(index.row());
+        if (!commit.hash().isEmpty()) {
+            m_appContext->historyController()->loadCommitDiff(currentRepositoryPath(), commit.hash());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::stageRequested, window, [this](const QModelIndex& index) {
+        if (!ensureCurrentRepository(QStringLiteral("Stage file"))) {
+            return;
+        }
+
+        FileChangeModel* model = m_appContext ? m_appContext->fileChangeModel() : nullptr;
+        if (!model || !index.isValid()) {
+            return;
+        }
+
+        const FileChange change = model->fileChangeAt(index.row());
+        if (!change.path().isEmpty()) {
+            m_appContext->changesController()->stageFile(currentRepositoryPath(), change.path());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::unstageRequested, window, [this](const QModelIndex& index) {
+        if (!ensureCurrentRepository(QStringLiteral("Unstage file"))) {
+            return;
+        }
+
+        FileChangeModel* model = m_appContext ? m_appContext->fileChangeModel() : nullptr;
+        if (!model || !index.isValid()) {
+            return;
+        }
+
+        const FileChange change = model->fileChangeAt(index.row());
+        if (!change.path().isEmpty()) {
+            m_appContext->changesController()->unstageFile(currentRepositoryPath(), change.path());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::stageAllRequested, window, [this]() {
+        if (ensureCurrentRepository(QStringLiteral("Stage all"))) {
+            const auto result = m_appContext->changesController()->stageAllFiles(currentRepositoryPath());
+            if (result.isSuccess()) {
+                showInfo(QStringLiteral("All files staged."));
+            }
+        }
+    });
+
+    QObject::connect(window, &MainWindow::unstageAllRequested, window, [this]() {
+        if (ensureCurrentRepository(QStringLiteral("Unstage all"))) {
+            const auto result = m_appContext->changesController()->unstageAllFiles(currentRepositoryPath());
+            if (result.isSuccess()) {
+                showInfo(QStringLiteral("All files unstaged."));
+            }
+        }
+    });
+
+    QObject::connect(window, &MainWindow::commitRequested, window, [this](const QString& message) {
+        if (!ensureCurrentRepository(QStringLiteral("Commit"))) {
+            return;
+        }
+
+        FileChangeModel* model = m_appContext ? m_appContext->fileChangeModel() : nullptr;
+        if (!model || model->stagedCount() <= 0) {
+            showError(QStringLiteral("Commit"),
+                      QStringLiteral("No staged changes. Stage files before committing."));
+            return;
+        }
+
+        m_appContext->changesController()->commit(currentRepositoryPath(), message);
+    });
+
+    QObject::connect(window, &MainWindow::createBranchRequested, window, [this](const QString& name) {
+        if (ensureCurrentRepository(QStringLiteral("Create branch"))) {
+            m_appContext->branchController()->createBranch(currentRepositoryPath(), name);
+        }
+    });
+
+    QObject::connect(window, &MainWindow::deleteBranchRequested, window, [this](const QString& name) {
+        if (ensureCurrentRepository(QStringLiteral("Delete branch"))) {
+            m_appContext->branchController()->deleteBranch(currentRepositoryPath(), name);
+        }
+    });
+
+    QObject::connect(window, &MainWindow::checkoutRequested, window, [this](const QString& name) {
+        if (ensureCurrentRepository(QStringLiteral("Checkout branch"))) {
+            m_appContext->branchController()->checkoutBranch(currentRepositoryPath(), name);
+        }
+    });
+
+    QObject::connect(window, &MainWindow::mergeRequested, window, [this](const QString& name) {
+        if (ensureCurrentRepository(QStringLiteral("Merge branch"))) {
+            m_appContext->branchController()->mergeBranch(currentRepositoryPath(), name);
+        }
+    });
+}
+
+void Application::connectControllerSignals()
+{
+    if (!m_appContext || !m_mainWindow) {
+        return;
+    }
+
+    MainWindow* window = m_mainWindow.get();
+
+    QObject::connect(m_appContext->repositoryController(), &RepositoryController::repositoryOpened,
+                     window, [this](const Repository& repository) {
+        activateRepository(repository);
+    });
+
+    QObject::connect(m_appContext->repositoryController(), &RepositoryController::repositoryCloned,
+                     window, [this](const Repository& repository) {
+        activateRepository(repository);
+    });
+
+    QObject::connect(m_appContext->mainController(), &MainController::globalError,
+                     window, [this](const QString& title, const QString& message) {
+        showError(title, message);
+    });
+
+    QObject::connect(m_appContext.get(), &AppContext::currentRepositoryCleared,
+                     window, [this]() {
+        m_mainWindow->setCurrentRepository(QString(), QString());
+        showInfo(QStringLiteral("Repository closed."));
+    });
+
+    QObject::connect(m_appContext->changesController(), &ChangesController::fileStaged,
+                     window, [this](bool success, const QString&, const QString& errorMessage) {
+        if (success) {
+            showInfo(QStringLiteral("File staged."));
+        } else {
+            showError(QStringLiteral("Stage file"), errorMessage);
+        }
+    });
+
+    QObject::connect(m_appContext->changesController(), &ChangesController::fileUnstaged,
+                     window, [this](bool success, const QString&, const QString& errorMessage) {
+        if (success) {
+            showInfo(QStringLiteral("File unstaged."));
+        } else {
+            showError(QStringLiteral("Unstage file"), errorMessage);
+        }
+    });
+
+    QObject::connect(m_appContext->changesController(), &ChangesController::commitFinished,
+                     window, [this](bool success, const QString& errorMessage) {
+        if (success) {
+            showInfo(QStringLiteral("Commit completed."));
+            m_appContext->mainController()->refreshAll();
+        } else {
+            const QString lowerError = errorMessage.toLower();
+            if (lowerError.contains(QStringLiteral("no changes added to commit"))
+                || lowerError.contains(QStringLiteral("nothing to commit"))) {
+                showError(QStringLiteral("Commit"),
+                          QStringLiteral("No staged changes. Stage files before committing."));
+            } else {
+                showError(QStringLiteral("Commit"), errorMessage);
+            }
+        }
+    });
+
+    QObject::connect(m_appContext->branchController(), &BranchController::operationFinished,
+                     window, [this](const QString& operation, bool success, const QString& errorMessage) {
+        if (!success) {
+            showError(operation, errorMessage);
+            return;
+        }
+
+        showInfo(QStringLiteral("Branch operation completed."));
+        m_appContext->mainController()->refreshAll();
+    });
+
+    QObject::connect(m_appContext->syncController(), &SyncController::fetchFinished,
+                     window, [this](bool success, const QString& errorMessage) {
+        if (success) {
+            showInfo(QStringLiteral("Fetch completed."));
+            m_appContext->mainController()->refreshAll();
+        } else {
+            showError(QStringLiteral("Fetch"), errorMessage);
+        }
+    });
+
+    QObject::connect(m_appContext->syncController(), &SyncController::pullFinished,
+                     window, [this](bool success, const QString& errorMessage) {
+        if (success) {
+            showInfo(QStringLiteral("Pull completed."));
+            m_appContext->mainController()->refreshAll();
+        } else {
+            showError(QStringLiteral("Pull"), errorMessage);
+        }
+    });
+
+    QObject::connect(m_appContext->syncController(), &SyncController::pushFinished,
+                     window, [this](bool success, const QString& errorMessage) {
+        if (success) {
+            showInfo(QStringLiteral("Push completed."));
+        } else {
+            showError(QStringLiteral("Push"), errorMessage);
+        }
+    });
+}
+
+QString Application::currentRepositoryPath() const
+{
+    return m_appContext ? m_appContext->currentRepositoryPath() : QString();
+}
+
+void Application::activateRepository(const Repository& repository)
+{
+    if (!m_appContext || !m_mainWindow || repository.localPath().isEmpty()) {
+        return;
+    }
+
+    m_appContext->setCurrentRepository(repository);
+    m_mainWindow->setCurrentRepository(repository.displayName(), repository.localPath());
+
+    SettingsService* settings = m_appContext->settingsService();
+    if (settings) {
+        settings->setLastOpenedRepositoryPath(repository.localPath());
+    }
+
+    m_appContext->mainController()->switchToRepository(repository.localPath());
+    showInfo(QStringLiteral("Repository opened."));
+}
+
+bool Application::ensureCurrentRepository(const QString& operation) const
+{
+    if (currentRepositoryPath().isEmpty()) {
+        showError(operation, QStringLiteral("No repository is currently selected."));
+        return false;
+    }
+
+    return true;
+}
+
+void Application::showInfo(const QString& message) const
+{
+    if (!m_mainWindow) {
+        return;
+    }
+
+    m_mainWindow->setStatusMessage(message, 3000);
+    ToastManager::showMessage(m_mainWindow.get(), message, 2500);
+}
+
+void Application::showError(const QString& title, const QString& message) const
+{
+    if (!m_mainWindow) {
+        return;
+    }
+
+    const QString text = title.trimmed().isEmpty()
+                             ? message
+                             : QStringLiteral("%1: %2").arg(title, message);
+    m_mainWindow->setStatusMessage(text, 5000);
+    ToastManager::showError(m_mainWindow.get(), text, 5000);
+    Logger::instance().error(text, QStringLiteral("Application"));
 }
 
 void Application::restoreMainWindowState()
