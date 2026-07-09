@@ -11,6 +11,14 @@ qt_add_executable(RepoMind
     src/ui/mainwindow.cpp
     src/ui/mainwindow.h
     src/ui/mainwindow.ui
+    src/ui/branchespage.h src/ui/branchespage.cpp
+    src/ui/changespage.h src/ui/changespage.cpp
+    src/ui/clonedialog.h src/ui/clonedialog.cpp
+    src/ui/commitpanel.h src/ui/commitpanel.cpp
+    src/ui/diffviewer.h src/ui/diffviewer.cpp
+    src/ui/historypage.h src/ui/historypage.cpp
+    src/ui/preferencesdialog.h src/ui/preferencesdialog.cpp
+    src/ui/toastmanager.h src/ui/toastmanager.cpp
     src/domain/repository.h src/domain/repository.cpp
     src/domain/commit.h src/domain/commit.cpp
     src/domain/branch.h src/domain/branch.cpp
