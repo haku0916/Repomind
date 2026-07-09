@@ -1,8 +1,7 @@
 #include "application.h"
 
+#include "appcontext.h"
 #include "infrastructure/logger.h"
-#include "services/gitservice.h"
-#include "services/gittaskrunner.h"
 #include "services/settingsservice.h"
 #include "ui/mainwindow.h"
 
@@ -48,7 +47,7 @@ Result<void> Application::initialize()
 
     configureApplicationMetadata();
     initializeLogger();
-    initializeServices();
+    initializeAppContext();
     initializeMainWindow();
     connectApplicationSignals();
 
@@ -106,13 +105,12 @@ void Application::shutdown()
         m_aboutToQuitConnection = QMetaObject::Connection();
     }
 
+    // 先销毁主窗口（UI 层），再销毁 AppContext（Service / Model 层）
     m_mainWindow.reset();
-    m_gitTaskRunner.reset();
-    m_gitService.reset();
 
-    if (m_settingsService) {
-        m_settingsService->sync();
-        m_settingsService.reset();
+    if (m_appContext) {
+        m_appContext->shutdown();
+        m_appContext.reset();
     }
 
     if (m_loggerInstalled) {
@@ -135,22 +133,27 @@ QApplication& Application::qtApplication() const
 
 SettingsService* Application::settingsService() const
 {
-    return m_settingsService.get();
+    return m_appContext ? m_appContext->settingsService() : nullptr;
 }
 
 GitService* Application::gitService() const
 {
-    return m_gitService.get();
+    return m_appContext ? m_appContext->gitService() : nullptr;
 }
 
 GitTaskRunner* Application::gitTaskRunner() const
 {
-    return m_gitTaskRunner.get();
+    return m_appContext ? m_appContext->gitTaskRunner() : nullptr;
 }
 
 MainWindow* Application::mainWindow() const
 {
     return m_mainWindow.get();
+}
+
+AppContext* Application::appContext() const
+{
+    return m_appContext.get();
 }
 
 QString Application::lastError() const
@@ -160,18 +163,8 @@ QString Application::lastError() const
 
 void Application::updateGitExecutablePath(const QString& gitExecutablePath)
 {
-    const QString cleanPath = gitExecutablePath.trimmed();
-
-    if (m_settingsService) {
-        m_settingsService->setGitExecutablePath(cleanPath);
-    }
-
-    if (m_gitService) {
-        m_gitService->setGitExecutablePath(cleanPath);
-    }
-
-    if (m_gitTaskRunner) {
-        m_gitTaskRunner->setGitExecutablePath(cleanPath);
+    if (m_appContext) {
+        m_appContext->updateGitExecutablePath(gitExecutablePath.trimmed());
     }
 }
 
@@ -196,38 +189,42 @@ void Application::initializeLogger()
     }
 }
 
-void Application::initializeServices()
+void Application::initializeAppContext()
 {
-    m_settingsService = std::make_unique<SettingsService>(
-        QCoreApplication::organizationName(),
-        QCoreApplication::applicationName());
+    m_appContext = std::make_unique<AppContext>();
+    m_appContext->initialize();
 
-    m_gitService = std::make_unique<GitService>();
-    m_gitTaskRunner = std::make_unique<GitTaskRunner>();
-
-    const QString gitExecutablePath = m_settingsService->gitExecutablePath();
-    m_gitService->setGitExecutablePath(gitExecutablePath);
-    m_gitTaskRunner->setGitExecutablePath(gitExecutablePath);
+    Logger::instance().info(QStringLiteral("AppContext initialized"), QStringLiteral("Application"));
 }
 
 void Application::initializeMainWindow()
 {
     m_mainWindow = std::make_unique<MainWindow>();
+
+    if (m_appContext) {
+        m_appContext->setMainWindow(m_mainWindow.get());
+    }
+
     restoreMainWindowState();
 }
 
 void Application::restoreMainWindowState()
 {
-    if (!m_settingsService || !m_mainWindow) {
+    if (!m_appContext || !m_mainWindow) {
         return;
     }
 
-    const QByteArray geometry = m_settingsService->mainWindowGeometry();
+    SettingsService* settings = m_appContext->settingsService();
+    if (!settings) {
+        return;
+    }
+
+    const QByteArray geometry = settings->mainWindowGeometry();
     if (!geometry.isEmpty()) {
         m_mainWindow->restoreGeometry(geometry);
     }
 
-    const QByteArray state = m_settingsService->mainWindowState();
+    const QByteArray state = settings->mainWindowState();
     if (!state.isEmpty()) {
         m_mainWindow->restoreState(state);
     }
@@ -235,12 +232,17 @@ void Application::restoreMainWindowState()
 
 void Application::saveMainWindowState()
 {
-    if (!m_settingsService || !m_mainWindow) {
+    if (!m_appContext || !m_mainWindow) {
         return;
     }
 
-    m_settingsService->setMainWindowGeometry(m_mainWindow->saveGeometry());
-    m_settingsService->setMainWindowState(m_mainWindow->saveState());
+    SettingsService* settings = m_appContext->settingsService();
+    if (!settings) {
+        return;
+    }
+
+    settings->setMainWindowGeometry(m_mainWindow->saveGeometry());
+    settings->setMainWindowState(m_mainWindow->saveState());
 }
 
 void Application::connectApplicationSignals()
