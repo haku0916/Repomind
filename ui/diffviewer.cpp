@@ -3,7 +3,6 @@
 #include <QAbstractItemModel>
 #include <QHeaderView>
 #include <QLabel>
-#include <QStackedLayout>
 #include <QTableView>
 #include <QVBoxLayout>
 
@@ -40,24 +39,23 @@ DiffViewer::DiffViewer(QWidget* parent)
 
 void DiffViewer::setModel(QAbstractItemModel* model)
 {
+    QAbstractItemModel* previousModel = m_tableView->model();
+    if (previousModel) {
+        disconnect(previousModel, nullptr, this, nullptr);
+    }
+
     m_tableView->setModel(model);
 
-    if (model && model->rowCount() > 0) {
-        m_placeholderLabel->hide();
-        m_tableView->show();
-
-        // 自动适配列宽：行号列固定，内容列拉伸
-        QHeaderView* header = m_tableView->horizontalHeader();
-        if (header->count() > 0) {
-            header->resizeSection(0, 60);  // OldLineNumber
-        }
-        if (header->count() > 1) {
-            header->resizeSection(1, 60);  // NewLineNumber
-        }
-    } else {
-        m_tableView->hide();
-        m_placeholderLabel->show();
+    if (model) {
+        connect(model, &QAbstractItemModel::modelReset,
+                this, &DiffViewer::updateViewState);
+        connect(model, &QAbstractItemModel::rowsInserted,
+                this, &DiffViewer::updateViewState);
+        connect(model, &QAbstractItemModel::rowsRemoved,
+                this, &DiffViewer::updateViewState);
     }
+
+    updateViewState();
 }
 
 QAbstractItemModel* DiffViewer::model() const
@@ -72,8 +70,7 @@ QTableView* DiffViewer::tableView() const
 
 void DiffViewer::clear()
 {
-    m_tableView->setModel(nullptr);
-    m_placeholderLabel->show();
+    setModel(nullptr);
 }
 
 void DiffViewer::setPlaceholderText(const QString& text)
@@ -81,4 +78,27 @@ void DiffViewer::setPlaceholderText(const QString& text)
     const QString clean = text.trimmed();
     m_placeholderLabel->setText(clean.isEmpty()
         ? tr("Select a changed file to view diff") : clean);
+}
+
+void DiffViewer::updateViewState()
+{
+    QAbstractItemModel* currentModel = m_tableView->model();
+    const bool hasRows = currentModel && currentModel->rowCount() > 0;
+
+    if (!hasRows) {
+        m_tableView->hide();
+        m_placeholderLabel->show();
+        return;
+    }
+
+    m_placeholderLabel->hide();
+    m_tableView->show();
+
+    QHeaderView* header = m_tableView->horizontalHeader();
+    if (header->count() > 0) {
+        header->resizeSection(0, 60);
+    }
+    if (header->count() > 1) {
+        header->resizeSection(1, 60);
+    }
 }

@@ -1,11 +1,22 @@
 #include "appcontext.h"
 
+#include "controllers/branchcontroller.h"
+#include "controllers/changescontroller.h"
+#include "controllers/historycontroller.h"
+#include "controllers/maincontroller.h"
+#include "controllers/repositorycontroller.h"
+#include "controllers/synccontroller.h"
+#include "models/branchlistmodel.h"
 #include "models/commithistorymodel.h"
+#include "models/difflinemodel.h"
 #include "models/filechangemodel.h"
 #include "models/repositorylistmodel.h"
+#include "services/branchservice.h"
 #include "services/gitservice.h"
 #include "services/gittaskrunner.h"
+#include "services/repositoryservice.h"
 #include "services/settingsservice.h"
+#include "services/syncservice.h"
 
 #include <QCoreApplication>
 
@@ -46,9 +57,20 @@ void AppContext::shutdown()
         && !m_settingsService
         && !m_gitService
         && !m_gitTaskRunner
+        && !m_repositoryService
+        && !m_branchService
+        && !m_syncService
         && !m_repositoryListModel
         && !m_fileChangeModel
-        && !m_commitHistoryModel) {
+        && !m_diffLineModel
+        && !m_commitHistoryModel
+        && !m_branchListModel
+        && !m_mainController
+        && !m_repositoryController
+        && !m_changesController
+        && !m_historyController
+        && !m_branchController
+        && !m_syncController) {
         return;
     }
 
@@ -57,9 +79,22 @@ void AppContext::shutdown()
     saveRecentRepositories();
     clearRepositoryData();
 
+    m_mainController.reset();
+    m_syncController.reset();
+    m_branchController.reset();
+    m_historyController.reset();
+    m_changesController.reset();
+    m_repositoryController.reset();
+
+    m_branchListModel.reset();
     m_commitHistoryModel.reset();
+    m_diffLineModel.reset();
     m_fileChangeModel.reset();
     m_repositoryListModel.reset();
+
+    m_syncService.reset();
+    m_branchService.reset();
+    m_repositoryService.reset();
     m_gitTaskRunner.reset();
     m_gitService.reset();
 
@@ -88,6 +123,21 @@ GitTaskRunner* AppContext::gitTaskRunner() const
     return m_gitTaskRunner.get();
 }
 
+RepositoryService* AppContext::repositoryService() const
+{
+    return m_repositoryService.get();
+}
+
+BranchService* AppContext::branchService() const
+{
+    return m_branchService.get();
+}
+
+SyncService* AppContext::syncService() const
+{
+    return m_syncService.get();
+}
+
 RepositoryListModel* AppContext::repositoryListModel() const
 {
     return m_repositoryListModel.get();
@@ -98,9 +148,49 @@ FileChangeModel* AppContext::fileChangeModel() const
     return m_fileChangeModel.get();
 }
 
+DiffLineModel* AppContext::diffLineModel() const
+{
+    return m_diffLineModel.get();
+}
+
 CommitHistoryModel* AppContext::commitHistoryModel() const
 {
     return m_commitHistoryModel.get();
+}
+
+BranchListModel* AppContext::branchListModel() const
+{
+    return m_branchListModel.get();
+}
+
+MainController* AppContext::mainController() const
+{
+    return m_mainController.get();
+}
+
+RepositoryController* AppContext::repositoryController() const
+{
+    return m_repositoryController.get();
+}
+
+ChangesController* AppContext::changesController() const
+{
+    return m_changesController.get();
+}
+
+HistoryController* AppContext::historyController() const
+{
+    return m_historyController.get();
+}
+
+BranchController* AppContext::branchController() const
+{
+    return m_branchController.get();
+}
+
+SyncController* AppContext::syncController() const
+{
+    return m_syncController.get();
 }
 
 MainWindow* AppContext::mainWindow() const
@@ -212,8 +302,16 @@ void AppContext::clearRepositoryData()
         m_fileChangeModel->clear();
     }
 
+    if (m_diffLineModel) {
+        m_diffLineModel->clear();
+    }
+
     if (m_commitHistoryModel) {
         m_commitHistoryModel->clear();
+    }
+
+    if (m_branchListModel) {
+        m_branchListModel->clear();
     }
 }
 
@@ -250,6 +348,20 @@ void AppContext::createDefaultObjects()
         m_gitTaskRunner = std::make_unique<GitTaskRunner>(this);
     }
 
+    if (!m_repositoryService) {
+        m_repositoryService = std::make_unique<RepositoryService>(
+            m_gitService.get(),
+            m_settingsService.get());
+    }
+
+    if (!m_branchService) {
+        m_branchService = std::make_unique<BranchService>(m_gitService.get());
+    }
+
+    if (!m_syncService) {
+        m_syncService = std::make_unique<SyncService>(m_gitService.get());
+    }
+
     if (!m_repositoryListModel) {
         m_repositoryListModel = std::make_unique<RepositoryListModel>(this);
     }
@@ -258,9 +370,65 @@ void AppContext::createDefaultObjects()
         m_fileChangeModel = std::make_unique<FileChangeModel>(this);
     }
 
+    if (!m_diffLineModel) {
+        m_diffLineModel = std::make_unique<DiffLineModel>(this);
+    }
+
     if (!m_commitHistoryModel) {
         m_commitHistoryModel = std::make_unique<CommitHistoryModel>(this);
     }
+
+    if (!m_branchListModel) {
+        m_branchListModel = std::make_unique<BranchListModel>(this);
+    }
+
+    if (!m_repositoryController) {
+        m_repositoryController = std::make_unique<RepositoryController>(
+            m_repositoryService.get(),
+            m_repositoryListModel.get(),
+            this);
+    }
+
+    if (!m_changesController) {
+        m_changesController = std::make_unique<ChangesController>(
+            m_gitService.get(),
+            m_fileChangeModel.get(),
+            m_diffLineModel.get(),
+            this);
+    }
+
+    if (!m_historyController) {
+        m_historyController = std::make_unique<HistoryController>(
+            m_gitService.get(),
+            m_commitHistoryModel.get(),
+            m_diffLineModel.get(),
+            this);
+    }
+
+    if (!m_branchController) {
+        m_branchController = std::make_unique<BranchController>(
+            m_branchService.get(),
+            m_branchListModel.get(),
+            this);
+    }
+
+    if (!m_syncController) {
+        m_syncController = std::make_unique<SyncController>(
+            m_syncService.get(),
+            this);
+    }
+
+    if (!m_mainController) {
+        m_mainController = std::make_unique<MainController>(this);
+    }
+
+    m_mainController->setRepositoryController(m_repositoryController.get());
+    m_mainController->setChangesController(m_changesController.get());
+    m_mainController->setHistoryController(m_historyController.get());
+    m_mainController->setBranchController(m_branchController.get());
+    m_mainController->setSyncController(m_syncController.get());
+    m_mainController->setGitService(m_gitService.get());
+    m_mainController->setSettingsService(m_settingsService.get());
 }
 
 void AppContext::applyGitExecutablePath()

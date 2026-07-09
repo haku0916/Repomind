@@ -32,6 +32,8 @@ public:
     void setPlaceholderText(const QString& text);
 
 private:
+    void updateViewState();
+
     QLabel* m_placeholderLabel;
     QTableView* m_tableView;
 };
