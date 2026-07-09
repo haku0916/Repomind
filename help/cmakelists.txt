@@ -20,11 +20,14 @@ qt_add_executable(RepoMind
     src/ui/historypage.h src/ui/historypage.cpp
     src/ui/preferencesdialog.h src/ui/preferencesdialog.cpp
     src/ui/toastmanager.h src/ui/toastmanager.cpp
+    src/ui/MergeDialog.h src/ui/MergeDialog.cpp
+    src/ui/RebaseDialog.h src/ui/RebaseDialog.cpp
     src/domain/repository.h src/domain/repository.cpp
     src/domain/commit.h src/domain/commit.cpp
     src/domain/branch.h src/domain/branch.cpp
     src/domain/filechange.h src/domain/filechange.cpp
     src/domain/diff.h src/domain/diff.cpp
+    src/domain/GitOperationResult.h src/domain/GitOperationResult.cpp
     src/infrastructure/result.h
     src/infrastructure/gitcommandexecutor.h src/infrastructure/gitcommandexecutor.cpp
     src/infrastructure/logger.h src/infrastructure/logger.cpp
@@ -34,6 +37,8 @@ qt_add_executable(RepoMind
     src/services/syncservice.h src/services/syncservice.cpp
     src/services/branchservice.h src/services/branchservice.cpp
     src/services/repositoryservice.h src/services/repositoryservice.cpp
+    src/services/MergeService.h src/services/MergeService.cpp
+    src/services/RebaseService.h src/services/RebaseService.cpp
     src/models/repositorylistmodel.h src/models/repositorylistmodel.cpp
     src/models/filechangemodel.h src/models/filechangemodel.cpp
     src/models/commithistorymodel.h src/models/commithistorymodel.cpp
@@ -50,6 +55,8 @@ qt_add_executable(RepoMind
     src/controllers/historycontroller.h src/controllers/historycontroller.cpp
     src/controllers/branchcontroller.h src/controllers/branchcontroller.cpp
     src/controllers/synccontroller.h src/controllers/synccontroller.cpp
+    src/controllers/MergeController.h src/controllers/MergeController.cpp
+    src/controllers/RebaseController.h src/controllers/RebaseController.cpp
     src/test/gitcommandexecutortest.h src/test/gitcommandexecutortest.cpp
     src/test/diffparsetest.h src/test/diffparsetest.cpp
     src/test/BranchServiceTest.h src/test/BranchServiceTest.cpp
@@ -59,6 +66,8 @@ qt_add_executable(RepoMind
     src/test/FileChangeModelTest.h src/test/FileChangeModelTest.cpp
     src/test/CommitHistoryModelTest.h src/test/CommitHistoryModelTest.cpp
     src/test/BranchListModelTest.h src/test/BranchListModelTest.cpp
+    src/test/MergeServiceTest.h src/test/MergeServiceTest.cpp
+    src/test/RebaseServiceTest.h src/test/RebaseServiceTest.cpp
     src/test/TestUtils.h
 )
 

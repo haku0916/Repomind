@@ -1,8 +1,14 @@
 #include "branchcontroller.h"
 
+#include "MergeController.h"
+#include "RebaseController.h"
 #include "domain/branch.h"
+#include "domain/GitOperationResult.h"
 #include "models/branchlistmodel.h"
 #include "services/branchservice.h"
+#include "services/GitTaskRunner.h"
+#include "ui/MergeDialog.h"
+#include "ui/RebaseDialog.h"
 
 #include <QList>
 #include <vector>
@@ -170,5 +176,201 @@ void BranchController::clear()
 {
     if (m_branchListModel) {
         m_branchListModel->clear();
+    }
+}
+
+// ============================================================================
+// Merge / Rebase 控制器集成
+// ============================================================================
+
+void BranchController::setMergeController(MergeController* controller)
+{
+    if (m_mergeController) {
+        QObject::disconnect(m_mergeController, nullptr, this, nullptr);
+    }
+    m_mergeController = controller;
+    connectMergeRebaseSignals();
+}
+
+void BranchController::setRebaseController(RebaseController* controller)
+{
+    if (m_rebaseController) {
+        QObject::disconnect(m_rebaseController, nullptr, this, nullptr);
+    }
+    m_rebaseController = controller;
+    connectMergeRebaseSignals();
+}
+
+void BranchController::setGitTaskRunner(GitTaskRunner* taskRunner)
+{
+    m_taskRunner = taskRunner;
+}
+
+MergeController* BranchController::mergeController() const
+{
+    return m_mergeController;
+}
+
+RebaseController* BranchController::rebaseController() const
+{
+    return m_rebaseController;
+}
+
+void BranchController::showMergeDialog(const QString& repoPath,
+                                         const QString& currentBranch)
+{
+    if (!m_mergeController) {
+        // 回退到简单合并流程
+        emit errorOccurred(QStringLiteral("merge"),
+                           QStringLiteral("Merge controller is not available."));
+        return;
+    }
+
+    // 获取分支列表用于对话框
+    if (!m_branchService) {
+        emit errorOccurred(QStringLiteral("merge"),
+                           QStringLiteral("Branch service is not available."));
+        return;
+    }
+
+    const Result<QList<Branch>> branchResult = m_branchService->listBranches(repoPath);
+    if (branchResult.isFailure()) {
+        emit errorOccurred(QStringLiteral("merge"),
+                           QStringLiteral("无法加载分支列表: ") + branchResult.errorMessage());
+        return;
+    }
+
+    QStringList branchNames;
+    for (const Branch& branch : branchResult.value()) {
+        if (branch.isLocal() && branch.name() != currentBranch) {
+            branchNames.append(branch.name());
+        }
+    }
+
+    if (branchNames.isEmpty()) {
+        emit errorOccurred(QStringLiteral("merge"),
+                           QStringLiteral("没有可合并的其他本地分支。"));
+        return;
+    }
+
+    // 创建对话框并连接
+    auto* dialog = new MergeDialog(currentBranch, branchNames);
+    QObject::connect(dialog, &MergeDialog::mergeConfirmed, this, [this, repoPath](const QString& branchName) {
+        if (m_mergeController) {
+            m_mergeController->performMerge(repoPath, branchName);
+        }
+    });
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->show();
+}
+
+void BranchController::showRebaseDialog(const QString& repoPath,
+                                          const QString& currentBranch)
+{
+    if (!m_rebaseController) {
+        emit errorOccurred(QStringLiteral("rebase"),
+                           QStringLiteral("Rebase controller is not available."));
+        return;
+    }
+
+    // 获取分支列表用于对话框
+    if (!m_branchService) {
+        emit errorOccurred(QStringLiteral("rebase"),
+                           QStringLiteral("Branch service is not available."));
+        return;
+    }
+
+    const Result<QList<Branch>> branchResult = m_branchService->listBranches(repoPath);
+    if (branchResult.isFailure()) {
+        emit errorOccurred(QStringLiteral("rebase"),
+                           QStringLiteral("无法加载分支列表: ") + branchResult.errorMessage());
+        return;
+    }
+
+    QStringList branchNames;
+    for (const Branch& branch : branchResult.value()) {
+        if (branch.isLocal() && branch.name() != currentBranch) {
+            branchNames.append(branch.name());
+        }
+    }
+
+    if (branchNames.isEmpty()) {
+        emit errorOccurred(QStringLiteral("rebase"),
+                           QStringLiteral("没有可用的其他本地分支作为变基目标。"));
+        return;
+    }
+
+    // 创建对话框并连接
+    auto* dialog = new RebaseDialog(currentBranch, branchNames);
+    QObject::connect(dialog, &RebaseDialog::rebaseConfirmed, this, [this, repoPath](const QString& branchName) {
+        if (m_rebaseController) {
+            m_rebaseController->performRebase(repoPath, branchName);
+        }
+    });
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->show();
+}
+
+// -- 私有槽函数 --
+
+void BranchController::onMergeCompleted(const GitOperationResult& result)
+{
+    // 合并成功后刷新分支列表
+    loadBranches(QString()); // repoPath 需要从上下文获取
+    emit mergeRebaseCompleted(QStringLiteral("merge"), result.summary());
+}
+
+void BranchController::onMergeConflict(const GitOperationResult& result)
+{
+    emit mergeRebaseCompleted(QStringLiteral("merge"),
+                              result.summary() + QStringLiteral("\n冲突文件: ")
+                              + result.conflictFiles.join(QStringLiteral(", ")));
+    emit errorOccurred(QStringLiteral("merge"), result.summary());
+}
+
+void BranchController::onMergeFailed(const QString& errorMessage)
+{
+    emit mergeRebaseCompleted(QStringLiteral("merge"), errorMessage);
+    emit errorOccurred(QStringLiteral("merge"), errorMessage);
+}
+
+void BranchController::onRebaseCompleted(const GitOperationResult& result)
+{
+    loadBranches(QString());
+    emit mergeRebaseCompleted(QStringLiteral("rebase"), result.summary());
+}
+
+void BranchController::onRebaseConflict(const GitOperationResult& result)
+{
+    emit mergeRebaseCompleted(QStringLiteral("rebase"),
+                              result.summary() + QStringLiteral("\n冲突文件: ")
+                              + result.conflictFiles.join(QStringLiteral(", ")));
+    emit errorOccurred(QStringLiteral("rebase"), result.summary());
+}
+
+void BranchController::onRebaseFailed(const QString& errorMessage)
+{
+    emit mergeRebaseCompleted(QStringLiteral("rebase"), errorMessage);
+    emit errorOccurred(QStringLiteral("rebase"), errorMessage);
+}
+
+void BranchController::connectMergeRebaseSignals()
+{
+    if (m_mergeController) {
+        QObject::connect(m_mergeController, &MergeController::mergeCompleted,
+                         this, &BranchController::onMergeCompleted);
+        QObject::connect(m_mergeController, &MergeController::mergeConflict,
+                         this, &BranchController::onMergeConflict);
+        QObject::connect(m_mergeController, &MergeController::mergeFailed,
+                         this, &BranchController::onMergeFailed);
+    }
+
+    if (m_rebaseController) {
+        QObject::connect(m_rebaseController, &RebaseController::rebaseCompleted,
+                         this, &BranchController::onRebaseCompleted);
+        QObject::connect(m_rebaseController, &RebaseController::rebaseConflict,
+                         this, &BranchController::onRebaseConflict);
+        QObject::connect(m_rebaseController, &RebaseController::rebaseFailed,
+                         this, &BranchController::onRebaseFailed);
     }
 }

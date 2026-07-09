@@ -20,6 +20,10 @@ class GitTaskRunner;
 class HistoryController;
 class MainController;
 class MainWindow;
+class MergeController;
+class MergeService;
+class RebaseController;
+class RebaseService;
 class RepositoryController;
 class RepositoryListModel;
 class RepositoryService;
@@ -82,6 +86,10 @@ public:
     HistoryController* historyController() const;
     BranchController* branchController() const;
     SyncController* syncController() const;
+    MergeController* mergeController() const;
+    RebaseController* rebaseController() const;
+    MergeService* mergeService() const;
+    RebaseService* rebaseService() const;
 
     // 返回当前主窗口；未设置时为空
     MainWindow* mainWindow() const;
@@ -175,6 +183,10 @@ private:
     std::unique_ptr<HistoryController> m_historyController;
     std::unique_ptr<BranchController> m_branchController;
     std::unique_ptr<SyncController> m_syncController;
+    std::unique_ptr<MergeService> m_mergeService;
+    std::unique_ptr<RebaseService> m_rebaseService;
+    std::unique_ptr<MergeController> m_mergeController;
+    std::unique_ptr<RebaseController> m_rebaseController;
 
     // 当前主窗口指针，上下文不负责释放
     MainWindow* m_mainWindow;

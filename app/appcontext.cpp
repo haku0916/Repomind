@@ -4,6 +4,8 @@
 #include "controllers/changescontroller.h"
 #include "controllers/historycontroller.h"
 #include "controllers/maincontroller.h"
+#include "controllers/MergeController.h"
+#include "controllers/RebaseController.h"
 #include "controllers/repositorycontroller.h"
 #include "controllers/synccontroller.h"
 #include "models/branchlistmodel.h"
@@ -14,6 +16,8 @@
 #include "services/branchservice.h"
 #include "services/gitservice.h"
 #include "services/gittaskrunner.h"
+#include "services/MergeService.h"
+#include "services/RebaseService.h"
 #include "services/repositoryservice.h"
 #include "services/settingsservice.h"
 #include "services/syncservice.h"
@@ -60,6 +64,8 @@ void AppContext::shutdown()
         && !m_repositoryService
         && !m_branchService
         && !m_syncService
+        && !m_mergeService
+        && !m_rebaseService
         && !m_repositoryListModel
         && !m_fileChangeModel
         && !m_diffLineModel
@@ -70,7 +76,9 @@ void AppContext::shutdown()
         && !m_changesController
         && !m_historyController
         && !m_branchController
-        && !m_syncController) {
+        && !m_syncController
+        && !m_mergeController
+        && !m_rebaseController) {
         return;
     }
 
@@ -85,6 +93,8 @@ void AppContext::shutdown()
     m_historyController.reset();
     m_changesController.reset();
     m_repositoryController.reset();
+    m_mergeController.reset();
+    m_rebaseController.reset();
 
     m_branchListModel.reset();
     m_commitHistoryModel.reset();
@@ -94,6 +104,8 @@ void AppContext::shutdown()
 
     m_syncService.reset();
     m_branchService.reset();
+    m_mergeService.reset();
+    m_rebaseService.reset();
     m_repositoryService.reset();
     m_gitTaskRunner.reset();
     m_gitService.reset();
@@ -191,6 +203,26 @@ BranchController* AppContext::branchController() const
 SyncController* AppContext::syncController() const
 {
     return m_syncController.get();
+}
+
+MergeController* AppContext::mergeController() const
+{
+    return m_mergeController.get();
+}
+
+RebaseController* AppContext::rebaseController() const
+{
+    return m_rebaseController.get();
+}
+
+MergeService* AppContext::mergeService() const
+{
+    return m_mergeService.get();
+}
+
+RebaseService* AppContext::rebaseService() const
+{
+    return m_rebaseService.get();
 }
 
 MainWindow* AppContext::mainWindow() const
@@ -410,6 +442,37 @@ void AppContext::createDefaultObjects()
             m_branchService.get(),
             m_branchListModel.get(),
             this);
+    }
+
+    // Merge / Rebase 服务（需要在 BranchController 之前创建以进行注入）
+    if (!m_mergeService) {
+        m_mergeService = std::make_unique<MergeService>(m_gitService.get());
+    }
+
+    if (!m_rebaseService) {
+        m_rebaseService = std::make_unique<RebaseService>(m_gitService.get());
+    }
+
+    // Merge / Rebase 控制器（需要在 BranchController 之前创建以进行注入）
+    if (!m_mergeController) {
+        m_mergeController = std::make_unique<MergeController>(
+            m_mergeService.get(),
+            m_gitTaskRunner.get(),
+            this);
+    }
+
+    if (!m_rebaseController) {
+        m_rebaseController = std::make_unique<RebaseController>(
+            m_rebaseService.get(),
+            m_gitTaskRunner.get(),
+            this);
+    }
+
+    // 将 Merge/Rebase 控制器注入 BranchController
+    if (m_branchController) {
+        m_branchController->setMergeController(m_mergeController.get());
+        m_branchController->setRebaseController(m_rebaseController.get());
+        m_branchController->setGitTaskRunner(m_gitTaskRunner.get());
     }
 
     if (!m_syncController) {
