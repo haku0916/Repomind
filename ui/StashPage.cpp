@@ -1,5 +1,7 @@
 #include "StashPage.h"
 
+#include "models/StashListModel.h"
+
 #include <QAbstractItemModel>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -87,6 +89,9 @@ void StashPage::setupUi()
 
     connect(m_saveButton, &QPushButton::clicked,
             this, &StashPage::handleSaveClicked);
+
+    connect(m_refreshButton, &QToolButton::clicked,
+            this, &StashPage::refreshRequested);
 }
 
 void StashPage::handleSaveClicked()
@@ -103,7 +108,7 @@ void StashPage::handleContextMenu(const QPoint& pos)
         return;
     }
 
-    const int stashIndex = index.data(Qt::UserRole + 1).toInt();
+    const int stashIndex = index.data(StashListModel::IndexRole).toInt();
 
     QMenu menu(this);
     QAction* applyAction = menu.addAction(tr("Apply"));

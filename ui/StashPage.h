@@ -25,6 +25,7 @@ signals:
     void saveStashRequested(const QString& message);
     void applyStashRequested(int index);
     void dropStashRequested(int index);
+    void refreshRequested();
 
 private slots:
     void handleSaveClicked();

@@ -4,8 +4,6 @@
 #include "models/StashListModel.h"
 #include "services/StashService.h"
 
-#include <vector>
-
 StashController::StashController(StashService* stashService,
                                  StashListModel* stashListModel,
                                  QObject* parent)
@@ -32,6 +30,9 @@ void StashController::loadStashes(const QString& repoPath)
 
     if (m_stashListModel) {
         m_stashListModel->setStashes(result.value());
+    } else {
+        emit stashesLoaded(false, QStringLiteral("Stash list model is not available."));
+        return;
     }
 
     emit stashesLoaded(true, QString());

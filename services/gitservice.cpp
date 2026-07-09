@@ -239,7 +239,7 @@ std::vector<Stash> parseStashListOutput(const QString& output)
         // 尝试从消息中提取分支名和提交哈希
         // 格式: "WIP on <branch>: <hash> <summary>" 或 "On <branch>: <hash> <summary>"
         const QRegularExpression branchRegex(
-            QStringLiteral("^(?:WIP\\s+)?[Oo]n\\s+([^:]+):\\s*([0-9a-fA-F]+)\\s+(.*)$"));
+            QStringLiteral("^(?:WIP\\s+)?[Oo]n\\s+([^:]+):\\s*([0-9a-fA-F]+)(?:\\s+(.*))?$"));
         const QRegularExpressionMatch branchMatch = branchRegex.match(fullMessage);
 
         if (branchMatch.hasMatch()) {
@@ -694,7 +694,7 @@ Result<std::vector<Stash>> GitService::listStashes(const QString& repoPath) cons
     const Result<QString> result = m_executor.stashList(repoPath);
 
     if (result.isFailure()) {
-        return Result<std::vector<Stash>>::failure(result.errorMessage());
+        return Result<std::vector<Stash>>::failure(result.error());
     }
 
     return Result<std::vector<Stash>>::success(parseStashListOutput(result.value()));
@@ -734,7 +734,7 @@ Result<Diff> GitService::showStashDiff(const QString& repoPath, int index) const
     const Result<QString> result = m_executor.stashDiff(repoPath, index);
 
     if (result.isFailure()) {
-        return Result<Diff>::failure(result.errorMessage());
+        return Result<Diff>::failure(result.error());
     }
 
     return Result<Diff>::success(Diff::fromUnifiedDiff(result.value()));
