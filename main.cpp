@@ -1,7 +1,10 @@
 #include "app/application.h"
 #include "infrastructure/logger.h"
+#include "test/BranchListModelTest.h"
 #include "test/BranchServiceTest.h"
+#include "test/CommitHistoryModelTest.h"
 #include "test/diffparsetest.h"
+#include "test/FileChangeModelTest.h"
 #include "test/gitcommandexecutortest.h"
 #include "test/RepositoryServiceTest.h"
 #include "test/SettingServiceTest.h"
@@ -20,6 +23,9 @@ const char* RepositoryServiceTestArgument = "--run-repositoryservicetest";
 const char* BranchServiceTestArgument     = "--run-branchservicetest";
 const char* SyncServiceTestArgument       = "--run-syncservicetest";
 const char* SettingServiceTestArgument    = "--run-settingsservicetest";
+const char* FileChangeModelTestArgument   = "--run-filechangemodeltest";
+const char* CommitHistoryModelTestArgument = "--run-commithistorymodeltest";
+const char* BranchListModelTestArgument    = "--run-branchlistmodeltest";
 const char* RunAllTestsArgument           = "--run-all-tests";
 const char* HelpArgument                  = "--help";
 
@@ -32,6 +38,9 @@ enum class RunMode {
     BranchServiceTest,   // 运行 BranchService 测试
     SyncServiceTest,     // 运行 SyncService 测试
     SettingServiceTest,  // 运行 SettingService 测试
+    FileChangeModelTest,  // 运行 FileChangeModel / DiffLineModel 测试
+    CommitHistoryModelTest, // 运行 CommitHistoryModel 测试
+    BranchListModelTest,   // 运行 BranchListModel / RepositoryListModel 测试
     AllTests,            // 运行所有测试
     Help                 // 显示帮助信息
 };
@@ -70,6 +79,18 @@ RunMode detectRunMode(const QStringList& arguments)
         return RunMode::SettingServiceTest;
     }
 
+    if (arguments.contains(QString::fromLatin1(FileChangeModelTestArgument))) {
+        return RunMode::FileChangeModelTest;
+    }
+
+    if (arguments.contains(QString::fromLatin1(CommitHistoryModelTestArgument))) {
+        return RunMode::CommitHistoryModelTest;
+    }
+
+    if (arguments.contains(QString::fromLatin1(BranchListModelTestArgument))) {
+        return RunMode::BranchListModelTest;
+    }
+
     return RunMode::Normal;
 }
 
@@ -87,130 +108,52 @@ void printHelp()
         << "  --run-branchservicetest          Run the BranchService tests\n"
         << "  --run-syncservicetest            Run the SyncService tests\n"
         << "  --run-settingsservicetest        Run the SettingService tests\n"
+        << "  --run-filechangemodeltest         Run the FileChangeModel / DiffLineModel tests\n"
+        << "  --run-commithistorymodeltest      Run the CommitHistoryModel tests\n"
+        << "  --run-branchlistmodeltest         Run the BranchListModel / RepositoryListModel tests\n"
         << "  --run-all-tests                  Run all test suites\n"
         << "  --help                           Show this help message\n"
         << "\n"
         << "Without any test options, RepoMind launches the graphical interface.\n";
 }
 
-int runGitCommandExecutorTest()
+// 模板函数：运行单个测试类，消除 9 个几乎相同的 runXxxTest() 函数
+template<typename TestClass>
+int runSingleTest(const char* testName)
 {
     QTextStream out(stdout);
     QTextStream err(stderr);
 
-    out << "=== GitCommandExecutorTest ===\n"
-        << "Running GitCommandExecutorTest..." << Qt::endl;
+    out << "=== " << testName << " ===\n"
+        << "Running " << testName << "..." << Qt::endl;
 
-    GitCommandExecutorTest test;
+    TestClass test;
     QString errorMessage;
 
     if (!test.runAll(&errorMessage)) {
-        err << "FAIL: GitCommandExecutorTest failed: " << errorMessage << Qt::endl;
+        err << "FAIL: " << testName << " failed: " << errorMessage << Qt::endl;
         return 1;
     }
 
-    out << "PASS: GitCommandExecutorTest passed." << Qt::endl;
+    out << "PASS: " << testName << " passed." << Qt::endl;
     return 0;
 }
 
-int runDiffParseTest()
+// 模板函数：在 runAllTests 中运行并报告单个测试
+template<typename TestClass>
+bool runAndReport(QTextStream& out, QTextStream& err, const char* name)
 {
-    QTextStream out(stdout);
-    QTextStream err(stderr);
-
-    out << "=== DiffParseTest ===\n"
-        << "Running DiffParseTest..." << Qt::endl;
-
-    DiffParseTest test;
+    out << "--- " << name << " ---" << Qt::endl;
+    TestClass test;
     QString errorMessage;
 
     if (!test.runAll(&errorMessage)) {
-        err << "FAIL: DiffParseTest failed: " << errorMessage << Qt::endl;
-        return 1;
+        err << "FAIL: " << name << ": " << errorMessage << Qt::endl;
+        return false;
     }
 
-    out << "PASS: DiffParseTest passed." << Qt::endl;
-    return 0;
-}
-
-int runRepositoryServiceTest()
-{
-    QTextStream out(stdout);
-    QTextStream err(stderr);
-
-    out << "=== RepositoryServiceTest ===\n"
-        << "Running RepositoryServiceTest..." << Qt::endl;
-
-    RepositoryServiceTest test;
-    QString errorMessage;
-
-    if (!test.runAll(&errorMessage)) {
-        err << "FAIL: RepositoryServiceTest failed: " << errorMessage << Qt::endl;
-        return 1;
-    }
-
-    out << "PASS: RepositoryServiceTest passed." << Qt::endl;
-    return 0;
-}
-
-int runBranchServiceTest()
-{
-    QTextStream out(stdout);
-    QTextStream err(stderr);
-
-    out << "=== BranchServiceTest ===\n"
-        << "Running BranchServiceTest..." << Qt::endl;
-
-    BranchServiceTest test;
-    QString errorMessage;
-
-    if (!test.runAll(&errorMessage)) {
-        err << "FAIL: BranchServiceTest failed: " << errorMessage << Qt::endl;
-        return 1;
-    }
-
-    out << "PASS: BranchServiceTest passed." << Qt::endl;
-    return 0;
-}
-
-int runSyncServiceTest()
-{
-    QTextStream out(stdout);
-    QTextStream err(stderr);
-
-    out << "=== SyncServiceTest ===\n"
-        << "Running SyncServiceTest..." << Qt::endl;
-
-    SyncServiceTest test;
-    QString errorMessage;
-
-    if (!test.runAll(&errorMessage)) {
-        err << "FAIL: SyncServiceTest failed: " << errorMessage << Qt::endl;
-        return 1;
-    }
-
-    out << "PASS: SyncServiceTest passed." << Qt::endl;
-    return 0;
-}
-
-int runSettingServiceTest()
-{
-    QTextStream out(stdout);
-    QTextStream err(stderr);
-
-    out << "=== SettingServiceTest ===\n"
-        << "Running SettingServiceTest..." << Qt::endl;
-
-    SettingServiceTest test;
-    QString errorMessage;
-
-    if (!test.runAll(&errorMessage)) {
-        err << "FAIL: SettingServiceTest failed: " << errorMessage << Qt::endl;
-        return 1;
-    }
-
-    out << "PASS: SettingServiceTest passed." << Qt::endl;
-    return 0;
+    out << "PASS: " << name << " passed." << Qt::endl;
+    return true;
 }
 
 int runAllTests()
@@ -222,89 +165,15 @@ int runAllTests()
 
     int failedCount = 0;
 
-    // 运行 DiffParseTest
-    {
-        out << "--- DiffParseTest ---" << Qt::endl;
-        DiffParseTest diffTest;
-        QString errorMessage;
-
-        if (!diffTest.runAll(&errorMessage)) {
-            err << "FAIL: DiffParseTest: " << errorMessage << Qt::endl;
-            ++failedCount;
-        } else {
-            out << "PASS: DiffParseTest passed." << Qt::endl;
-        }
-    }
-
-    // 运行 GitCommandExecutorTest
-    {
-        out << "--- GitCommandExecutorTest ---" << Qt::endl;
-        GitCommandExecutorTest gitTest;
-        QString errorMessage;
-
-        if (!gitTest.runAll(&errorMessage)) {
-            err << "FAIL: GitCommandExecutorTest: " << errorMessage << Qt::endl;
-            ++failedCount;
-        } else {
-            out << "PASS: GitCommandExecutorTest passed." << Qt::endl;
-        }
-    }
-
-    // 运行 RepositoryServiceTest
-    {
-        out << "--- RepositoryServiceTest ---" << Qt::endl;
-        RepositoryServiceTest repoTest;
-        QString errorMessage;
-
-        if (!repoTest.runAll(&errorMessage)) {
-            err << "FAIL: RepositoryServiceTest: " << errorMessage << Qt::endl;
-            ++failedCount;
-        } else {
-            out << "PASS: RepositoryServiceTest passed." << Qt::endl;
-        }
-    }
-
-    // 运行 BranchServiceTest
-    {
-        out << "--- BranchServiceTest ---" << Qt::endl;
-        BranchServiceTest branchTest;
-        QString errorMessage;
-
-        if (!branchTest.runAll(&errorMessage)) {
-            err << "FAIL: BranchServiceTest: " << errorMessage << Qt::endl;
-            ++failedCount;
-        } else {
-            out << "PASS: BranchServiceTest passed." << Qt::endl;
-        }
-    }
-
-    // 运行 SyncServiceTest
-    {
-        out << "--- SyncServiceTest ---" << Qt::endl;
-        SyncServiceTest syncTest;
-        QString errorMessage;
-
-        if (!syncTest.runAll(&errorMessage)) {
-            err << "FAIL: SyncServiceTest: " << errorMessage << Qt::endl;
-            ++failedCount;
-        } else {
-            out << "PASS: SyncServiceTest passed." << Qt::endl;
-        }
-    }
-
-    // 运行 SettingServiceTest
-    {
-        out << "--- SettingServiceTest ---" << Qt::endl;
-        SettingServiceTest settingsTest;
-        QString errorMessage;
-
-        if (!settingsTest.runAll(&errorMessage)) {
-            err << "FAIL: SettingServiceTest: " << errorMessage << Qt::endl;
-            ++failedCount;
-        } else {
-            out << "PASS: SettingServiceTest passed." << Qt::endl;
-        }
-    }
+    if (!runAndReport<DiffParseTest>(out, err, "DiffParseTest"))                   ++failedCount;
+    if (!runAndReport<GitCommandExecutorTest>(out, err, "GitCommandExecutorTest")) ++failedCount;
+    if (!runAndReport<RepositoryServiceTest>(out, err, "RepositoryServiceTest"))   ++failedCount;
+    if (!runAndReport<BranchServiceTest>(out, err, "BranchServiceTest"))           ++failedCount;
+    if (!runAndReport<SyncServiceTest>(out, err, "SyncServiceTest"))               ++failedCount;
+    if (!runAndReport<SettingServiceTest>(out, err, "SettingServiceTest"))         ++failedCount;
+    if (!runAndReport<FileChangeModelTest>(out, err, "FileChangeModelTest"))       ++failedCount;
+    if (!runAndReport<CommitHistoryModelTest>(out, err, "CommitHistoryModelTest")) ++failedCount;
+    if (!runAndReport<BranchListModelTest>(out, err, "BranchListModelTest"))       ++failedCount;
 
     out << "\n=== Test Summary: ";
 
@@ -345,32 +214,47 @@ int main(int argc, char* argv[])
 
     case RunMode::DiffParseTest: {
         QCoreApplication coreApp(argc, argv);
-        return runDiffParseTest();
+        return runSingleTest<DiffParseTest>("DiffParseTest");
     }
 
     case RunMode::GitCommandTest: {
         QCoreApplication coreApp(argc, argv);
-        return runGitCommandExecutorTest();
+        return runSingleTest<GitCommandExecutorTest>("GitCommandExecutorTest");
     }
 
     case RunMode::RepositoryServiceTest: {
         QCoreApplication coreApp(argc, argv);
-        return runRepositoryServiceTest();
+        return runSingleTest<RepositoryServiceTest>("RepositoryServiceTest");
     }
 
     case RunMode::BranchServiceTest: {
         QCoreApplication coreApp(argc, argv);
-        return runBranchServiceTest();
+        return runSingleTest<BranchServiceTest>("BranchServiceTest");
     }
 
     case RunMode::SyncServiceTest: {
         QCoreApplication coreApp(argc, argv);
-        return runSyncServiceTest();
+        return runSingleTest<SyncServiceTest>("SyncServiceTest");
     }
 
     case RunMode::SettingServiceTest: {
         QCoreApplication coreApp(argc, argv);
-        return runSettingServiceTest();
+        return runSingleTest<SettingServiceTest>("SettingServiceTest");
+    }
+
+    case RunMode::FileChangeModelTest: {
+        QCoreApplication coreApp(argc, argv);
+        return runSingleTest<FileChangeModelTest>("FileChangeModelTest");
+    }
+
+    case RunMode::CommitHistoryModelTest: {
+        QCoreApplication coreApp(argc, argv);
+        return runSingleTest<CommitHistoryModelTest>("CommitHistoryModelTest");
+    }
+
+    case RunMode::BranchListModelTest: {
+        QCoreApplication coreApp(argc, argv);
+        return runSingleTest<BranchListModelTest>("BranchListModelTest");
     }
 
     case RunMode::AllTests: {

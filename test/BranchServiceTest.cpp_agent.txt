@@ -1,0 +1,23 @@
+ 3. BranchListModelTest — 测试两个模型：BranchListModel + RepositoryListModel
+
+  整体思路：
+
+  BranchListModel 继承自 QAbstractListModel（单列表），RepositoryListModel 也继承自
+  QAbstractListModel。两者接口相对简单，但 RepositoryListModel 有最多的自定义 Role（19
+  个）和最完整的 setData 支持。
+
+  编写策略：
+
+  - BranchListModel 简单但关键：只有三个自定义 Role（NameRole、IsCurrentRole、IsRemoteRole）+
+  ToolTipRole。虽然是 ListModel，但测试仍然验证了 branchAt/branchNameAt 的行访问和 setBranches
+  的完全替换语义。
+  - RepositoryListModel 的核心是"按路径索引"：与 FileChangeModel 类似但使用 QList<Repository> 而非
+  std::vector。路径匹配使用 Repository::normalizePath（QDir::cleanPath + absolutePath）。
+  - 状态驱动的有效性判断：isValid() 需要 state == Ready 且路径非空。测试覆盖了 Ready →
+  valid、NotGitRepository → invalid、Missing → isMissing() == true。
+  - setData 覆盖了自动推断逻辑：设置 RemoteUrlRole 为 GitHub/GitLab URL 时，ProviderRole
+  会被自动推断。测试验证了设置 https://gitlab.com/... 后 provider 自动变为 GitLab。
+  - CheckStateRole 与 FavoriteRole 的双向绑定：Checked → favorite=true，Unchecked → favorite=false。
+  - setFavorite 的幂等性：重复设置相同值返回 false（无变化不触发更新信号）。
+  - setRepositories 过滤空路径：localPath().isEmpty() 的仓库直接被跳过，不同于 CommitHistoryModel 按
+  hash 有效性过滤。
