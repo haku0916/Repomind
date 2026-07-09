@@ -9,6 +9,7 @@
 #include <memory>
 
 class QApplication;
+class AppContext;
 class GitService;
 class GitTaskRunner;
 class MainWindow;
@@ -29,7 +30,7 @@ public:
     // 禁止赋值，避免重复持有同一批应用服务
     Application& operator=(const Application&) = delete;
 
-    // 初始化应用元信息、日志、服务和主窗口
+    // 初始化应用元信息、日志、全局上下文和主窗口
     Result<void> initialize();
 
     // 显示主窗口；如果尚未初始化会先执行初始化
@@ -59,6 +60,9 @@ public:
     // 返回主窗口；初始化前可能为空
     MainWindow* mainWindow() const;
 
+    // 返回全局依赖容器；初始化前可能为空
+    AppContext* appContext() const;
+
     // 返回最近一次初始化或启动失败的错误信息
     QString lastError() const;
 
@@ -72,10 +76,10 @@ private:
     // 初始化日志输出和 Qt 消息处理器
     void initializeLogger();
 
-    // 创建配置服务、Git 服务和后台任务执行器
-    void initializeServices();
+    // 创建全局依赖容器，包含所有 Service 和 Model 实例
+    void initializeAppContext();
 
-    // 创建主窗口并恢复窗口状态
+    // 创建主窗口、恢复窗口状态并注册到 AppContext
     void initializeMainWindow();
 
     // 从配置中恢复主窗口几何和停靠状态
@@ -94,14 +98,8 @@ private:
     // 外部创建并传入的 Qt 应用对象
     QApplication& m_qtApplication;
 
-    // 用户配置读写服务
-    std::unique_ptr<SettingsService> m_settingsService;
-
-    // 同步 Git 业务服务
-    std::unique_ptr<GitService> m_gitService;
-
-    // 异步 Git 任务执行器
-    std::unique_ptr<GitTaskRunner> m_gitTaskRunner;
+    // 全局依赖容器，持有所有 Service 和 Model 的唯一实例
+    std::unique_ptr<AppContext> m_appContext;
 
     // 应用主窗口
     std::unique_ptr<MainWindow> m_mainWindow;
