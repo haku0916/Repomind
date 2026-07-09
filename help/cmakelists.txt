@@ -56,6 +56,10 @@ qt_add_executable(RepoMind
     src/test/RepositoryServiceTest.h src/test/RepositoryServiceTest.cpp
     src/test/SettingServiceTest.h src/test/SettingServiceTest.cpp
     src/test/SyncServiceTest.h src/test/SyncServiceTest.cpp
+    src/test/FileChangeModelTest.h src/test/FileChangeModelTest.cpp
+    src/test/CommitHistoryModelTest.h src/test/CommitHistoryModelTest.cpp
+    src/test/BranchListModelTest.h src/test/BranchListModelTest.cpp
+    src/test/TestUtils.h
 )
 
 target_include_directories(RepoMind PRIVATE
