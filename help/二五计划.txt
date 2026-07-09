@@ -1,0 +1,888 @@
+下面按 **MVP 之后的完整增强路线** 来规划，重点覆盖：
+
+```text
+Stash
+Merge / Rebase
+冲突检测与三方合并
+AI Commit Message
+AI Code Review
+CLI / Git Hook
+多 Remote
+GitHub / PR
+测试与质量完善
+```
+
+---
+
+# 一、总体开发顺序
+
+推荐顺序：
+
+```text
+阶段 1：Stash 模块
+阶段 2：Merge / Rebase 模块
+阶段 3：冲突检测模块
+阶段 4：三方合并 UI
+阶段 5：AI Commit Message
+阶段 6：AI Code Review
+阶段 7：CLI / Git Hook
+阶段 8：多 Remote 管理
+阶段 9：GitHub 登录与 Pull Request
+阶段10：测试、打包、质量优化
+```
+
+---
+
+# 二、阶段 1：Stash 模块
+
+## 新增文件
+
+```text
+src/domain/
+├─ Stash.h
+└─ Stash.cpp
+
+src/services/
+├─ StashService.h
+└─ StashService.cpp
+
+src/controllers/
+├─ StashController.h
+└─ StashController.cpp
+
+src/models/
+├─ StashListModel.h
+└─ StashListModel.cpp
+
+src/ui/
+├─ StashPage.h
+└─ StashPage.cpp
+
+tests/services/
+└─ StashServiceTest.cpp
+
+tests/models/
+└─ StashListModelTest.cpp
+```
+
+## 需要修改文件
+
+```text
+src/services/GitService.h
+src/services/GitService.cpp
+src/ui/MainWindow.h
+src/ui/MainWindow.cpp
+src/controllers/MainController.h
+src/controllers/MainController.cpp
+src/app/AppContext.h
+src/app/AppContext.cpp
+```
+
+## GitService 需要新增接口
+
+```cpp
+Result<std::vector<Stash>> listStashes(const QString& repoPath);
+Result<void> createStash(const QString& repoPath, const QString& message);
+Result<void> applyStash(const QString& repoPath, int index);
+Result<void> dropStash(const QString& repoPath, int index);
+Result<Diff> showStashDiff(const QString& repoPath, int index);
+```
+
+## StashService 暴露接口
+
+```cpp
+class StashService {
+public:
+    explicit StashService(GitService* gitService);
+
+    Result<std::vector<Stash>> list(const QString& repoPath);
+    Result<void> save(const QString& repoPath, const QString& message);
+    Result<void> apply(const QString& repoPath, int index);
+    Result<void> drop(const QString& repoPath, int index);
+    Result<Diff> diff(const QString& repoPath, int index);
+
+private:
+    GitService* gitService_;
+};
+```
+
+## 测试节点
+
+```text
+1. 创建 stash
+2. 查看 stash 列表
+3. 查看 stash diff
+4. 应用 stash
+5. 删除 stash
+6. 空 stash 列表测试
+7. apply 冲突测试
+```
+
+---
+
+# 三、阶段 2：Merge / Rebase 模块
+
+## 新增文件
+
+```text
+src/domain/
+├─ GitOperationResult.h
+└─ GitOperationResult.cpp
+
+src/services/
+├─ MergeService.h
+├─ MergeService.cpp
+├─ RebaseService.h
+└─ RebaseService.cpp
+
+src/controllers/
+├─ MergeController.h
+├─ MergeController.cpp
+├─ RebaseController.h
+└─ RebaseController.cpp
+
+src/ui/
+├─ MergeDialog.h
+├─ MergeDialog.cpp
+├─ RebaseDialog.h
+└─ RebaseDialog.cpp
+
+tests/services/
+├─ MergeServiceTest.cpp
+└─ RebaseServiceTest.cpp
+```
+
+## 修改文件
+
+```text
+src/services/GitService.h
+src/services/GitService.cpp
+src/controllers/BranchController.h
+src/controllers/BranchController.cpp
+src/ui/BranchesPage.h
+src/ui/BranchesPage.cpp
+src/app/AppContext.h
+src/app/AppContext.cpp
+```
+
+## GitService 新增接口
+
+```cpp
+Result<GitOperationResult> mergeBranch(const QString& repoPath,
+                                       const QString& branchName);
+
+Result<GitOperationResult> rebaseBranch(const QString& repoPath,
+                                        const QString& branchName);
+
+Result<void> abortMerge(const QString& repoPath);
+Result<void> continueRebase(const QString& repoPath);
+Result<void> abortRebase(const QString& repoPath);
+```
+
+## MergeService
+
+```cpp
+class MergeService {
+public:
+    explicit MergeService(GitService* gitService);
+
+    Result<GitOperationResult> merge(const QString& repoPath,
+                                     const QString& branchName);
+
+    Result<void> abort(const QString& repoPath);
+
+private:
+    GitService* gitService_;
+};
+```
+
+## RebaseService
+
+```cpp
+class RebaseService {
+public:
+    explicit RebaseService(GitService* gitService);
+
+    Result<GitOperationResult> rebase(const QString& repoPath,
+                                      const QString& branchName);
+
+    Result<void> continueRebase(const QString& repoPath);
+    Result<void> abortRebase(const QString& repoPath);
+
+private:
+    GitService* gitService_;
+};
+```
+
+## 测试节点
+
+```text
+1. 无冲突 merge
+2. 有冲突 merge
+3. abort merge
+4. 无冲突 rebase
+5. 有冲突 rebase
+6. abort rebase
+7. continue rebase
+```
+
+---
+
+# 四、阶段 3：冲突检测模块
+
+## 新增文件
+
+```text
+src/domain/
+├─ ConflictFile.h
+└─ ConflictFile.cpp
+
+src/services/
+├─ ConflictService.h
+└─ ConflictService.cpp
+
+src/controllers/
+├─ ConflictController.h
+└─ ConflictController.cpp
+
+src/models/
+├─ ConflictFileModel.h
+└─ ConflictFileModel.cpp
+
+src/ui/
+├─ ConflictPage.h
+└─ ConflictPage.cpp
+
+tests/services/
+└─ ConflictServiceTest.cpp
+
+tests/models/
+└─ ConflictFileModelTest.cpp
+```
+
+## 修改文件
+
+```text
+src/services/GitService.h
+src/services/GitService.cpp
+src/ui/MainWindow.h
+src/ui/MainWindow.cpp
+src/controllers/MainController.h
+src/controllers/MainController.cpp
+src/app/AppContext.h
+src/app/AppContext.cpp
+```
+
+## GitService 新增接口
+
+```cpp
+Result<bool> hasConflicts(const QString& repoPath);
+
+Result<std::vector<ConflictFile>> listConflictFiles(const QString& repoPath);
+
+Result<void> markResolved(const QString& repoPath,
+                          const QString& filePath);
+
+Result<void> checkoutOurs(const QString& repoPath,
+                          const QString& filePath);
+
+Result<void> checkoutTheirs(const QString& repoPath,
+                            const QString& filePath);
+```
+
+## ConflictService
+
+```cpp
+class ConflictService {
+public:
+    explicit ConflictService(GitService* gitService);
+
+    Result<bool> hasConflicts(const QString& repoPath);
+
+    Result<std::vector<ConflictFile>> listFiles(const QString& repoPath);
+
+    Result<void> acceptOurs(const QString& repoPath,
+                            const QString& filePath);
+
+    Result<void> acceptTheirs(const QString& repoPath,
+                              const QString& filePath);
+
+    Result<void> markResolved(const QString& repoPath,
+                              const QString& filePath);
+
+private:
+    GitService* gitService_;
+};
+```
+
+## 测试节点
+
+```text
+1. 制造 merge 冲突
+2. 检测 hasConflicts
+3. 读取冲突文件列表
+4. accept ours
+5. accept theirs
+6. mark resolved
+7. 冲突解决后状态刷新
+```
+
+---
+
+# 五、阶段 4：三方合并工具
+
+## 新增文件
+
+```text
+src/domain/
+├─ MergeFileContent.h
+└─ MergeFileContent.cpp
+
+src/services/
+├─ MergeToolService.h
+└─ MergeToolService.cpp
+
+src/controllers/
+├─ MergeToolController.h
+└─ MergeToolController.cpp
+
+src/models/
+├─ MergeLineModel.h
+└─ MergeLineModel.cpp
+
+src/ui/
+├─ ThreeWayMergeViewer.h
+├─ ThreeWayMergeViewer.cpp
+├─ MergeEditor.h
+└─ MergeEditor.cpp
+
+tests/services/
+└─ MergeToolServiceTest.cpp
+
+tests/models/
+└─ MergeLineModelTest.cpp
+```
+
+## 修改文件
+
+```text
+src/ui/ConflictPage.h
+src/ui/ConflictPage.cpp
+src/controllers/ConflictController.h
+src/controllers/ConflictController.cpp
+```
+
+## GitService 新增接口
+
+```cpp
+Result<QString> readOursFile(const QString& repoPath,
+                             const QString& filePath);
+
+Result<QString> readTheirsFile(const QString& repoPath,
+                               const QString& filePath);
+
+Result<QString> readBaseFile(const QString& repoPath,
+                             const QString& filePath);
+
+Result<void> writeResolvedFile(const QString& repoPath,
+                               const QString& filePath,
+                               const QString& content);
+```
+
+## MergeToolService
+
+```cpp
+class MergeToolService {
+public:
+    explicit MergeToolService(GitService* gitService);
+
+    Result<MergeFileContent> loadThreeWayContent(const QString& repoPath,
+                                                 const QString& filePath);
+
+    Result<void> saveResolvedContent(const QString& repoPath,
+                                     const QString& filePath,
+                                     const QString& content);
+
+private:
+    GitService* gitService_;
+};
+```
+
+## 测试节点
+
+```text
+1. 读取 base / ours / theirs
+2. 保存合并结果
+3. 保存后 git status 正确
+4. mark resolved 后冲突消失
+```
+
+---
+
+# 六、阶段 5：AI Commit Message
+
+## 新增文件
+
+```text
+src/domain/
+├─ CommitMessageSuggestion.h
+└─ CommitMessageSuggestion.cpp
+
+src/services/
+├─ AIService.h
+├─ AIService.cpp
+├─ CommitMessageService.h
+└─ CommitMessageService.cpp
+
+src/infrastructure/
+├─ AIClient.h
+└─ AIClient.cpp
+
+src/controllers/
+├─ AICommitController.h
+└─ AICommitController.cpp
+
+src/models/
+├─ CommitMessageSuggestionModel.h
+└─ CommitMessageSuggestionModel.cpp
+
+src/ui/
+├─ AICommitPanel.h
+└─ AICommitPanel.cpp
+
+tests/services/
+├─ AIServiceTest.cpp
+└─ CommitMessageServiceTest.cpp
+```
+
+## 修改文件
+
+```text
+src/ui/CommitPanel.h
+src/ui/CommitPanel.cpp
+src/ui/ChangesPage.h
+src/ui/ChangesPage.cpp
+src/services/SettingsService.h
+src/services/SettingsService.cpp
+src/app/AppContext.h
+src/app/AppContext.cpp
+```
+
+## SettingsService 新增配置
+
+```cpp
+QString aiProvider() const;
+void setAIProvider(const QString& provider);
+
+QString aiApiKey() const;
+void setAIApiKey(const QString& apiKey);
+
+QString aiModel() const;
+void setAIModel(const QString& model);
+```
+
+## AIService
+
+```cpp
+class AIService {
+public:
+    AIService(AIClient* client, SettingsService* settingsService);
+
+    Result<QString> complete(const QString& prompt);
+
+private:
+    AIClient* client_;
+    SettingsService* settingsService_;
+};
+```
+
+## CommitMessageService
+
+```cpp
+class CommitMessageService {
+public:
+    CommitMessageService(GitService* gitService,
+                         AIService* aiService);
+
+    Result<CommitMessageSuggestion> generateFromStagedDiff(
+        const QString& repoPath
+    );
+
+private:
+    GitService* gitService_;
+    AIService* aiService_;
+};
+```
+
+## GitService 新增接口
+
+```cpp
+Result<QString> stagedDiffRaw(const QString& repoPath);
+```
+
+## 测试节点
+
+```text
+1. 无 staged diff 时提示错误
+2. 有 staged diff 时生成 message
+3. AI 请求失败时返回错误
+4. 用户可以编辑生成结果
+5. 一键填入 CommitPanel
+```
+
+---
+
+# 七、阶段 6：AI Code Review
+
+## 新增文件
+
+```text
+src/domain/
+├─ ReviewFinding.h
+└─ ReviewFinding.cpp
+
+src/services/
+├─ CodeReviewService.h
+└─ CodeReviewService.cpp
+
+src/controllers/
+├─ CodeReviewController.h
+└─ CodeReviewController.cpp
+
+src/models/
+├─ ReviewFindingModel.h
+└─ ReviewFindingModel.cpp
+
+src/ui/
+├─ ReviewPanel.h
+└─ ReviewPanel.cpp
+
+tests/services/
+└─ CodeReviewServiceTest.cpp
+
+tests/models/
+└─ ReviewFindingModelTest.cpp
+```
+
+## 修改文件
+
+```text
+src/ui/ChangesPage.h
+src/ui/ChangesPage.cpp
+src/ui/CommitPanel.h
+src/ui/CommitPanel.cpp
+src/app/AppContext.h
+src/app/AppContext.cpp
+```
+
+## CodeReviewService
+
+```cpp
+class CodeReviewService {
+public:
+    CodeReviewService(GitService* gitService,
+                      AIService* aiService);
+
+    Result<std::vector<ReviewFinding>> reviewStagedDiff(
+        const QString& repoPath
+    );
+
+    Result<std::vector<ReviewFinding>> reviewWorkingTreeDiff(
+        const QString& repoPath
+    );
+
+private:
+    GitService* gitService_;
+    AIService* aiService_;
+};
+```
+
+## ReviewFinding 字段建议
+
+```cpp
+class ReviewFinding {
+public:
+    QString filePath;
+    int lineNumber;
+    QString severity;
+    QString category;
+    QString message;
+    QString suggestion;
+};
+```
+
+## 测试节点
+
+```text
+1. staged diff review
+2. working tree diff review
+3. 空 diff 处理
+4. AI 返回格式错误处理
+5. ReviewPanel 正确展示问题列表
+```
+
+---
+
+# 八、阶段 7：CLI / Git Hook
+
+## 新增目录与文件
+
+```text
+src/cli/
+├─ CliMain.cpp
+├─ CliApplication.h
+├─ CliApplication.cpp
+├─ CliCommandParser.h
+├─ CliCommandParser.cpp
+├─ GenerateCommitCommand.h
+├─ GenerateCommitCommand.cpp
+├─ ReviewCommand.h
+└─ ReviewCommand.cpp
+
+tests/cli/
+├─ CliCommandParserTest.cpp
+├─ GenerateCommitCommandTest.cpp
+└─ ReviewCommandTest.cpp
+```
+
+## 修改文件
+
+```text
+CMakeLists.txt
+src/services/AIService.h
+src/services/CommitMessageService.h
+src/services/CodeReviewService.h
+```
+
+## CLI 命令建议
+
+```bash
+repomind commit-message --repo .
+repomind review --repo .
+repomind review --repo . --staged
+```
+
+## Git Hook 使用方式
+
+```bash
+repomind review --repo . --staged
+```
+
+可用于：
+
+```text
+pre-commit
+commit-msg
+pre-push
+```
+
+## 测试节点
+
+```text
+1. 参数解析
+2. repo 路径不存在
+3. 无 staged diff
+4. 生成 commit message
+5. 输出 review 结果
+6. 非零退出码处理
+```
+
+---
+
+# 九、阶段 8：多 Remote 管理
+
+## 新增文件
+
+```text
+src/domain/
+├─ Remote.h
+└─ Remote.cpp
+
+src/services/
+├─ RemoteService.h
+└─ RemoteService.cpp
+
+src/controllers/
+├─ RemoteController.h
+└─ RemoteController.cpp
+
+src/models/
+├─ RemoteListModel.h
+└─ RemoteListModel.cpp
+
+src/ui/
+├─ RemoteSettingsPage.h
+└─ RemoteSettingsPage.cpp
+
+tests/services/
+└─ RemoteServiceTest.cpp
+
+tests/models/
+└─ RemoteListModelTest.cpp
+```
+
+## 修改文件
+
+```text
+src/services/SyncService.h
+src/services/SyncService.cpp
+src/ui/PreferencesDialog.h
+src/ui/PreferencesDialog.cpp
+src/ui/MainWindow.h
+src/ui/MainWindow.cpp
+src/app/AppContext.h
+src/app/AppContext.cpp
+```
+
+## RemoteService
+
+```cpp
+class RemoteService {
+public:
+    explicit RemoteService(GitService* gitService);
+
+    Result<std::vector<Remote>> listRemotes(const QString& repoPath);
+
+    Result<void> addRemote(const QString& repoPath,
+                           const QString& name,
+                           const QString& url);
+
+    Result<void> removeRemote(const QString& repoPath,
+                              const QString& name);
+
+    Result<void> renameRemote(const QString& repoPath,
+                              const QString& oldName,
+                              const QString& newName);
+
+    Result<void> setRemoteUrl(const QString& repoPath,
+                              const QString& name,
+                              const QString& url);
+
+private:
+    GitService* gitService_;
+};
+```
+
+## 测试节点
+
+```text
+1. 添加 remote
+2. 删除 remote
+3. 修改 remote url
+4. 重命名 remote
+5. remote 名称重复错误处理
+```
+
+---
+
+# 十、阶段 9：GitHub 登录与 Pull Request
+
+这个阶段复杂度最高，建议最后做。
+
+## 新增文件
+
+```text
+src/domain/
+├─ Account.h
+├─ Account.cpp
+├─ PullRequest.h
+└─ PullRequest.cpp
+
+src/infrastructure/
+├─ HttpClient.h
+├─ HttpClient.cpp
+
+src/services/
+├─ AuthService.h
+├─ AuthService.cpp
+├─ CredentialStore.h
+├─ CredentialStore.cpp
+├─ GitHubApiClient.h
+├─ GitHubApiClient.cpp
+├─ PullRequestService.h
+└─ PullRequestService.cpp
+
+src/controllers/
+├─ AuthController.h
+├─ AuthController.cpp
+├─ PullRequestController.h
+└─ PullRequestController.cpp
+
+src/models/
+├─ PullRequestModel.h
+└─ PullRequestModel.cpp
+
+src/ui/
+├─ LoginDialog.h
+├─ LoginDialog.cpp
+├─ PullRequestsPage.h
+└─ PullRequestsPage.cpp
+
+tests/services/
+├─ AuthServiceTest.cpp
+├─ CredentialStoreTest.cpp
+└─ PullRequestServiceTest.cpp
+
+tests/models/
+└─ PullRequestModelTest.cpp
+```
+
+## 修改文件
+
+```text
+CMakeLists.txt
+src/ui/MainWindow.h
+src/ui/MainWindow.cpp
+src/app/AppContext.h
+src/app/AppContext.cpp
+src/services/SettingsService.h
+src/services/SettingsService.cpp
+```
+
+## PullRequestService
+
+```cpp
+class PullRequestService {
+public:
+    PullRequestService(GitHubApiClient* githubClient);
+
+    Result<std::vector<PullRequest>> listPullRequests(
+        const QString& owner,
+        const QString& repo
+    );
+
+    Result<PullRequest> getPullRequest(
+        const QString& owner,
+        const QString& repo,
+        int number
+    );
+
+    Result<PullRequest> createPullRequest(
+        const QString& owner,
+        const QString& repo,
+        const QString& title,
+        const QString& body,
+        const QString& head,
+        const QString& base
+    );
+
+    Result<void> mergePullRequest(
+        const QString& owner,
+        const QString& repo,
+        int number
+    );
+};
+```
+
+## 测试节点
+
+```text
+1. 登录成功
+2. 登录失败
+3. token 保存
+4. token 读取
+5. PR 列表读取
+6. 创建 PR
+7. 合并 PR
+8. 网络错误处理
+```

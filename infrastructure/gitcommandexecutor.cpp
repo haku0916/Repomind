@@ -2,11 +2,33 @@
 
 #include <QDir>
 #include <QProcess>
+#include <QProcessEnvironment>
 
 namespace {
 QString commandLineText(const QStringList& arguments)
 {
     return arguments.join(QStringLiteral(" "));
+}
+
+QStringList withStableGitEncoding(const QStringList& arguments)
+{
+    QStringList effectiveArguments;
+    effectiveArguments << QStringLiteral("-c")
+                       << QStringLiteral("core.quotepath=false")
+                       << QStringLiteral("-c")
+                       << QStringLiteral("i18n.logOutputEncoding=utf-8")
+                       << QStringLiteral("-c")
+                       << QStringLiteral("i18n.commitEncoding=utf-8");
+    effectiveArguments << arguments;
+    return effectiveArguments;
+}
+
+QProcessEnvironment utf8ProcessEnvironment()
+{
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("LANG"), QStringLiteral("C.UTF-8"));
+    environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C.UTF-8"));
+    return environment;
 }
 
 QString cleanWorkingDirectory(const QString& workingDirectory)
@@ -102,12 +124,14 @@ Result<GitCommandExecutor::CommandResult> GitCommandExecutor::run(
     const QString& workingDirectory) const
 {
     QProcess process;
+    const QStringList effectiveArguments = withStableGitEncoding(arguments);
+    process.setProcessEnvironment(utf8ProcessEnvironment());
 
     if (!workingDirectory.trimmed().isEmpty()) {
         process.setWorkingDirectory(cleanWorkingDirectory(workingDirectory));
     }
 
-    process.start(m_gitExecutablePath, arguments);
+    process.start(m_gitExecutablePath, effectiveArguments);
 
     if (!process.waitForStarted(m_timeoutMs)) {
         return Result<CommandResult>::failure(
@@ -115,7 +139,7 @@ Result<GitCommandExecutor::CommandResult> GitCommandExecutor::run(
                          QStringLiteral("Failed to start git process."),
                          process.errorString(),
                          m_gitExecutablePath,
-                         arguments,
+                         effectiveArguments,
                          workingDirectory));
     }
 
@@ -128,15 +152,15 @@ Result<GitCommandExecutor::CommandResult> GitCommandExecutor::run(
                          QStringLiteral("Git command timed out."),
                          QStringLiteral("The git process exceeded the configured timeout."),
                          m_gitExecutablePath,
-                         arguments,
+                         effectiveArguments,
                          workingDirectory)
                 .withContextValue(QStringLiteral("timeoutMs"), QString::number(m_timeoutMs)));
     }
 
     CommandResult commandResult;
     commandResult.exitCode = process.exitCode();
-    commandResult.standardOutput = QString::fromLocal8Bit(process.readAllStandardOutput());
-    commandResult.standardError = QString::fromLocal8Bit(process.readAllStandardError());
+    commandResult.standardOutput = QString::fromUtf8(process.readAllStandardOutput());
+    commandResult.standardError = QString::fromUtf8(process.readAllStandardError());
 
     return Result<CommandResult>::success(commandResult);
 }
