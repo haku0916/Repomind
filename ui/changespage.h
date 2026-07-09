@@ -5,6 +5,9 @@
 
 class QAbstractItemModel;
 class QListView;
+class QModelIndex;
+class QPoint;
+class QSortFilterProxyModel;
 class QToolButton;
 class CommitPanel;
 class DiffViewer;
@@ -53,12 +56,18 @@ signals:
     void unstageAllRequested();
 
 private slots:
-    void handleContextMenu(const QPoint& pos);
+    void handleStagedContextMenu(const QPoint& pos);
+    void handleUnstagedContextMenu(const QPoint& pos);
 
 private:
     void setupUi();
+    QModelIndex toSourceIndex(const QModelIndex& index) const;
+    void emitFileActivated(const QModelIndex& index);
 
-    QListView* m_fileChangeListView;
+    QListView* m_stagedListView;
+    QListView* m_unstagedListView;
+    QSortFilterProxyModel* m_stagedProxyModel;
+    QSortFilterProxyModel* m_unstagedProxyModel;
     QToolButton* m_stageAllButton;
     QToolButton* m_unstageAllButton;
     QSplitter* m_workArea;

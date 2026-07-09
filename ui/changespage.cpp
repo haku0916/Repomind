@@ -1,20 +1,86 @@
 #include "changespage.h"
 #include "commitpanel.h"
 #include "diffviewer.h"
+#include "models/filechangemodel.h"
 
 #include <QAbstractItemModel>
+#include <QHBoxLayout>
+#include <QItemSelectionModel>
 #include <QLabel>
 #include <QListView>
 #include <QMenu>
 #include <QSizePolicy>
 #include <QSplitter>
+#include <QSortFilterProxyModel>
 #include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
 
+namespace {
+
+class ChangeSectionProxyModel : public QSortFilterProxyModel
+{
+public:
+    enum class Section {
+        Staged,
+        Unstaged
+    };
+
+    explicit ChangeSectionProxyModel(Section section, QObject* parent = nullptr)
+        : QSortFilterProxyModel(parent),
+        m_section(section)
+    {
+        setDynamicSortFilter(true);
+    }
+
+protected:
+    bool filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const override
+    {
+        if (!sourceModel()) {
+            return false;
+        }
+
+        const QModelIndex index = sourceModel()->index(sourceRow,
+                                                       FileChangeModel::FilePathColumn,
+                                                       sourceParent);
+        if (!index.isValid()) {
+            return false;
+        }
+
+        const bool staged = index.data(FileChangeModel::StagedRole).toBool();
+        const bool unstaged = index.data(FileChangeModel::UnstagedRole).toBool();
+        const bool partiallyStaged = index.data(FileChangeModel::PartiallyStagedRole).toBool();
+        const bool conflict = index.data(FileChangeModel::ConflictRole).toBool();
+
+        if (m_section == Section::Staged) {
+            return staged || partiallyStaged;
+        }
+
+        return unstaged || partiallyStaged || conflict;
+    }
+
+private:
+    Section m_section;
+};
+
+QListView* createChangeListView(QWidget* parent, const QString& objectName)
+{
+    auto* listView = new QListView(parent);
+    listView->setObjectName(objectName);
+    listView->setAlternatingRowColors(true);
+    listView->setEditTriggers(QListView::NoEditTriggers);
+    listView->setContextMenuPolicy(Qt::CustomContextMenu);
+    return listView;
+}
+
+} // namespace
+
 ChangesPage::ChangesPage(QWidget* parent)
     : QWidget(parent),
-    m_fileChangeListView(nullptr),
+    m_stagedListView(nullptr),
+    m_unstagedListView(nullptr),
+    m_stagedProxyModel(nullptr),
+    m_unstagedProxyModel(nullptr),
     m_stageAllButton(nullptr),
     m_unstageAllButton(nullptr),
     m_workArea(nullptr),
@@ -26,12 +92,13 @@ ChangesPage::ChangesPage(QWidget* parent)
 
 void ChangesPage::setModel(QAbstractItemModel* model)
 {
-    m_fileChangeListView->setModel(model);
+    m_stagedProxyModel->setSourceModel(model);
+    m_unstagedProxyModel->setSourceModel(model);
 }
 
 QAbstractItemModel* ChangesPage::model() const
 {
-    return m_fileChangeListView->model();
+    return m_unstagedProxyModel->sourceModel();
 }
 
 void ChangesPage::setDiffModel(QAbstractItemModel* model)
@@ -51,7 +118,7 @@ CommitPanel* ChangesPage::commitPanel() const
 
 QListView* ChangesPage::listView() const
 {
-    return m_fileChangeListView;
+    return m_unstagedListView;
 }
 
 void ChangesPage::setupUi()
@@ -70,30 +137,44 @@ void ChangesPage::setupUi()
     changesLayout->setContentsMargins(0, 0, 0, 0);
     changesLayout->setSpacing(6);
 
-    auto* changesHeader = new QHBoxLayout;
-    auto* changesLabel = new QLabel(tr("Working Tree"), changesPanel);
-    changesLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-
-    m_stageAllButton = new QToolButton(changesPanel);
-    m_stageAllButton->setToolTip(tr("Stage all changes"));
-    m_stageAllButton->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+    auto* stagedHeader = new QHBoxLayout;
+    auto* stagedLabel = new QLabel(tr("Staged Changes"), changesPanel);
+    stagedLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
     m_unstageAllButton = new QToolButton(changesPanel);
     m_unstageAllButton->setToolTip(tr("Unstage all changes"));
     m_unstageAllButton->setIcon(style()->standardIcon(QStyle::SP_MediaStop));
 
-    changesHeader->addWidget(changesLabel, 1);
-    changesHeader->addWidget(m_stageAllButton);
-    changesHeader->addWidget(m_unstageAllButton);
+    stagedHeader->addWidget(stagedLabel, 1);
+    stagedHeader->addWidget(m_unstageAllButton);
 
-    m_fileChangeListView = new QListView(changesPanel);
-    m_fileChangeListView->setObjectName(QStringLiteral("fileChangeListView"));
-    m_fileChangeListView->setAlternatingRowColors(true);
-    m_fileChangeListView->setEditTriggers(QListView::NoEditTriggers);
-    m_fileChangeListView->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_stagedProxyModel = new ChangeSectionProxyModel(
+        ChangeSectionProxyModel::Section::Staged, this);
+    m_stagedListView = createChangeListView(changesPanel,
+                                            QStringLiteral("stagedFileChangeListView"));
+    m_stagedListView->setModel(m_stagedProxyModel);
 
-    changesLayout->addLayout(changesHeader);
-    changesLayout->addWidget(m_fileChangeListView, 1);
+    auto* unstagedHeader = new QHBoxLayout;
+    auto* unstagedLabel = new QLabel(tr("Changes"), changesPanel);
+    unstagedLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+
+    m_stageAllButton = new QToolButton(changesPanel);
+    m_stageAllButton->setToolTip(tr("Stage all changes"));
+    m_stageAllButton->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+
+    unstagedHeader->addWidget(unstagedLabel, 1);
+    unstagedHeader->addWidget(m_stageAllButton);
+
+    m_unstagedProxyModel = new ChangeSectionProxyModel(
+        ChangeSectionProxyModel::Section::Unstaged, this);
+    m_unstagedListView = createChangeListView(changesPanel,
+                                              QStringLiteral("unstagedFileChangeListView"));
+    m_unstagedListView->setModel(m_unstagedProxyModel);
+
+    changesLayout->addLayout(stagedHeader);
+    changesLayout->addWidget(m_stagedListView, 1);
+    changesLayout->addLayout(unstagedHeader);
+    changesLayout->addWidget(m_unstagedListView, 1);
 
     // 右侧：Diff 查看器
     m_diffViewer = new DiffViewer(m_workArea);
@@ -112,11 +193,23 @@ void ChangesPage::setupUi()
     pageLayout->addWidget(m_commitPanel);
 
     // ---- 信号连接 ----
-    connect(m_fileChangeListView, &QListView::activated,
-            this, &ChangesPage::fileActivated);
+    connect(m_stagedListView, &QListView::activated,
+            this, &ChangesPage::emitFileActivated);
+    connect(m_unstagedListView, &QListView::activated,
+            this, &ChangesPage::emitFileActivated);
+    connect(m_stagedListView->selectionModel(), &QItemSelectionModel::currentChanged,
+            this, [this](const QModelIndex& current) {
+        emitFileActivated(current);
+    });
+    connect(m_unstagedListView->selectionModel(), &QItemSelectionModel::currentChanged,
+            this, [this](const QModelIndex& current) {
+        emitFileActivated(current);
+    });
 
-    connect(m_fileChangeListView, &QListView::customContextMenuRequested,
-            this, &ChangesPage::handleContextMenu);
+    connect(m_stagedListView, &QListView::customContextMenuRequested,
+            this, &ChangesPage::handleStagedContextMenu);
+    connect(m_unstagedListView, &QListView::customContextMenuRequested,
+            this, &ChangesPage::handleUnstagedContextMenu);
 
     connect(m_stageAllButton, &QToolButton::clicked,
             this, &ChangesPage::stageAllRequested);
@@ -125,22 +218,62 @@ void ChangesPage::setupUi()
             this, &ChangesPage::unstageAllRequested);
 }
 
-void ChangesPage::handleContextMenu(const QPoint& pos)
+QModelIndex ChangesPage::toSourceIndex(const QModelIndex& index) const
 {
-    const QModelIndex index = m_fileChangeListView->indexAt(pos);
     if (!index.isValid()) {
+        return QModelIndex();
+    }
+
+    if (index.model() == m_stagedProxyModel) {
+        return m_stagedProxyModel->mapToSource(index);
+    }
+    if (index.model() == m_unstagedProxyModel) {
+        return m_unstagedProxyModel->mapToSource(index);
+    }
+
+    return index;
+}
+
+void ChangesPage::emitFileActivated(const QModelIndex& index)
+{
+    const QModelIndex sourceIndex = toSourceIndex(index);
+    if (sourceIndex.isValid()) {
+        emit fileActivated(sourceIndex);
+    }
+}
+
+void ChangesPage::handleStagedContextMenu(const QPoint& pos)
+{
+    const QModelIndex index = m_stagedListView->indexAt(pos);
+    const QModelIndex sourceIndex = toSourceIndex(index);
+    if (!sourceIndex.isValid()) {
+        return;
+    }
+
+    QMenu menu(this);
+
+    QAction* unstageAction = menu.addAction(tr("Unstage"));
+
+    QAction* chosenAction = menu.exec(m_stagedListView->viewport()->mapToGlobal(pos));
+    if (chosenAction == unstageAction) {
+        emit unstageRequested(sourceIndex);
+    }
+}
+
+void ChangesPage::handleUnstagedContextMenu(const QPoint& pos)
+{
+    const QModelIndex index = m_unstagedListView->indexAt(pos);
+    const QModelIndex sourceIndex = toSourceIndex(index);
+    if (!sourceIndex.isValid()) {
         return;
     }
 
     QMenu menu(this);
 
     QAction* stageAction = menu.addAction(tr("Stage"));
-    QAction* unstageAction = menu.addAction(tr("Unstage"));
 
-    QAction* chosenAction = menu.exec(m_fileChangeListView->viewport()->mapToGlobal(pos));
+    QAction* chosenAction = menu.exec(m_unstagedListView->viewport()->mapToGlobal(pos));
     if (chosenAction == stageAction) {
-        emit stageRequested(index);
-    } else if (chosenAction == unstageAction) {
-        emit unstageRequested(index);
+        emit stageRequested(sourceIndex);
     }
 }

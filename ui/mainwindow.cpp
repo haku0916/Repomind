@@ -412,7 +412,7 @@ void MainWindow::setupCentralArea()
     // ---- 从子组件转发信号到 MainWindow ----
 
     // ChangesPage → MainWindow
-    connect(m_changesPage->listView(), &QListView::activated,
+    connect(m_changesPage, &ChangesPage::fileActivated,
             this, &MainWindow::fileChangeActivated);
 
     connect(m_changesPage, &ChangesPage::stageRequested,
