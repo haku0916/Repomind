@@ -80,6 +80,9 @@ public:
     Result<QString> diff(const QString& repositoryPath,
                          const QString& filePath = QString()) const;
 
+    Result<QString> commitDiff(const QString& repositoryPath,
+                               const QString& commitHash) const;
+
     // 获取提交历史文本输出
     Result<QString> log(const QString& repositoryPath,
                         int maxCount = 100) const;

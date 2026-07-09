@@ -116,4 +116,6 @@ void HistoryPage::setupUi()
     // ---- 信号连接 ----
     connect(m_commitListView, &QListView::activated,
             this, &HistoryPage::commitSelected);
+    connect(m_commitListView, &QListView::clicked,
+            this, &HistoryPage::commitSelected);
 }

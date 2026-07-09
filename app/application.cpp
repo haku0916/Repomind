@@ -27,6 +27,7 @@
 #include <QFileDialog>
 #include <QModelIndex>
 #include <QStandardPaths>
+#include <QStringList>
 
 namespace {
 const char* OrganizationName = "RepoMind";
@@ -42,6 +43,39 @@ QString defaultLogFilePath()
     }
 
     return QDir(basePath).filePath(QStringLiteral("logs/repomind.log"));
+}
+
+QString formatCommitDetail(const Commit& commit)
+{
+    QStringList lines;
+
+    lines << QStringLiteral("Commit: %1").arg(commit.hash());
+    lines << QStringLiteral("Author: %1 <%2>").arg(commit.authorName(), commit.authorEmail());
+    lines << QStringLiteral("Author Date: %1").arg(commit.authorDate().toString(Qt::ISODate));
+    lines << QStringLiteral("Committer: %1 <%2>").arg(commit.committerName(), commit.committerEmail());
+    lines << QStringLiteral("Committer Date: %1").arg(commit.committerDate().toString(Qt::ISODate));
+
+    if (!commit.parentHashes().isEmpty()) {
+        lines << QStringLiteral("Parents: %1").arg(commit.parentHashes().join(QStringLiteral(" ")));
+    }
+
+    lines << QString();
+    lines << commit.summary();
+
+    if (commit.hasBody()) {
+        lines << QString();
+        lines << commit.body();
+    }
+
+    if (!commit.changedFiles().isEmpty()) {
+        lines << QString();
+        lines << QStringLiteral("Changed files:");
+        for (const QString& filePath : commit.changedFiles()) {
+            lines << QStringLiteral("  %1").arg(filePath);
+        }
+    }
+
+    return lines.join(QLatin1Char('\n'));
 }
 }
 
@@ -396,6 +430,7 @@ void Application::connectMainWindowSignals()
 
         const Commit commit = model->commitAt(index.row());
         if (!commit.hash().isEmpty()) {
+            m_mainWindow->setCommitDetail(formatCommitDetail(commit));
             m_appContext->historyController()->loadCommitDiff(currentRepositoryPath(), commit.hash());
         }
     });
@@ -541,6 +576,9 @@ void Application::connectControllerSignals()
                      window, [this](bool success, const QString& errorMessage) {
         if (success) {
             showInfo(QStringLiteral("Commit completed."));
+            if (m_mainWindow) {
+                m_mainWindow->clearCommitMessage();
+            }
             m_appContext->mainController()->refreshAll();
         } else {
             const QString lowerError = errorMessage.toLower();
@@ -562,6 +600,7 @@ void Application::connectControllerSignals()
         }
 
         showInfo(QStringLiteral("Branch operation completed."));
+        refreshCurrentRepositoryHeader();
         m_appContext->mainController()->refreshAll();
     });
 
@@ -606,16 +645,62 @@ void Application::activateRepository(const Repository& repository)
         return;
     }
 
-    m_appContext->setCurrentRepository(repository);
-    m_mainWindow->setCurrentRepository(repository.displayName(), repository.localPath());
+    Repository activeRepository = repository;
+    activeRepository.setCurrentBranch(
+        currentBranchNameForPath(repository.localPath(), repository.currentBranch()));
+
+    m_appContext->setCurrentRepository(activeRepository);
+    m_mainWindow->setCurrentRepository(activeRepository.displayName(),
+                                       activeRepository.localPath(),
+                                       activeRepository.currentBranch());
 
     SettingsService* settings = m_appContext->settingsService();
     if (settings) {
         settings->setLastOpenedRepositoryPath(repository.localPath());
     }
 
-    m_appContext->mainController()->switchToRepository(repository.localPath());
+    m_appContext->mainController()->switchToRepository(activeRepository.localPath());
     showInfo(QStringLiteral("Repository opened."));
+}
+
+QString Application::currentBranchNameForPath(const QString& repoPath, const QString& fallback) const
+{
+    if (!m_appContext || repoPath.trimmed().isEmpty()) {
+        return fallback.trimmed();
+    }
+
+    BranchController* branchController = m_appContext->branchController();
+    if (!branchController) {
+        return fallback.trimmed();
+    }
+
+    const Result<QString> result = branchController->currentBranchName(repoPath);
+    if (result.isSuccess()) {
+        return result.value().trimmed();
+    }
+
+    return fallback.trimmed();
+}
+
+void Application::refreshCurrentRepositoryHeader()
+{
+    if (!m_appContext || !m_mainWindow) {
+        return;
+    }
+
+    Repository repository = m_appContext->currentRepository();
+    if (repository.localPath().isEmpty()) {
+        m_mainWindow->setCurrentRepository(QString(), QString(), QString());
+        return;
+    }
+
+    repository.setCurrentBranch(
+        currentBranchNameForPath(repository.localPath(), repository.currentBranch()));
+
+    m_appContext->setCurrentRepository(repository);
+    m_mainWindow->setCurrentRepository(repository.displayName(),
+                                       repository.localPath(),
+                                       repository.currentBranch());
 }
 
 bool Application::ensureCurrentRepository(const QString& operation) const

@@ -63,7 +63,9 @@ public:
 
     // -- 仓库信息 --
 
-    void setCurrentRepository(const QString& name, const QString& path = QString());
+    void setCurrentRepository(const QString& name,
+                              const QString& path = QString(),
+                              const QString& branch = QString());
     QString currentRepositoryName() const;
     QString currentRepositoryPath() const;
 
@@ -74,6 +76,8 @@ public:
     void setStatusMessage(const QString& message, int timeoutMs = 0);
     void setBusy(bool busy);
     bool isBusy() const;
+    void clearCommitMessage();
+    void setCommitDetail(const QString& detail);
 
 signals:
     // 仓库操作
@@ -137,6 +141,7 @@ private:
     // 标题区
     QLabel* m_repositoryNameLabel;
     QLabel* m_repositoryPathLabel;
+    QLabel* m_repositoryBranchLabel;
 
     // 状态栏
     QLabel* m_statusLabel;
@@ -168,6 +173,7 @@ private:
     // 状态
     QString m_currentRepositoryName;
     QString m_currentRepositoryPath;
+    QString m_currentRepositoryBranch;
     bool m_busy;
 };
 

@@ -87,6 +87,8 @@ private:
     void connectControllerSignals();
     QString currentRepositoryPath() const;
     void activateRepository(const Repository& repository);
+    QString currentBranchNameForPath(const QString& repoPath, const QString& fallback = QString()) const;
+    void refreshCurrentRepositoryHeader();
     bool ensureCurrentRepository(const QString& operation) const;
     void showInfo(const QString& message) const;
     void showError(const QString& title, const QString& message) const;

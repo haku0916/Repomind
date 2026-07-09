@@ -31,7 +31,7 @@
 
 namespace {
 constexpr int SidebarWidth = 280;
-constexpr int HeaderHeight = 72;
+constexpr int HeaderHeight = 88;
 
 QLabel* createSectionLabel(const QString& text)
 {
@@ -62,6 +62,7 @@ MainWindow::MainWindow(QWidget* parent)
     m_pushAction(nullptr),
     m_repositoryNameLabel(nullptr),
     m_repositoryPathLabel(nullptr),
+    m_repositoryBranchLabel(nullptr),
     m_statusLabel(nullptr),
     m_busyLabel(nullptr),
     m_rootSplitter(nullptr),
@@ -146,10 +147,11 @@ QAbstractItemModel* MainWindow::branchListModel() const
 
 // ========== 仓库信息 ==========
 
-void MainWindow::setCurrentRepository(const QString& name, const QString& path)
+void MainWindow::setCurrentRepository(const QString& name, const QString& path, const QString& branch)
 {
     m_currentRepositoryName = name.trimmed();
     m_currentRepositoryPath = path.trimmed();
+    m_currentRepositoryBranch = branch.trimmed();
     updateRepositoryHeader();
 }
 
@@ -211,6 +213,20 @@ bool MainWindow::isBusy() const
 }
 
 // ========== 内部槽 ==========
+
+void MainWindow::clearCommitMessage()
+{
+    if (m_changesPage && m_changesPage->commitPanel()) {
+        m_changesPage->commitPanel()->clear();
+    }
+}
+
+void MainWindow::setCommitDetail(const QString& detail)
+{
+    if (m_historyPage) {
+        m_historyPage->setCommitDetail(detail);
+    }
+}
 
 void MainWindow::handlePageTabChanged(int index)
 {
@@ -327,8 +343,13 @@ void MainWindow::setupCentralArea()
     m_repositoryPathLabel->setObjectName(QStringLiteral("repositoryPathLabel"));
     m_repositoryPathLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
+    m_repositoryBranchLabel = new QLabel(header);
+    m_repositoryBranchLabel->setObjectName(QStringLiteral("repositoryBranchLabel"));
+    m_repositoryBranchLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+
     headerLayout->addWidget(m_repositoryNameLabel);
     headerLayout->addWidget(m_repositoryPathLabel);
+    headerLayout->addWidget(m_repositoryBranchLabel);
 
     // 左右分割器
     m_rootSplitter = new QSplitter(Qt::Horizontal, central);
@@ -407,7 +428,7 @@ void MainWindow::setupCentralArea()
             this, &MainWindow::commitRequested);
 
     // HistoryPage → MainWindow
-    connect(m_historyPage->listView(), &QListView::activated,
+    connect(m_historyPage, &HistoryPage::commitSelected,
             this, &MainWindow::commitActivated);
 
     // BranchesPage → MainWindow
@@ -486,9 +507,15 @@ void MainWindow::updateRepositoryHeader()
     const QString path = !m_currentRepositoryPath.isEmpty()
                              ? m_currentRepositoryPath
                              : tr("Open or clone a repository to begin.");
+    const QString branch = hasRepository
+                               ? tr("Branch: %1").arg(m_currentRepositoryBranch.isEmpty()
+                                                         ? tr("detached HEAD")
+                                                         : m_currentRepositoryBranch)
+                               : tr("Branch: -");
 
     m_repositoryNameLabel->setText(name);
     m_repositoryPathLabel->setText(path);
+    m_repositoryBranchLabel->setText(branch);
     m_refreshAction->setEnabled(hasRepository && !m_busy);
     m_fetchAction->setEnabled(hasRepository && !m_busy);
     m_pullAction->setEnabled(hasRepository && !m_busy);

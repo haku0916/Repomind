@@ -49,12 +49,8 @@ Result<Commit> HistoryController::getCommitDetail(const QString& repoPath, const
         return Result<Commit>::failure(QStringLiteral("Git service is not available."));
     }
 
-    // 通过 git show 获取单个提交详情
-    const Result<QString> showResult = m_gitService->rawDiff(repoPath, commitHash);
-
-    if (showResult.isFailure()) {
-        return Result<Commit>::failure(showResult.errorMessage());
-    }
+    // 从已加载的历史模型读取提交详情
+    Q_UNUSED(repoPath);
 
     // 尝试从模型中查找已加载的提交
     if (m_commitHistoryModel) {
@@ -76,7 +72,7 @@ void HistoryController::loadCommitDiff(const QString& repoPath, const QString& c
     }
 
     // 获取指定提交的原始 diff 文本
-    const Result<QString> rawDiffResult = m_gitService->rawDiff(repoPath, commitHash);
+    const Result<QString> rawDiffResult = m_gitService->rawCommitDiff(repoPath, commitHash);
 
     if (rawDiffResult.isFailure()) {
         emit commitDiffLoaded(false, commitHash, rawDiffResult.errorMessage());

@@ -302,6 +302,11 @@ Result<QString> GitService::rawDiff(const QString& repositoryPath, const QString
     return m_executor.diff(repositoryPath, filePath);
 }
 
+Result<QString> GitService::rawCommitDiff(const QString& repositoryPath, const QString& commitHash) const
+{
+    return m_executor.commitDiff(repositoryPath, commitHash);
+}
+
 Result<Diff> GitService::diff(const QString& repositoryPath, const QString& filePath) const
 {
     const Result<QString> result = rawDiff(repositoryPath, filePath);

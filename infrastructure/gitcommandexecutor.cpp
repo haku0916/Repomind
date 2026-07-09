@@ -284,6 +284,39 @@ Result<QString> GitCommandExecutor::diff(const QString& repositoryPath,
     return Result<QString>::success(result.value().standardOutput);
 }
 
+Result<QString> GitCommandExecutor::commitDiff(const QString& repositoryPath,
+                                               const QString& commitHash) const
+{
+    const QString cleanHash = commitHash.trimmed();
+    if (cleanHash.isEmpty()) {
+        return Result<QString>::failure(
+            Error::invalidArgument(QStringLiteral("Commit hash cannot be empty."))
+                .withContextValue(QStringLiteral("repositoryPath"),
+                                  cleanWorkingDirectory(repositoryPath)));
+    }
+
+    const QStringList arguments =
+        QStringList() << QStringLiteral("show")
+                      << QStringLiteral("--format=")
+                      << cleanHash;
+    const Result<CommandResult> result = run(arguments, repositoryPath);
+
+    if (result.isFailure()) {
+        return Result<QString>::failure(result.error());
+    }
+
+    if (!result.value().isSuccess()) {
+        return Result<QString>::failure(
+            gitCommandError(result.value(),
+                            QStringLiteral("commitDiff"),
+                            repositoryPath,
+                            arguments)
+                .withContextValue(QStringLiteral("commitHash"), cleanHash));
+    }
+
+    return Result<QString>::success(result.value().standardOutput);
+}
+
 Result<QString> GitCommandExecutor::log(const QString& repositoryPath, int maxCount) const
 {
     if (maxCount <= 0) {

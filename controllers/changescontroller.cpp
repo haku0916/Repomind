@@ -188,6 +188,10 @@ Result<void> ChangesController::commit(const QString& repoPath, const QString& m
     }
 
     // 提交成功后自动刷新变更列表
+    if (m_diffLineModel) {
+        m_diffLineModel->clear();
+    }
+
     refreshChanges(repoPath);
 
     emit commitFinished(true, QString());
