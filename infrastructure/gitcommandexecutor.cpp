@@ -462,3 +462,122 @@ Result<void> GitCommandExecutor::commit(const QString& repositoryPath,
 
     return Result<void>::success();
 }
+
+Result<QString> GitCommandExecutor::stashList(const QString& repositoryPath) const
+{
+    const QStringList arguments =
+        QStringList() << QStringLiteral("stash") << QStringLiteral("list");
+    const Result<CommandResult> result = run(arguments, repositoryPath);
+
+    if (result.isFailure()) {
+        return Result<QString>::failure(result.error());
+    }
+
+    if (!result.value().isSuccess()) {
+        return Result<QString>::failure(
+            gitCommandError(result.value(),
+                            QStringLiteral("stashList"),
+                            repositoryPath,
+                            arguments));
+    }
+
+    return Result<QString>::success(result.value().standardOutput);
+}
+
+Result<void> GitCommandExecutor::stashPush(const QString& repositoryPath,
+                                           const QString& message) const
+{
+    const QString cleanMessage = message.trimmed();
+    QStringList arguments;
+    arguments << QStringLiteral("stash") << QStringLiteral("push");
+
+    if (!cleanMessage.isEmpty()) {
+        arguments << QStringLiteral("-m") << cleanMessage;
+    }
+
+    const Result<CommandResult> result = run(arguments, repositoryPath);
+
+    if (result.isFailure()) {
+        return Result<void>::failure(result.error());
+    }
+
+    if (!result.value().isSuccess()) {
+        return Result<void>::failure(
+            gitCommandError(result.value(),
+                            QStringLiteral("stashPush"),
+                            repositoryPath,
+                            arguments));
+    }
+
+    return Result<void>::success();
+}
+
+Result<void> GitCommandExecutor::stashApply(const QString& repositoryPath, int index) const
+{
+    const QString stashRef = QStringLiteral("stash@{%1}").arg(index);
+    const QStringList arguments =
+        QStringList() << QStringLiteral("stash") << QStringLiteral("apply") << stashRef;
+    const Result<CommandResult> result = run(arguments, repositoryPath);
+
+    if (result.isFailure()) {
+        return Result<void>::failure(result.error());
+    }
+
+    if (!result.value().isSuccess()) {
+        return Result<void>::failure(
+            gitCommandError(result.value(),
+                            QStringLiteral("stashApply"),
+                            repositoryPath,
+                            arguments)
+                .withContextValue(QStringLiteral("stashIndex"), QString::number(index)));
+    }
+
+    return Result<void>::success();
+}
+
+Result<void> GitCommandExecutor::stashDrop(const QString& repositoryPath, int index) const
+{
+    const QString stashRef = QStringLiteral("stash@{%1}").arg(index);
+    const QStringList arguments =
+        QStringList() << QStringLiteral("stash") << QStringLiteral("drop") << stashRef;
+    const Result<CommandResult> result = run(arguments, repositoryPath);
+
+    if (result.isFailure()) {
+        return Result<void>::failure(result.error());
+    }
+
+    if (!result.value().isSuccess()) {
+        return Result<void>::failure(
+            gitCommandError(result.value(),
+                            QStringLiteral("stashDrop"),
+                            repositoryPath,
+                            arguments)
+                .withContextValue(QStringLiteral("stashIndex"), QString::number(index)));
+    }
+
+    return Result<void>::success();
+}
+
+Result<QString> GitCommandExecutor::stashDiff(const QString& repositoryPath, int index) const
+{
+    const QString stashRef = QStringLiteral("stash@{%1}").arg(index);
+    const QStringList arguments =
+        QStringList() << QStringLiteral("stash") << QStringLiteral("show")
+                      << QStringLiteral("-p") << stashRef;
+    const Result<CommandResult> result = run(arguments, repositoryPath);
+
+    if (result.isFailure()) {
+        return Result<QString>::failure(result.error());
+    }
+
+    if (!result.value().isSuccess()) {
+        return Result<QString>::failure(
+            gitCommandError(result.value(),
+                            QStringLiteral("stashDiff"),
+                            repositoryPath,
+                            arguments)
+                .withContextValue(QStringLiteral("stashIndex"), QString::number(index)));
+    }
+
+    return Result<QString>::success(result.value().standardOutput);
+}

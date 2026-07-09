@@ -6,6 +6,7 @@
 #include "domain/diff.h"
 #include "domain/filechange.h"
 #include "domain/repository.h"
+#include "domain/Stash.h"
 #include "infrastructure/gitcommandexecutor.h"
 #include "infrastructure/result.h"
 
@@ -134,6 +135,23 @@ public:
     // 移除一个 remote
     Result<void> removeRemote(const QString& repoPath,
                               const QString& name) const;
+
+    // --- Stash 管理 ---
+
+    // 列出指定仓库的所有 stash
+    Result<std::vector<Stash>> listStashes(const QString& repoPath) const;
+
+    // 创建一个新的 stash
+    Result<void> createStash(const QString& repoPath, const QString& message) const;
+
+    // 应用指定索引的 stash
+    Result<void> applyStash(const QString& repoPath, int index) const;
+
+    // 删除指定索引的 stash
+    Result<void> dropStash(const QString& repoPath, int index) const;
+
+    // 显示指定索引的 stash diff
+    Result<Diff> showStashDiff(const QString& repoPath, int index) const;
 
 private:
     // 底层 Git 命令执行器

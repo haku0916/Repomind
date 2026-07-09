@@ -12,6 +12,9 @@ class BranchController;
 class BranchListModel;
 class BranchService;
 class ChangesController;
+class StashController;
+class StashListModel;
+class StashService;
 class CommitHistoryModel;
 class DiffLineModel;
 class FileChangeModel;
@@ -63,6 +66,7 @@ public:
     GitTaskRunner* gitTaskRunner() const;
     RepositoryService* repositoryService() const;
     BranchService* branchService() const;
+    StashService* stashService() const;
     SyncService* syncService() const;
 
     // 返回仓库列表模型；初始化前可能为空
@@ -75,12 +79,14 @@ public:
     // 返回提交历史模型；初始化前可能为空
     CommitHistoryModel* commitHistoryModel() const;
     BranchListModel* branchListModel() const;
+    StashListModel* stashListModel() const;
 
     MainController* mainController() const;
     RepositoryController* repositoryController() const;
     ChangesController* changesController() const;
     HistoryController* historyController() const;
     BranchController* branchController() const;
+    StashController* stashController() const;
     SyncController* syncController() const;
 
     // 返回当前主窗口；未设置时为空
@@ -156,6 +162,7 @@ private:
     std::unique_ptr<GitTaskRunner> m_gitTaskRunner;
     std::unique_ptr<RepositoryService> m_repositoryService;
     std::unique_ptr<BranchService> m_branchService;
+    std::unique_ptr<StashService> m_stashService;
     std::unique_ptr<SyncService> m_syncService;
 
     // 最近仓库列表模型
@@ -168,12 +175,14 @@ private:
     // 当前仓库提交历史模型
     std::unique_ptr<CommitHistoryModel> m_commitHistoryModel;
     std::unique_ptr<BranchListModel> m_branchListModel;
+    std::unique_ptr<StashListModel> m_stashListModel;
 
     std::unique_ptr<MainController> m_mainController;
     std::unique_ptr<RepositoryController> m_repositoryController;
     std::unique_ptr<ChangesController> m_changesController;
     std::unique_ptr<HistoryController> m_historyController;
     std::unique_ptr<BranchController> m_branchController;
+    std::unique_ptr<StashController> m_stashController;
     std::unique_ptr<SyncController> m_syncController;
 
     // 当前主窗口指针，上下文不负责释放

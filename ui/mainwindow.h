@@ -21,6 +21,7 @@ class RepositorySidebar;
 class ChangesPage;
 class HistoryPage;
 class BranchesPage;
+class StashPage;
 
 class MainWindow : public QMainWindow
 {
@@ -32,6 +33,7 @@ public:
         ChangesPageIdx = 0,
         HistoryPageIdx,
         BranchesPageIdx,
+        StashesPageIdx,
         SettingsPageIdx
     };
     Q_ENUM(Page)
@@ -60,6 +62,10 @@ public:
     // 设置分支列表模型
     void setBranchListModel(QAbstractItemModel* model);
     QAbstractItemModel* branchListModel() const;
+
+    // 设置 stash 列表模型
+    void setStashListModel(QAbstractItemModel* model);
+    QAbstractItemModel* stashListModel() const;
 
     // -- 仓库信息 --
 
@@ -103,6 +109,11 @@ signals:
     void deleteBranchRequested(const QString& name);
     void checkoutRequested(const QString& name);
     void mergeRequested(const QString& name);
+
+    // Stash 操作（从 StashPage 转发）
+    void saveStashRequested(const QString& message);
+    void applyStashRequested(int index);
+    void dropStashRequested(int index);
 
     // 暂存操作（从 ChangesPage 转发）
     void stageRequested(const QModelIndex& index);
@@ -161,6 +172,7 @@ private:
     ChangesPage* m_changesPage;
     HistoryPage* m_historyPage;
     BranchesPage* m_branchesPage;
+    StashPage* m_stashPage;
 
     // 兼容引用（旧代码使用的成员）
     QListView* m_fileChangeListView;
