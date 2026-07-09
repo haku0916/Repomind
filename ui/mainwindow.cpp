@@ -1,4 +1,9 @@
 #include "mainwindow.h"
+#include "branchespage.h"
+#include "changespage.h"
+#include "commitpanel.h"
+#include "diffviewer.h"
+#include "historypage.h"
 #include "repositorysidebar.h"
 
 #include <QAbstractItemModel>
@@ -27,7 +32,6 @@
 namespace {
 constexpr int SidebarWidth = 280;
 constexpr int HeaderHeight = 72;
-constexpr int CommitPanelHeight = 150;
 
 QLabel* createSectionLabel(const QString& text)
 {
@@ -46,6 +50,8 @@ QFrame* createSeparator()
 }
 }
 
+// ========== 构造 / 析构 ==========
+
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent),
     m_openRepositoryAction(nullptr),
@@ -62,6 +68,9 @@ MainWindow::MainWindow(QWidget* parent)
     m_repositorySidebar(nullptr),
     m_pageTabs(nullptr),
     m_pageStack(nullptr),
+    m_changesPage(nullptr),
+    m_historyPage(nullptr),
+    m_branchesPage(nullptr),
     m_fileChangeListView(nullptr),
     m_commitHistoryListView(nullptr),
     m_diffPreview(nullptr),
@@ -77,6 +86,8 @@ MainWindow::~MainWindow()
 {
 }
 
+// ========== Model setter ==========
+
 void MainWindow::setRepositoryModel(QAbstractItemModel* model)
 {
     m_repositorySidebar->setRepositoryModel(model);
@@ -89,23 +100,51 @@ QAbstractItemModel* MainWindow::repositoryModel() const
 
 void MainWindow::setFileChangeModel(QAbstractItemModel* model)
 {
-    m_fileChangeListView->setModel(model);
+    m_changesPage->setModel(model);
+    // 保持旧成员同步（兼容外部可能通过指针直接使用的情况）
+    m_fileChangeListView = m_changesPage->listView();
 }
 
 QAbstractItemModel* MainWindow::fileChangeModel() const
 {
-    return m_fileChangeListView->model();
+    return m_changesPage->model();
+}
+
+void MainWindow::setDiffLineModel(QAbstractItemModel* model)
+{
+    // DiffLineModel 被 ChangesPage 和 HistoryPage 共享
+    m_changesPage->setDiffModel(model);
+    m_historyPage->setDiffModel(model);
+}
+
+QAbstractItemModel* MainWindow::diffLineModel() const
+{
+    return m_changesPage->diffViewer()->model();
 }
 
 void MainWindow::setCommitHistoryModel(QAbstractItemModel* model)
 {
-    m_commitHistoryListView->setModel(model);
+    m_historyPage->setModel(model);
+    // 保持旧成员同步
+    m_commitHistoryListView = m_historyPage->listView();
 }
 
 QAbstractItemModel* MainWindow::commitHistoryModel() const
 {
-    return m_commitHistoryListView->model();
+    return m_historyPage->model();
 }
+
+void MainWindow::setBranchListModel(QAbstractItemModel* model)
+{
+    m_branchesPage->setModel(model);
+}
+
+QAbstractItemModel* MainWindow::branchListModel() const
+{
+    return m_branchesPage->model();
+}
+
+// ========== 仓库信息 ==========
 
 void MainWindow::setCurrentRepository(const QString& name, const QString& path)
 {
@@ -124,10 +163,11 @@ QString MainWindow::currentRepositoryPath() const
     return m_currentRepositoryPath;
 }
 
+// ========== 页面与状态 ==========
+
 void MainWindow::setCurrentPage(Page page)
 {
     const int index = static_cast<int>(page);
-
     if (index < 0 || index >= m_pageStack->count()) {
         return;
     }
@@ -135,10 +175,9 @@ void MainWindow::setCurrentPage(Page page)
     if (m_pageTabs->currentIndex() != index) {
         m_pageTabs->setCurrentIndex(index);
     }
-
     if (m_pageStack->currentIndex() != index) {
         m_pageStack->setCurrentIndex(index);
-        emit pageChanged(page);
+        emit pageChanged(index);
     }
 }
 
@@ -162,7 +201,6 @@ void MainWindow::setBusy(bool busy)
     if (m_busy == busy) {
         return;
     }
-
     m_busy = busy;
     updateBusyState();
 }
@@ -172,31 +210,22 @@ bool MainWindow::isBusy() const
     return m_busy;
 }
 
+// ========== 内部槽 ==========
+
 void MainWindow::handlePageTabChanged(int index)
 {
     if (index < 0 || index >= m_pageStack->count()) {
         return;
     }
-
     if (m_pageStack->currentIndex() == index) {
         return;
     }
 
     m_pageStack->setCurrentIndex(index);
-    emit pageChanged(static_cast<Page>(index));
+    emit pageChanged(index);
 }
 
-void MainWindow::handleCommitButtonClicked()
-{
-    const QString message = m_commitMessageEdit->toPlainText().trimmed();
-
-    if (message.isEmpty()) {
-        setStatusMessage(tr("Commit message cannot be empty."), 3000);
-        return;
-    }
-
-    emit commitRequested(message);
-}
+// ========== UI 搭建 ==========
 
 void MainWindow::setupUi()
 {
@@ -214,25 +243,25 @@ void MainWindow::setupUi()
 
 void MainWindow::setupActions()
 {
-    m_openRepositoryAction = new QAction(style()->standardIcon(QStyle::SP_DirOpenIcon),
-                                         tr("Open"), this);
+    m_openRepositoryAction = new QAction(
+        style()->standardIcon(QStyle::SP_DirOpenIcon), tr("Open"), this);
     m_openRepositoryAction->setShortcut(QKeySequence::Open);
 
-    m_cloneRepositoryAction = new QAction(style()->standardIcon(QStyle::SP_DriveNetIcon),
-                                          tr("Clone"), this);
+    m_cloneRepositoryAction = new QAction(
+        style()->standardIcon(QStyle::SP_DriveNetIcon), tr("Clone"), this);
 
-    m_refreshAction = new QAction(style()->standardIcon(QStyle::SP_BrowserReload),
-                                  tr("Refresh"), this);
+    m_refreshAction = new QAction(
+        style()->standardIcon(QStyle::SP_BrowserReload), tr("Refresh"), this);
     m_refreshAction->setShortcut(QKeySequence::Refresh);
 
-    m_fetchAction = new QAction(style()->standardIcon(QStyle::SP_ArrowDown),
-                                tr("Fetch"), this);
+    m_fetchAction = new QAction(
+        style()->standardIcon(QStyle::SP_ArrowDown), tr("Fetch"), this);
 
-    m_pullAction = new QAction(style()->standardIcon(QStyle::SP_ArrowDown),
-                               tr("Pull"), this);
+    m_pullAction = new QAction(
+        style()->standardIcon(QStyle::SP_ArrowDown), tr("Pull"), this);
 
-    m_pushAction = new QAction(style()->standardIcon(QStyle::SP_ArrowUp),
-                               tr("Push"), this);
+    m_pushAction = new QAction(
+        style()->standardIcon(QStyle::SP_ArrowUp), tr("Push"), this);
 
     connect(m_openRepositoryAction, &QAction::triggered,
             this, &MainWindow::openRepositoryRequested);
@@ -250,6 +279,7 @@ void MainWindow::setupActions()
     QMenu* fileMenu = menuBar()->addMenu(tr("File"));
     fileMenu->addAction(m_openRepositoryAction);
     fileMenu->addAction(m_cloneRepositoryAction);
+    fileMenu->addSeparator();
 
     QMenu* repositoryMenu = menuBar()->addMenu(tr("Repository"));
     repositoryMenu->addAction(m_refreshAction);
@@ -281,6 +311,7 @@ void MainWindow::setupCentralArea()
     rootLayout->setContentsMargins(0, 0, 0, 0);
     rootLayout->setSpacing(0);
 
+    // 仓库标题头
     auto* header = new QWidget(central);
     header->setObjectName(QStringLiteral("repositoryHeader"));
     header->setMinimumHeight(HeaderHeight);
@@ -299,10 +330,12 @@ void MainWindow::setupCentralArea()
     headerLayout->addWidget(m_repositoryNameLabel);
     headerLayout->addWidget(m_repositoryPathLabel);
 
+    // 左右分割器
     m_rootSplitter = new QSplitter(Qt::Horizontal, central);
     m_rootSplitter->setChildrenCollapsible(false);
     m_rootSplitter->addWidget(createRepositorySidebar());
 
+    // 右侧内容区
     auto* content = new QWidget(m_rootSplitter);
     auto* contentLayout = new QVBoxLayout(content);
     contentLayout->setContentsMargins(12, 12, 12, 12);
@@ -315,11 +348,27 @@ void MainWindow::setupCentralArea()
     m_pageTabs->addTab(tr("Branches"));
     m_pageTabs->addTab(tr("Settings"));
 
+    // ---- 使用独立页面组件 ----
     m_pageStack = new QStackedWidget(content);
-    m_pageStack->addWidget(createChangesPage());
-    m_pageStack->addWidget(createHistoryPage());
-    m_pageStack->addWidget(createBranchesPage());
+
+    m_changesPage = new ChangesPage(m_pageStack);
+    m_pageStack->addWidget(m_changesPage);
+
+    m_historyPage = new HistoryPage(m_pageStack);
+    m_pageStack->addWidget(m_historyPage);
+
+    m_branchesPage = new BranchesPage(m_pageStack);
+    m_pageStack->addWidget(m_branchesPage);
+
     m_pageStack->addWidget(createSettingsPage());
+
+    // 保持兼容成员引用
+    m_fileChangeListView = m_changesPage->listView();
+    m_commitHistoryListView = m_historyPage->listView();
+    m_diffPreview = nullptr;              // 不再使用 QPlainTextEdit 显示 diff
+    m_commitDetailView = nullptr;         // 由 HistoryPage 内部管理
+    m_commitMessageEdit = nullptr;        // 由 CommitPanel 内部管理
+    m_commitButton = nullptr;             // 由 CommitPanel 内部管理
 
     contentLayout->addWidget(m_pageTabs);
     contentLayout->addWidget(m_pageStack, 1);
@@ -335,8 +384,41 @@ void MainWindow::setupCentralArea()
 
     setCentralWidget(central);
 
+    // ---- 页面切换 ----
     connect(m_pageTabs, &QTabBar::currentChanged,
             this, &MainWindow::handlePageTabChanged);
+
+    // ---- 从子组件转发信号到 MainWindow ----
+
+    // ChangesPage → MainWindow
+    connect(m_changesPage->listView(), &QListView::activated,
+            this, &MainWindow::fileChangeActivated);
+
+    connect(m_changesPage, &ChangesPage::stageRequested,
+            this, &MainWindow::stageRequested);
+    connect(m_changesPage, &ChangesPage::unstageRequested,
+            this, &MainWindow::unstageRequested);
+    connect(m_changesPage, &ChangesPage::stageAllRequested,
+            this, &MainWindow::stageAllRequested);
+    connect(m_changesPage, &ChangesPage::unstageAllRequested,
+            this, &MainWindow::unstageAllRequested);
+
+    connect(m_changesPage->commitPanel(), &CommitPanel::commitRequested,
+            this, &MainWindow::commitRequested);
+
+    // HistoryPage → MainWindow
+    connect(m_historyPage->listView(), &QListView::activated,
+            this, &MainWindow::commitActivated);
+
+    // BranchesPage → MainWindow
+    connect(m_branchesPage, &BranchesPage::createBranchRequested,
+            this, &MainWindow::createBranchRequested);
+    connect(m_branchesPage, &BranchesPage::deleteBranchRequested,
+            this, &MainWindow::deleteBranchRequested);
+    connect(m_branchesPage, &BranchesPage::checkoutRequested,
+            this, &MainWindow::checkoutRequested);
+    connect(m_branchesPage, &BranchesPage::mergeRequested,
+            this, &MainWindow::mergeRequested);
 }
 
 void MainWindow::setupStatusBar()
@@ -371,151 +453,6 @@ QWidget* MainWindow::createRepositorySidebar()
     return m_repositorySidebar;
 }
 
-QWidget* MainWindow::createChangesPage()
-{
-    auto* page = new QWidget(this);
-    auto* pageLayout = new QVBoxLayout(page);
-    pageLayout->setContentsMargins(0, 0, 0, 0);
-    pageLayout->setSpacing(10);
-
-    auto* workArea = new QSplitter(Qt::Horizontal, page);
-    workArea->setChildrenCollapsible(false);
-
-    auto* changesPanel = new QWidget(workArea);
-    auto* changesLayout = new QVBoxLayout(changesPanel);
-    changesLayout->setContentsMargins(0, 0, 0, 0);
-    changesLayout->setSpacing(6);
-
-    m_fileChangeListView = new QListView(changesPanel);
-    m_fileChangeListView->setObjectName(QStringLiteral("fileChangeListView"));
-    m_fileChangeListView->setAlternatingRowColors(true);
-    m_fileChangeListView->setEditTriggers(QListView::NoEditTriggers);
-
-    changesLayout->addWidget(createSectionLabel(tr("Working Tree")));
-    changesLayout->addWidget(m_fileChangeListView, 1);
-
-    auto* diffPanel = new QWidget(workArea);
-    auto* diffLayout = new QVBoxLayout(diffPanel);
-    diffLayout->setContentsMargins(0, 0, 0, 0);
-    diffLayout->setSpacing(6);
-
-    m_diffPreview = new QPlainTextEdit(diffPanel);
-    m_diffPreview->setObjectName(QStringLiteral("diffPreview"));
-    m_diffPreview->setReadOnly(true);
-    m_diffPreview->setLineWrapMode(QPlainTextEdit::NoWrap);
-
-    diffLayout->addWidget(createSectionLabel(tr("Diff")));
-    diffLayout->addWidget(m_diffPreview, 1);
-
-    workArea->addWidget(changesPanel);
-    workArea->addWidget(diffPanel);
-    workArea->setStretchFactor(0, 0);
-    workArea->setStretchFactor(1, 1);
-    workArea->setSizes(QList<int>() << 320 << 650);
-
-    auto* commitPanel = new QWidget(page);
-    commitPanel->setMinimumHeight(CommitPanelHeight);
-
-    auto* commitLayout = new QVBoxLayout(commitPanel);
-    commitLayout->setContentsMargins(0, 0, 0, 0);
-    commitLayout->setSpacing(6);
-
-    auto* commitHeaderLayout = new QHBoxLayout;
-    commitHeaderLayout->setContentsMargins(0, 0, 0, 0);
-    commitHeaderLayout->addWidget(createSectionLabel(tr("Commit Message")), 1);
-
-    m_commitButton = new QPushButton(style()->standardIcon(QStyle::SP_DialogApplyButton),
-                                     tr("Commit"), commitPanel);
-    commitHeaderLayout->addWidget(m_commitButton);
-
-    m_commitMessageEdit = new QPlainTextEdit(commitPanel);
-    m_commitMessageEdit->setObjectName(QStringLiteral("commitMessageEdit"));
-    m_commitMessageEdit->setMaximumBlockCount(200);
-
-    commitLayout->addLayout(commitHeaderLayout);
-    commitLayout->addWidget(m_commitMessageEdit, 1);
-
-    pageLayout->addWidget(workArea, 1);
-    pageLayout->addWidget(commitPanel);
-
-    connect(m_fileChangeListView, &QListView::activated,
-            this, &MainWindow::fileChangeActivated);
-    connect(m_commitButton, &QPushButton::clicked,
-            this, &MainWindow::handleCommitButtonClicked);
-    connect(m_commitMessageEdit, &QPlainTextEdit::textChanged,
-            this, &MainWindow::updateBusyState);
-
-    return page;
-}
-
-QWidget* MainWindow::createHistoryPage()
-{
-    auto* page = new QWidget(this);
-    auto* layout = new QVBoxLayout(page);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(10);
-
-    auto* splitter = new QSplitter(Qt::Horizontal, page);
-    splitter->setChildrenCollapsible(false);
-
-    auto* historyPanel = new QWidget(splitter);
-    auto* historyLayout = new QVBoxLayout(historyPanel);
-    historyLayout->setContentsMargins(0, 0, 0, 0);
-    historyLayout->setSpacing(6);
-
-    m_commitHistoryListView = new QListView(historyPanel);
-    m_commitHistoryListView->setObjectName(QStringLiteral("commitHistoryListView"));
-    m_commitHistoryListView->setAlternatingRowColors(true);
-    m_commitHistoryListView->setEditTriggers(QListView::NoEditTriggers);
-
-    historyLayout->addWidget(createSectionLabel(tr("Commits")));
-    historyLayout->addWidget(m_commitHistoryListView, 1);
-
-    auto* detailPanel = new QWidget(splitter);
-    auto* detailLayout = new QVBoxLayout(detailPanel);
-    detailLayout->setContentsMargins(0, 0, 0, 0);
-    detailLayout->setSpacing(6);
-
-    m_commitDetailView = new QPlainTextEdit(detailPanel);
-    m_commitDetailView->setObjectName(QStringLiteral("commitDetailView"));
-    m_commitDetailView->setReadOnly(true);
-    m_commitDetailView->setLineWrapMode(QPlainTextEdit::NoWrap);
-
-    detailLayout->addWidget(createSectionLabel(tr("Details")));
-    detailLayout->addWidget(m_commitDetailView, 1);
-
-    splitter->addWidget(historyPanel);
-    splitter->addWidget(detailPanel);
-    splitter->setStretchFactor(0, 0);
-    splitter->setStretchFactor(1, 1);
-    splitter->setSizes(QList<int>() << 420 << 560);
-
-    layout->addWidget(splitter, 1);
-
-    connect(m_commitHistoryListView, &QListView::activated,
-            this, &MainWindow::commitActivated);
-
-    return page;
-}
-
-QWidget* MainWindow::createBranchesPage()
-{
-    auto* page = new QWidget(this);
-    auto* layout = new QVBoxLayout(page);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(8);
-
-    auto* label = createSectionLabel(tr("Branches"));
-    auto* placeholder = new QPlainTextEdit(page);
-    placeholder->setObjectName(QStringLiteral("branchesPlaceholder"));
-    placeholder->setReadOnly(true);
-
-    layout->addWidget(label);
-    layout->addWidget(placeholder, 1);
-
-    return page;
-}
-
 QWidget* MainWindow::createSettingsPage()
 {
     auto* page = new QWidget(this);
@@ -524,15 +461,18 @@ QWidget* MainWindow::createSettingsPage()
     layout->setSpacing(8);
 
     auto* label = createSectionLabel(tr("Settings"));
-    auto* placeholder = new QPlainTextEdit(page);
-    placeholder->setObjectName(QStringLiteral("settingsPlaceholder"));
-    placeholder->setReadOnly(true);
+    auto* infoLabel = new QLabel(
+        tr("Use File → Preferences to configure Git identity and default paths."), page);
+    infoLabel->setWordWrap(true);
 
     layout->addWidget(label);
-    layout->addWidget(placeholder, 1);
+    layout->addWidget(infoLabel);
+    layout->addStretch(1);
 
     return page;
 }
+
+// ========== 内部辅助 ==========
 
 void MainWindow::updateRepositoryHeader()
 {
@@ -559,8 +499,6 @@ void MainWindow::updateBusyState()
 {
     const bool hasRepository = !m_currentRepositoryName.isEmpty()
                                || !m_currentRepositoryPath.isEmpty();
-    const bool hasCommitMessage = m_commitMessageEdit
-                                  && !m_commitMessageEdit->toPlainText().trimmed().isEmpty();
 
     m_openRepositoryAction->setEnabled(!m_busy);
     m_cloneRepositoryAction->setEnabled(!m_busy);
@@ -571,10 +509,6 @@ void MainWindow::updateBusyState()
 
     if (m_repositorySidebar) {
         m_repositorySidebar->setBusy(m_busy);
-    }
-
-    if (m_commitButton) {
-        m_commitButton->setEnabled(hasRepository && hasCommitMessage && !m_busy);
     }
 
     if (m_busyLabel) {

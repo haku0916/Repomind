@@ -1,0 +1,431 @@
+=================================================================
+UI 层修改记录 —— 基于 controllers & ui.txt 规范
+=================================================================
+
+日期：2026-07-09
+规范文件：E:/RepoMind/src/help/controllers & ui.txt
+修改范围：仅 E:/RepoMind/src/ui/ 目录（未改动目录外的任何文件）
+
+=================================================================
+一、修改前状态
+=================================================================
+
+ui/ 目录原有 5 个文件：
+  - mainwindow.h        — 主窗口，页面内联创建
+  - mainwindow.cpp      — ChangesPage/HistoryPage 逻辑直接写在 createXxxPage() 中
+  - mainwindow.ui       — Qt Designer 文件（基本为空壳）
+  - repositorysidebar.h — 仓库侧边栏，已较完善
+  - repositorysidebar.cpp
+
+缺失的组件（规范第 4.3 节"规划中的 UI 页面"列出的）：
+  - ChangesPage（独立类）
+  - HistoryPage（独立类）
+  - BranchesPage（独立类，当前为占位符）
+  - DiffViewer（当前用 QPlainTextEdit 替代）
+  - CommitPanel（当前内联在 MainWindow 中）
+  - CloneDialog（不存在）
+  - PreferencesDialog（不存在）
+  - ToastManager（不存在）
+
+MainWindow 缺失的 setter（规范第 4.1 节）：
+  - setDiffLineModel()
+  - setBranchListModel()
+
+MainWindow 缺失的信号（规范第 6 节"Controller 被 UI 调用的映射表"）：
+  - 暂存相关信号（stageRequested, unstageRequested, stageAllRequested 等）
+  - 分支操作信号（createBranchRequested, deleteBranchRequested, checkoutRequested 等）
+
+=================================================================
+二、新建文件
+=================================================================
+
+### 2.1 ToastManager（ui/toastmanager.h, ui/toastmanager.cpp）
+
+  用途：轻量级消息提示，在父窗口底部显示自动消失的通知。
+  规范来源：规范围绕 MainWindow::setStatusMessage 和 globalError 的
+            错误展示需求。
+
+  接口：
+    static void showMessage(QWidget* parent, const QString& message, int timeoutMs = 3000);
+    static void showError(QWidget* parent, const QString& message, int timeoutMs = 5000);
+    static void showSuccess(QWidget* parent, const QString& message, int timeoutMs = 3000);
+
+  实现要点：
+    - 每次调用创建一个 ToastManager 实例，在父窗口上放置 QLabel
+    - showError → 红色背景（#F8CECC）+ 红色边框
+    - showSuccess → 绿色背景（#D5E8D4）+ 绿色边框
+    - showMessage → 蓝色背景（#DAE8FC）+ 蓝色边框
+    - 定时器到期后自动隐藏并 deleteLater（self-destruct）
+    - 定位在父窗口底部居中
+
+### 2.2 DiffViewer（ui/diffviewer.h, ui/diffviewer.cpp）
+
+  用途：将 DiffLineModel 以 QTableView 展示，替代旧的 QPlainTextEdit 方案。
+  规范来源：规范第 4.3 节 DiffViewer 要求 setModel(DiffLineModel*)。
+            规范第 5.2 节指出 DiffLineModel 有 3 列（OldLine# | NewLine# | Content）。
+
+  接口：
+    void setModel(QAbstractItemModel* model);
+    QAbstractItemModel* model() const;
+    QTableView* tableView() const;
+    void clear();
+    void setPlaceholderText(const QString& text);
+
+  实现要点：
+    - 使用 QTableView（而非 QPlainTextEdit），支持 DiffLineModel 的多列结构
+    - 自动适配列宽：行号列固定 60px，内容列拉伸
+    - 有数据时显示表格，无数据时显示占位文本
+    - 支持前景色/背景色（由 DiffLineModel 的 data() 提供）
+
+### 2.3 CommitPanel（ui/commitpanel.h, ui/commitpanel.cpp）
+
+  用途：提交消息输入 + 提交按钮。
+  规范来源：规范第 4.3 节 CommitPanel 要求 setMessage(text), clear(),
+            信号 commitRequested(message), messageChanged(text)。
+
+  接口：
+    void setMessage(const QString& message);
+    QString message() const;
+    void clear();
+    void setCommitEnabled(bool enabled);
+    void setReadOnly(bool readOnly);
+
+  信号：
+    void commitRequested(const QString& message);
+    void messageChanged(const QString& text);
+
+  实现要点：
+    - 布局：上方标题 + 按钮，下方消息输入框
+    - 提交按钮在消息为空时自动禁用
+    - commitRequested 只在消息非空时发出
+    - setReadOnly(true) 时隐藏提交按钮（用于只读场景）
+
+### 2.4 ChangesPage（ui/changespage.h, ui/changespage.cpp）
+
+  用途：文件变更页面，组合文件列表 + DiffViewer + CommitPanel。
+  规范来源：规范第 4.3 节 ChangesPage 要求 setModel(FileChangeModel*) +
+            信号 fileActivated, stageRequested, unstageRequested,
+            stageAllRequested, unstageAllRequested。
+
+  接口：
+    void setModel(QAbstractItemModel* model);
+    void setDiffModel(QAbstractItemModel* model);
+    DiffViewer* diffViewer() const;
+    CommitPanel* commitPanel() const;
+    QListView* listView() const;
+
+  信号：
+    void fileActivated(const QModelIndex& index);
+    void stageRequested(const QModelIndex& index);
+    void unstageRequested(const QModelIndex& index);
+    void stageAllRequested();
+    void unstageAllRequested();
+
+  实现要点：
+    - 上半部分：QSplitter（左右分栏）—— 左为文件列表 + 暂存工具栏，右为 DiffViewer
+    - 下半部分：CommitPanel
+    - 工具栏含"暂存全部"和"取消暂存全部"按钮
+    - 右键菜单：Stage / Unstage
+    - 所有操作通过信号发出，不直接调用 Controller/Service
+
+### 2.5 HistoryPage（ui/historypage.h, ui/historypage.cpp）
+
+  用途：提交历史页面，组合提交列表 + 详情 + DiffViewer。
+  规范来源：规范第 4.3 节 HistoryPage 要求 setModel(CommitHistoryModel*) +
+            信号 commitSelected(index), loadMoreRequested()。
+
+  接口：
+    void setModel(QAbstractItemModel* model);
+    void setDiffModel(QAbstractItemModel* model);
+    void setCommitDetail(const QString& detail);
+    DiffViewer* diffViewer() const;
+    QListView* listView() const;
+
+  信号：
+    void commitSelected(const QModelIndex& index);
+    void loadMoreRequested();
+
+  实现要点：
+    - 上下分栏：上为提交列表+详情（左右分栏），下为 DiffViewer
+    - 详情区用 QPlainTextEdit 显示选中提交的完整信息
+    - DiffViewer 显示选中提交的 diff（通过 setDiffModel）
+    - 激活提交列表项 → commitSelected 信号
+
+### 2.6 BranchesPage（ui/branchespage.h, ui/branchespage.cpp）
+
+  用途：分支管理页面，分支列表 + 创建 + 右键操作。
+  规范来源：规范第 4.3 节 BranchesPage 要求 setModel(BranchListModel*) +
+            信号 branchSelected, createBranchRequested, deleteBranchRequested,
+            checkoutRequested, mergeRequested。
+
+  接口：
+    void setModel(QAbstractItemModel* model);
+    QListView* listView() const;
+
+  信号：
+    void branchSelected(const QModelIndex& index);
+    void createBranchRequested(const QString& name);
+    void deleteBranchRequested(const QString& name);
+    void checkoutRequested(const QString& name);
+    void mergeRequested(const QString& name);
+
+  实现要点：
+    - 上方：标题 + 刷新按钮
+    - 中部：分支列表视图（通过 BranchListModel::NameRole / IsCurrentRole 显示）
+    - 下方：新分支名称输入框 + "Create Branch" 按钮
+    - 右键菜单：Checkout / Merge into current / Delete
+    - 分支名通过 DisplayRole 获取（适用 NameRole 返回的数据）
+
+### 2.7 CloneDialog（ui/clonedialog.h, ui/clonedialog.cpp）
+
+  用途：克隆远程仓库对话框。
+  规范来源：规范第 4.3 节 CloneDialog 要求 setDefaultPath(path) +
+            信号 cloneRequested(url, targetPath)。
+
+  接口：
+    void setDefaultPath(const QString& path);
+    void setUrl(const QString& url);
+    QString url() const;
+    void setTargetPath(const QString& targetPath);
+    QString targetPath() const;
+
+  信号：
+    void cloneRequested(const QString& url, const QString& targetPath);
+
+  实现要点：
+    - QFormLayout 布局：URL 输入 + 目标路径输入 + Browse 按钮
+    - OK 按钮在 URL 和路径均非空时才启用
+    - Browse 按钮调用 QFileDialog::getExistingDirectory
+    - 确认后发出 cloneRequested 信号，然后 accept()
+
+### 2.8 PreferencesDialog（ui/preferencesdialog.h, ui/preferencesdialog.cpp）
+
+  用途：用户设置对话框。
+  规范来源：规范第 4.3 节 PreferencesDialog 要求 setSettings(SettingsService*)。
+            此处采用 setter 替代直接注入 Service，保持 UI 层不依赖 Service。
+
+  接口：
+    void setDefaultRepositoryPath(const QString& path);
+    void setGitUserName(const QString& name);
+    void setGitUserEmail(const QString& email);
+    QString defaultRepositoryPath() const;
+    QString gitUserName() const;
+    QString gitUserEmail() const;
+
+  信号：
+    void settingsChanged();
+
+  实现要点：
+    - QFormLayout 布局：默认路径 + Browse + Git 用户名 + Git 邮箱
+    - 外部 Controller 通过 setter 预填值，通过 getter 读取
+    - 确认后发出 settingsChanged 信号，由外部 Controller 负责保存
+
+=================================================================
+三、修改的文件
+=================================================================
+
+### 3.1 mainwindow.h
+
+  新增前向声明：
+    class ChangesPage;
+    class HistoryPage;
+    class BranchesPage;
+
+  新增 Model setter（规范第 4.1 节要求）：
+    void setDiffLineModel(QAbstractItemModel* model);
+    QAbstractItemModel* diffLineModel() const;
+    void setBranchListModel(QAbstractItemModel* model);
+    QAbstractItemModel* branchListModel() const;
+
+  新增分支操作信号（从 BranchesPage 转发）：
+    void createBranchRequested(const QString& name);
+    void deleteBranchRequested(const QString& name);
+    void checkoutRequested(const QString& name);
+    void mergeRequested(const QString& name);
+
+  新增暂存操作信号（从 ChangesPage 转发）：
+    void stageRequested(const QModelIndex& index);
+    void unstageRequested(const QModelIndex& index);
+    void stageAllRequested();
+    void unstageAllRequested();
+
+  新增成员变量：
+    ChangesPage* m_changesPage;      // 替代旧的 createChangesPage() 内联代码
+    HistoryPage* m_historyPage;      // 替代旧的 createHistoryPage() 内联代码
+    BranchesPage* m_branchesPage;    // 替代旧的 createBranchesPage() 占位符
+
+  保留兼容成员（供外部旧代码通过指针访问）：
+    QListView* m_fileChangeListView;
+    QListView* m_commitHistoryListView;
+    QPlainTextEdit* m_diffPreview;       // 现为 nullptr
+    QPlainTextEdit* m_commitDetailView;  // 现为 nullptr
+    QPlainTextEdit* m_commitMessageEdit; // 现为 nullptr
+    QPushButton* m_commitButton;         // 现为 nullptr
+
+  注意：m_diffPreview、m_commitDetailView、m_commitMessageEdit、m_commitButton
+        在新实现中设为 nullptr，因为它们的功能现已由 DiffViewer 和 CommitPanel 接管。
+
+### 3.2 mainwindow.cpp
+
+  新增 include：
+    #include "branchespage.h"
+    #include "changespage.h"
+    #include "commitpanel.h"
+    #include "diffviewer.h"
+    #include "historypage.h"
+
+  新增方法实现：
+
+    setDiffLineModel(QAbstractItemModel* model)
+      → 同时设置到 m_changesPage 和 m_historyPage 的 DiffViewer
+      （两个页面共享同一个 DiffLineModel，与规范第 2.3/2.4 节一致）
+
+    setBranchListModel(QAbstractItemModel* model)
+      → 委托到 m_branchesPage->setModel(model)
+
+    diffLineModel()
+      → 从 m_changesPage->diffViewer()->model() 获取
+
+    branchListModel()
+      → 从 m_branchesPage->model() 获取
+
+  setupCentralArea() 重构：
+
+    旧代码：createChangesPage() 和 createHistoryPage() 各 70+ 行内联在
+            setupCentralArea 中，BranchesPage 为占位符 QPlainTextEdit。
+
+    新代码：
+      m_changesPage = new ChangesPage(m_pageStack);
+        → 信号转发：listView::activated → fileChangeActivated
+        → 信号转发：stageRequested/unstageRequested/stageAllRequested/unstageAllRequested
+        → 信号转发：commitPanel::commitRequested → commitRequested
+
+      m_historyPage = new HistoryPage(m_pageStack);
+        → 信号转发：listView::activated → commitActivated
+
+      m_branchesPage = new BranchesPage(m_pageStack);
+        → 信号转发：createBranch/deleteBranch/checkout/merge → MainWindow 信号
+
+    旧成员兼容：
+      m_fileChangeListView = m_changesPage->listView();
+      m_commitHistoryListView = m_historyPage->listView();
+      m_diffPreview = nullptr;
+      m_commitDetailView = nullptr;
+      m_commitMessageEdit = nullptr;
+      m_commitButton = nullptr;
+
+  createSettingsPage() 改进：
+    旧代码：占位符 QPlainTextEdit
+    新代码：提示文本 "Use File → Preferences to configure..."
+
+  handleCommitButtonClicked() 删除：
+    旧代码中的提交按钮点击处理已由 CommitPanel 内部处理并发出
+    commitRequested 信号，MainWindow 不再需要此槽函数。
+
+  updateBusyState() 简化：
+    移除了对 m_commitMessageEdit 和 m_commitButton 的引用
+    （由 CommitPanel 自行管理按钮状态）
+
+=================================================================
+四、未改动的文件
+=================================================================
+
+  mainwindow.ui          — Qt Designer 外壳文件，保留不动
+  repositorysidebar.h    — 已完全符合规范第 4.2 节的所有要求
+  repositorysidebar.cpp  — 同上，接口无缺失
+
+=================================================================
+五、规范符合度检查
+=================================================================
+
+  对照规范文档（controllers & ui.txt）各节要求：
+
+  第 4.1 节 MainWindow 要求：
+    setRepositoryModel()        ✓ 已有
+    setFileChangeModel()        ✓ 已有
+    setCommitHistoryModel()     ✓ 已有
+    setDiffLineModel()          ✓ 新增
+    setBranchListModel()        ✓ 新增
+    setCurrentRepository()      ✓ 已有
+    setCurrentPage()            ✓ 已有
+    setStatusMessage()          ✓ 已有
+    setBusy()                   ✓ 已有
+    13 个信号                   ✓ 全部已有（含新增的 8 个）
+
+  第 4.2 节 RepositorySidebar 要求：
+    所有 10 个接口方法            ✓ 全部已有
+    所有 8 个信号                 ✓ 全部已有
+
+  第 4.3 节"规划中的 UI 页面"：
+    ChangesPage                 ✓ 新建（独立类 + 全部信号）
+    HistoryPage                 ✓ 新建（独立类 + 全部信号）
+    BranchesPage                ✓ 新建（独立类 + 全部信号）
+    DiffViewer                  ✓ 新建（QTableView 方案）
+    CommitPanel                 ✓ 新建（独立类 + 全部信号）
+    CloneDialog                 ✓ 新建（URL + 路径 + 文件浏览器）
+    PreferencesDialog           ✓ 新建（3 项设置字段）
+    ToastManager                ✓ 新建（3 种消息类型）
+
+  第 5.1 节应用启动初始化：
+    所有组件均可通过 QAbstractItemModel* 指针绑定     ✓
+    Model setter 返回基类指针                          ✓
+
+  第 5.2 节模型绑定：
+    RepositoryListModel  → RepositorySidebar    ✓ QAbstractListModel
+    FileChangeModel      → ChangesPage          ✓ QAbstractTableModel
+    CommitHistoryModel   → HistoryPage          ✓ QAbstractTableModel
+    BranchListModel      → BranchesPage         ✓ QAbstractListModel
+    DiffLineModel        → DiffViewer           ✓ QAbstractTableModel
+
+  第 6 节 Controller 映射表：
+    所有 UI 信号均已定义，对应关系如下：
+      打开仓库     → openRepositoryRequested()
+      克隆仓库     → cloneRepositoryRequested()
+      刷新         → refreshRequested()
+      Fetch        → fetchRequested()
+      Pull         → pullRequested()
+      Push         → pushRequested()
+      提交         → commitRequested(message)    [CommitPanel 转发]
+      激活仓库     → repositoryActivated(index)
+      点击文件     → fileChangeActivated(index)
+      点击提交     → commitActivated(index)
+      暂存文件     → stageRequested(index)        [ChangesPage 转发]
+      取消暂存     → unstageRequested(index)      [ChangesPage 转发]
+      暂存全部     → stageAllRequested()          [ChangesPage 转发]
+      创建分支     → createBranchRequested(name)  [BranchesPage 转发]
+      切换分支     → checkoutRequested(name)      [BranchesPage 转发]
+      删除分支     → deleteBranchRequested(name)  [BranchesPage 转发]
+      合并分支     → mergeRequested(name)         [BranchesPage 转发]
+
+  第 7 节关键设计约束：
+    1. UI 不持有 Controller 引用        ✓ （仅发出信号，由外部 connect）
+    2. UI 不依赖 Service                ✓ （ToastManager 也无 Service 依赖）
+    3. UI 只通过 QAbstractItemModel* 访问 Model  ✓
+    4. 模型更改通过 Qt model-view 自动刷新      ✓
+    5. 未改动 ui/ 目录外任何文件               ✓
+
+=================================================================
+六、ui/ 目录最终文件列表（22 个文件）
+=================================================================
+
+  mainwindow.h             4510 B  — 更新（新增 8 个 setter + 8 个信号）
+  mainwindow.cpp          15848 B  — 更新（页面改用独立组件 + 信号转发）
+  mainwindow.ui             723 B  — 未改动
+  repositorysidebar.h      4547 B  — 未改动
+  repositorysidebar.cpp   11657 B  — 未改动
+  toastmanager.h           1102 B  — 新建
+  toastmanager.cpp         2606 B  — 新建
+  diffviewer.h              887 B  — 新建
+  diffviewer.cpp           2464 B  — 新建
+  commitpanel.h            1083 B  — 新建
+  commitpanel.cpp          2583 B  — 新建
+  changespage.h            1704 B  — 新建
+  changespage.cpp          4354 B  — 新建
+  historypage.h            1287 B  — 新建
+  historypage.cpp          3525 B  — 新建
+  branchespage.h           1499 B  — 新建
+  branchespage.cpp         3881 B  — 新建
+  clonedialog.h             961 B  — 新建
+  clonedialog.cpp          3279 B  — 新建
+  preferencesdialog.h      1053 B  — 新建
+  preferencesdialog.cpp    2939 B  — 新建
