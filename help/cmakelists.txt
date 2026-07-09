@@ -11,6 +11,7 @@ qt_add_executable(RepoMind
     src/ui/mainwindow.cpp
     src/ui/mainwindow.h
     src/ui/mainwindow.ui
+    src/domain/gittypes.h src/domain/gittypes.cpp
     src/domain/repository.h src/domain/repository.cpp
     src/domain/commit.h src/domain/commit.cpp
     src/domain/branch.h src/domain/branch.cpp
@@ -35,13 +36,18 @@ qt_add_executable(RepoMind
     src/ui/repositorysidebar.h src/ui/repositorysidebar.cpp
     src/infrastructure/error.h src/infrastructure/error.cpp
     src/infrastructure/result.cpp
+    src/controllers/maincontroller.h src/controllers/maincontroller.cpp
+    src/controllers/repositorycontroller.h src/controllers/repositorycontroller.cpp
+    src/controllers/changescontroller.h src/controllers/changescontroller.cpp
+    src/controllers/historycontroller.h src/controllers/historycontroller.cpp
+    src/controllers/branchcontroller.h src/controllers/branchcontroller.cpp
+    src/controllers/synccontroller.h src/controllers/synccontroller.cpp
     src/test/gitcommandexecutortest.h src/test/gitcommandexecutortest.cpp
     src/test/diffparsetest.h src/test/diffparsetest.cpp
     src/test/BranchServiceTest.h src/test/BranchServiceTest.cpp
     src/test/RepositoryServiceTest.h src/test/RepositoryServiceTest.cpp
     src/test/SettingServiceTest.h src/test/SettingServiceTest.cpp
     src/test/SyncServiceTest.h src/test/SyncServiceTest.cpp
-    src/domain/gittypes.h src/domain/gittypes.cpp
 )
 
 target_include_directories(RepoMind PRIVATE
