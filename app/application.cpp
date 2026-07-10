@@ -703,6 +703,8 @@ void Application::connectControllerSignals()
     QObject::connect(m_appContext->stashController(), &StashController::stashDiffLoaded,
                      window, [this](bool success, int /*stashIndex*/, const QString& errorMessage) {
         if (success) {
+            // 刷新工作区变更列表，确保 Changes 页面显示最新状态
+            m_appContext->changesController()->refreshChanges(currentRepositoryPath());
             // 切换到 Changes 页面，以便用户能在 DiffViewer 中看到已加载的 diff
             m_mainWindow->setCurrentPage(MainWindow::ChangesPageIdx);
             showInfo(QStringLiteral("Stash diff loaded."));
