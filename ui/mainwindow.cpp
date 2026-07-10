@@ -5,6 +5,7 @@
 #include "diffviewer.h"
 #include "historypage.h"
 #include "repositorysidebar.h"
+#include "RemoteSettingsPage.h"
 #include "StashPage.h"
 
 #include <QAbstractItemModel>
@@ -74,6 +75,7 @@ MainWindow::MainWindow(QWidget* parent)
     m_historyPage(nullptr),
     m_branchesPage(nullptr),
     m_stashPage(nullptr),
+    m_remoteSettingsPage(nullptr),
     m_fileChangeListView(nullptr),
     m_commitHistoryListView(nullptr),
     m_diffPreview(nullptr),
@@ -155,6 +157,18 @@ void MainWindow::setStashListModel(QAbstractItemModel* model)
 QAbstractItemModel* MainWindow::stashListModel() const
 {
     return m_stashPage->model();
+}
+
+void MainWindow::setRemoteListModel(QAbstractItemModel* model)
+{
+    if (m_remoteSettingsPage) {
+        m_remoteSettingsPage->setModel(model);
+    }
+}
+
+QAbstractItemModel* MainWindow::remoteListModel() const
+{
+    return m_remoteSettingsPage ? m_remoteSettingsPage->model() : nullptr;
 }
 
 // ========== 仓库信息 ==========
@@ -380,6 +394,7 @@ void MainWindow::setupCentralArea()
     m_pageTabs->addTab(tr("History"));
     m_pageTabs->addTab(tr("Branches"));
     m_pageTabs->addTab(tr("Stashes"));
+    m_pageTabs->addTab(tr("Remotes"));
     m_pageTabs->addTab(tr("Settings"));
 
     // ---- 使用独立页面组件 ----
@@ -396,6 +411,9 @@ void MainWindow::setupCentralArea()
 
     m_stashPage = new StashPage(m_pageStack);
     m_pageStack->addWidget(m_stashPage);
+
+    m_remoteSettingsPage = new RemoteSettingsPage(m_pageStack);
+    m_pageStack->addWidget(m_remoteSettingsPage);
 
     m_pageStack->addWidget(createSettingsPage());
 
@@ -468,6 +486,16 @@ void MainWindow::setupCentralArea()
             this, &MainWindow::showStashDiffRequested);
     connect(m_stashPage, &StashPage::refreshRequested,
             this, &MainWindow::refreshRequested);
+
+    // RemoteSettingsPage → MainWindow
+    connect(m_remoteSettingsPage, &RemoteSettingsPage::addRequested,
+            this, &MainWindow::addRemoteRequested);
+    connect(m_remoteSettingsPage, &RemoteSettingsPage::removeRequested,
+            this, &MainWindow::removeRemoteRequested);
+    connect(m_remoteSettingsPage, &RemoteSettingsPage::renameRequested,
+            this, &MainWindow::renameRemoteRequested);
+    connect(m_remoteSettingsPage, &RemoteSettingsPage::setUrlRequested,
+            this, &MainWindow::setRemoteUrlRequested);
 }
 
 void MainWindow::setupStatusBar()

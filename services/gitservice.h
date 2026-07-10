@@ -6,6 +6,7 @@
 #include "domain/diff.h"
 #include "domain/filechange.h"
 #include "domain/repository.h"
+#include "domain/Remote.h"
 #include "domain/Stash.h"
 #include "infrastructure/gitcommandexecutor.h"
 #include "infrastructure/result.h"
@@ -135,6 +136,19 @@ public:
     // 移除一个 remote
     Result<void> removeRemote(const QString& repoPath,
                               const QString& name) const;
+
+    // 获取 remote 详细信息列表（名称、fetch URL、push URL）
+    Result<std::vector<Remote>> remoteDetails(const QString& repoPath) const;
+
+    // 重命名 remote
+    Result<void> renameRemote(const QString& repoPath,
+                              const QString& oldName,
+                              const QString& newName) const;
+
+    // 修改 remote URL
+    Result<void> setRemoteUrl(const QString& repoPath,
+                              const QString& name,
+                              const QString& url) const;
 
     // --- Stash 管理 ---
 

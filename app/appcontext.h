@@ -12,6 +12,9 @@ class BranchController;
 class BranchListModel;
 class BranchService;
 class ChangesController;
+class RemoteController;
+class RemoteListModel;
+class RemoteService;
 class StashController;
 class StashListModel;
 class StashService;
@@ -67,6 +70,7 @@ public:
     RepositoryService* repositoryService() const;
     BranchService* branchService() const;
     StashService* stashService() const;
+    RemoteService* remoteService() const;
     SyncService* syncService() const;
 
     // 返回仓库列表模型；初始化前可能为空
@@ -80,6 +84,7 @@ public:
     CommitHistoryModel* commitHistoryModel() const;
     BranchListModel* branchListModel() const;
     StashListModel* stashListModel() const;
+    RemoteListModel* remoteListModel() const;
 
     MainController* mainController() const;
     RepositoryController* repositoryController() const;
@@ -87,6 +92,7 @@ public:
     HistoryController* historyController() const;
     BranchController* branchController() const;
     StashController* stashController() const;
+    RemoteController* remoteController() const;
     SyncController* syncController() const;
 
     // 返回当前主窗口；未设置时为空
@@ -163,6 +169,7 @@ private:
     std::unique_ptr<RepositoryService> m_repositoryService;
     std::unique_ptr<BranchService> m_branchService;
     std::unique_ptr<StashService> m_stashService;
+    std::unique_ptr<RemoteService> m_remoteService;
     std::unique_ptr<SyncService> m_syncService;
 
     // 最近仓库列表模型
@@ -176,6 +183,7 @@ private:
     std::unique_ptr<CommitHistoryModel> m_commitHistoryModel;
     std::unique_ptr<BranchListModel> m_branchListModel;
     std::unique_ptr<StashListModel> m_stashListModel;
+    std::unique_ptr<RemoteListModel> m_remoteListModel;
 
     std::unique_ptr<MainController> m_mainController;
     std::unique_ptr<RepositoryController> m_repositoryController;
@@ -183,6 +191,7 @@ private:
     std::unique_ptr<HistoryController> m_historyController;
     std::unique_ptr<BranchController> m_branchController;
     std::unique_ptr<StashController> m_stashController;
+    std::unique_ptr<RemoteController> m_remoteController;
     std::unique_ptr<SyncController> m_syncController;
 
     // 当前主窗口指针，上下文不负责释放

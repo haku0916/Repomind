@@ -22,6 +22,7 @@ class ChangesPage;
 class HistoryPage;
 class BranchesPage;
 class StashPage;
+class RemoteSettingsPage;
 
 class MainWindow : public QMainWindow
 {
@@ -34,6 +35,7 @@ public:
         HistoryPageIdx,
         BranchesPageIdx,
         StashesPageIdx,
+        RemotesPageIdx,
         SettingsPageIdx
     };
     Q_ENUM(Page)
@@ -66,6 +68,10 @@ public:
     // 设置 stash 列表模型
     void setStashListModel(QAbstractItemModel* model);
     QAbstractItemModel* stashListModel() const;
+
+    // 设置 remote 列表模型
+    void setRemoteListModel(QAbstractItemModel* model);
+    QAbstractItemModel* remoteListModel() const;
 
     // -- 仓库信息 --
 
@@ -115,6 +121,12 @@ signals:
     void applyStashRequested(int index);
     void dropStashRequested(int index);
     void showStashDiffRequested(int index);
+
+    // Remote 操作（从 RemoteSettingsPage 转发）
+    void addRemoteRequested(const QString& name, const QString& url);
+    void removeRemoteRequested(const QString& name);
+    void renameRemoteRequested(const QString& oldName, const QString& newName);
+    void setRemoteUrlRequested(const QString& name, const QString& url);
 
     // 暂存操作（从 ChangesPage 转发）
     void stageRequested(const QModelIndex& index);
@@ -174,6 +186,7 @@ private:
     HistoryPage* m_historyPage;
     BranchesPage* m_branchesPage;
     StashPage* m_stashPage;
+    RemoteSettingsPage* m_remoteSettingsPage;
 
     // 兼容引用（旧代码使用的成员）
     QListView* m_fileChangeListView;

@@ -6,6 +6,7 @@
 #include "controllers/historycontroller.h"
 #include "controllers/maincontroller.h"
 #include "controllers/repositorycontroller.h"
+#include "controllers/RemoteController.h"
 #include "controllers/StashController.h"
 #include "controllers/synccontroller.h"
 #include "domain/commit.h"
@@ -17,6 +18,7 @@
 #include "models/difflinemodel.h"
 #include "models/filechangemodel.h"
 #include "models/repositorylistmodel.h"
+#include "models/RemoteListModel.h"
 #include "models/StashListModel.h"
 #include "services/settingsservice.h"
 #include "ui/clonedialog.h"
@@ -277,6 +279,7 @@ void Application::bindMainWindowModels()
     m_mainWindow->setCommitHistoryModel(m_appContext->commitHistoryModel());
     m_mainWindow->setBranchListModel(m_appContext->branchListModel());
     m_mainWindow->setStashListModel(m_appContext->stashListModel());
+    m_mainWindow->setRemoteListModel(m_appContext->remoteListModel());
 }
 
 void Application::connectMainWindowSignals()
@@ -572,6 +575,55 @@ void Application::connectMainWindowSignals()
         showInfo(QStringLiteral("Loading stash diff..."));
         m_appContext->stashController()->showStashDiff(currentRepositoryPath(), index);
     });
+
+    // ---- Remote 操作 ----
+    QObject::connect(window, &MainWindow::addRemoteRequested, window, [this](const QString& name, const QString& url) {
+        if (!ensureCurrentRepository(QStringLiteral("Add remote"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Adding remote..."));
+        const auto result = m_appContext->remoteController()->addRemote(currentRepositoryPath(), name, url);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Add remote"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::removeRemoteRequested, window, [this](const QString& name) {
+        if (!ensureCurrentRepository(QStringLiteral("Remove remote"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Removing remote..."));
+        const auto result = m_appContext->remoteController()->removeRemote(currentRepositoryPath(), name);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Remove remote"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::renameRemoteRequested, window, [this](const QString& oldName, const QString& newName) {
+        if (!ensureCurrentRepository(QStringLiteral("Rename remote"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Renaming remote..."));
+        const auto result = m_appContext->remoteController()->renameRemote(currentRepositoryPath(), oldName, newName);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Rename remote"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::setRemoteUrlRequested, window, [this](const QString& name, const QString& url) {
+        if (!ensureCurrentRepository(QStringLiteral("Set remote URL"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Updating remote URL..."));
+        const auto result = m_appContext->remoteController()->setRemoteUrl(currentRepositoryPath(), name, url);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Set remote URL"), result.errorMessage());
+        }
+    });
 }
 
 void Application::connectControllerSignals()
@@ -710,6 +762,23 @@ void Application::connectControllerSignals()
             showInfo(QStringLiteral("Stash diff loaded."));
         } else {
             showError(QStringLiteral("Show stash diff"), errorMessage);
+        }
+    });
+
+    // ---- Remote 控制器信号 ----
+    QObject::connect(m_appContext->remoteController(), &RemoteController::remotesLoaded,
+                     window, [this](bool success, const QString& errorMessage) {
+        if (!success) {
+            showError(QStringLiteral("Load remotes"), errorMessage);
+        }
+    });
+
+    QObject::connect(m_appContext->remoteController(), &RemoteController::operationFinished,
+                     window, [this](const QString& operation, bool success, const QString& errorMessage) {
+        if (success) {
+            showInfo(QStringLiteral("Remote operation completed."));
+        } else {
+            showError(operation, errorMessage);
         }
     });
 }

@@ -115,6 +115,19 @@ public:
     // 显示指定索引的 stash diff 原始文本
     Result<QString> stashDiff(const QString& repositoryPath, int index) const;
 
+    // 获取 remote 详细列表原始文本（git remote -v）
+    Result<QString> remoteVerbose(const QString& repositoryPath) const;
+
+    // 重命名 remote（git remote rename <old> <new>）
+    Result<void> remoteRename(const QString& repositoryPath,
+                              const QString& oldName,
+                              const QString& newName) const;
+
+    // 修改 remote URL（git remote set-url <name> <url>）
+    Result<void> remoteSetUrl(const QString& repositoryPath,
+                              const QString& name,
+                              const QString& url) const;
+
 private:
     // git 可执行文件路径
     QString m_gitExecutablePath;

@@ -581,3 +581,75 @@ Result<QString> GitCommandExecutor::stashDiff(const QString& repositoryPath, int
 
     return Result<QString>::success(result.value().standardOutput);
 }
+
+Result<QString> GitCommandExecutor::remoteVerbose(const QString& repositoryPath) const
+{
+    const QStringList arguments =
+        QStringList() << QStringLiteral("remote") << QStringLiteral("-v");
+    const Result<CommandResult> result = run(arguments, repositoryPath);
+
+    if (result.isFailure()) {
+        return Result<QString>::failure(result.error());
+    }
+
+    if (!result.value().isSuccess()) {
+        return Result<QString>::failure(
+            gitCommandError(result.value(),
+                            QStringLiteral("remoteVerbose"),
+                            repositoryPath,
+                            arguments));
+    }
+
+    return Result<QString>::success(result.value().standardOutput);
+}
+
+Result<void> GitCommandExecutor::remoteRename(const QString& repositoryPath,
+                                              const QString& oldName,
+                                              const QString& newName) const
+{
+    const QStringList arguments =
+        QStringList() << QStringLiteral("remote") << QStringLiteral("rename")
+                      << oldName.trimmed() << newName.trimmed();
+    const Result<CommandResult> result = run(arguments, repositoryPath);
+
+    if (result.isFailure()) {
+        return Result<void>::failure(result.error());
+    }
+
+    if (!result.value().isSuccess()) {
+        return Result<void>::failure(
+            gitCommandError(result.value(),
+                            QStringLiteral("remoteRename"),
+                            repositoryPath,
+                            arguments)
+                .withContextValue(QStringLiteral("oldName"), oldName.trimmed())
+                .withContextValue(QStringLiteral("newName"), newName.trimmed()));
+    }
+
+    return Result<void>::success();
+}
+
+Result<void> GitCommandExecutor::remoteSetUrl(const QString& repositoryPath,
+                                              const QString& name,
+                                              const QString& url) const
+{
+    const QStringList arguments =
+        QStringList() << QStringLiteral("remote") << QStringLiteral("set-url")
+                      << name.trimmed() << url.trimmed();
+    const Result<CommandResult> result = run(arguments, repositoryPath);
+
+    if (result.isFailure()) {
+        return Result<void>::failure(result.error());
+    }
+
+    if (!result.value().isSuccess()) {
+        return Result<void>::failure(
+            gitCommandError(result.value(),
+                            QStringLiteral("remoteSetUrl"),
+                            repositoryPath,
+                            arguments)
+                .withContextValue(QStringLiteral("remoteName"), name.trimmed()));
+    }
+
+    return Result<void>::success();
+}
