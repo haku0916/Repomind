@@ -157,7 +157,6 @@ void MainWindow::setStashListModel(QAbstractItemModel* model)
 QAbstractItemModel* MainWindow::stashListModel() const
 {
     return m_stashPage->model();
-=======
 }
 
 ChangesPage* MainWindow::changesPage() const

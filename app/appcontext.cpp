@@ -525,7 +525,9 @@ void AppContext::createDefaultObjects()
         m_stashController = std::make_unique<StashController>(
             m_stashService.get(),
             m_stashListModel.get(),
-            m_diffLineModel.get(),
+            m_diffLineModel.get()
+            );
+    }
     // Merge / Rebase 服务（需要在 BranchController 之前创建以进行注入）
     if (!m_mergeService) {
         m_mergeService = std::make_unique<MergeService>(m_gitService.get());
