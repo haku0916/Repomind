@@ -114,6 +114,7 @@ signals:
     void saveStashRequested(const QString& message);
     void applyStashRequested(int index);
     void dropStashRequested(int index);
+    void showStashDiffRequested(int index);
 
     // 暂存操作（从 ChangesPage 转发）
     void stageRequested(const QModelIndex& index);

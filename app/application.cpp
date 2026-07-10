@@ -563,6 +563,15 @@ void Application::connectMainWindowSignals()
             showError(QStringLiteral("Drop stash"), result.errorMessage());
         }
     });
+
+    QObject::connect(window, &MainWindow::showStashDiffRequested, window, [this](int index) {
+        if (!ensureCurrentRepository(QStringLiteral("Show stash diff"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Loading stash diff..."));
+        m_appContext->stashController()->showStashDiff(currentRepositoryPath(), index);
+    });
 }
 
 void Application::connectControllerSignals()
@@ -688,6 +697,17 @@ void Application::connectControllerSignals()
             refreshCurrentRepositoryHeader();
         } else {
             showError(operation, errorMessage);
+        }
+    });
+
+    QObject::connect(m_appContext->stashController(), &StashController::stashDiffLoaded,
+                     window, [this](bool success, int /*stashIndex*/, const QString& errorMessage) {
+        if (success) {
+            // 切换到 Changes 页面，以便用户能在 DiffViewer 中看到已加载的 diff
+            m_mainWindow->setCurrentPage(MainWindow::ChangesPageIdx);
+            showInfo(QStringLiteral("Stash diff loaded."));
+        } else {
+            showError(QStringLiteral("Show stash diff"), errorMessage);
         }
     });
 }

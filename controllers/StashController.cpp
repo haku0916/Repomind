@@ -1,15 +1,19 @@
 #include "StashController.h"
 
 #include "domain/Stash.h"
+#include "domain/diff.h"
+#include "models/difflinemodel.h"
 #include "models/StashListModel.h"
 #include "services/StashService.h"
 
 StashController::StashController(StashService* stashService,
                                  StashListModel* stashListModel,
+                                 DiffLineModel* diffLineModel,
                                  QObject* parent)
     : QObject(parent),
     m_stashService(stashService),
-    m_stashListModel(stashListModel)
+    m_stashListModel(stashListModel),
+    m_diffLineModel(diffLineModel)
 {
 }
 
@@ -102,6 +106,28 @@ Result<void> StashController::dropStash(const QString& repoPath, int index)
 
     emit operationFinished(QStringLiteral("dropStash"), true, QString());
     return Result<void>::success();
+}
+
+void StashController::showStashDiff(const QString& repoPath, int index)
+{
+    if (!m_stashService) {
+        emit stashDiffLoaded(false, index, QStringLiteral("Stash service is not available."));
+        return;
+    }
+
+    const Result<Diff> result = m_stashService->diff(repoPath, index);
+
+    if (result.isFailure()) {
+        emit stashDiffLoaded(false, index, result.errorMessage());
+        emit errorOccurred(QStringLiteral("showStashDiff"), result.errorMessage());
+        return;
+    }
+
+    if (m_diffLineModel) {
+        m_diffLineModel->setDiff(result.value());
+    }
+
+    emit stashDiffLoaded(true, index, QString());
 }
 
 StashListModel* StashController::stashListModel() const

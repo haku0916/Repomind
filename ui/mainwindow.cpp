@@ -464,6 +464,8 @@ void MainWindow::setupCentralArea()
             this, &MainWindow::applyStashRequested);
     connect(m_stashPage, &StashPage::dropStashRequested,
             this, &MainWindow::dropStashRequested);
+    connect(m_stashPage, &StashPage::showDiffRequested,
+            this, &MainWindow::showStashDiffRequested);
     connect(m_stashPage, &StashPage::refreshRequested,
             this, &MainWindow::refreshRequested);
 }

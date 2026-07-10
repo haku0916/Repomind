@@ -111,12 +111,16 @@ void StashPage::handleContextMenu(const QPoint& pos)
     const int stashIndex = index.data(StashListModel::IndexRole).toInt();
 
     QMenu menu(this);
+    QAction* diffAction = menu.addAction(tr("Show Diff"));
+    menu.addSeparator();
     QAction* applyAction = menu.addAction(tr("Apply"));
     menu.addSeparator();
     QAction* dropAction = menu.addAction(tr("Drop"));
 
     QAction* chosenAction = menu.exec(m_stashListView->viewport()->mapToGlobal(pos));
-    if (chosenAction == applyAction) {
+    if (chosenAction == diffAction) {
+        emit showDiffRequested(stashIndex);
+    } else if (chosenAction == applyAction) {
         emit applyStashRequested(stashIndex);
     } else if (chosenAction == dropAction) {
         emit dropStashRequested(stashIndex);

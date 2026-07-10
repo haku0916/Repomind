@@ -449,6 +449,7 @@ void AppContext::createDefaultObjects()
         m_stashController = std::make_unique<StashController>(
             m_stashService.get(),
             m_stashListModel.get(),
+            m_diffLineModel.get(),
             this);
     }
 
