@@ -119,6 +119,8 @@ void BranchesPage::handleContextMenu(const QPoint& pos)
     QAction* checkoutAction = menu.addAction(tr("Checkout"));
     menu.addSeparator();
     QAction* mergeAction = menu.addAction(tr("Merge into current"));
+    QAction* rebaseAction = menu.addAction(tr("Rebase current onto..."));
+    menu.addSeparator();
     QAction* deleteAction = menu.addAction(tr("Delete"));
 
     QAction* chosenAction = menu.exec(m_branchListView->viewport()->mapToGlobal(pos));
@@ -126,6 +128,8 @@ void BranchesPage::handleContextMenu(const QPoint& pos)
         emit checkoutRequested(branchName);
     } else if (chosenAction == mergeAction) {
         emit mergeRequested(branchName);
+    } else if (chosenAction == rebaseAction) {
+        emit rebaseRequested(branchName);
     } else if (chosenAction == deleteAction) {
         emit deleteBranchRequested(branchName);
     }

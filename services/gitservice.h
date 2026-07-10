@@ -3,8 +3,10 @@
 
 #include "domain/branch.h"
 #include "domain/commit.h"
+#include "domain/ConflictFile.h"
 #include "domain/diff.h"
 #include "domain/filechange.h"
+#include "domain/GitOperationResult.h"
 #include "domain/repository.h"
 #include "domain/Stash.h"
 #include "infrastructure/gitcommandexecutor.h"
@@ -113,9 +115,68 @@ public:
                               const QString& branchName,
                               bool force = false) const;
 
-    // 将指定分支合并到当前分支
+    // 将指定分支合并到当前分支（基础版，不返回详细结果）
     Result<void> merge(const QString& repoPath,
                        const QString& branchName) const;
+
+    // 将指定分支合并到当前分支（增强版，返回含冲突信息的操作结果）
+    Result<GitOperationResult> mergeBranch(const QString& repoPath,
+                                           const QString& branchName) const;
+
+    // 将当前分支变基到目标分支
+    Result<GitOperationResult> rebaseBranch(const QString& repoPath,
+                                            const QString& branchName) const;
+
+    // 中止正在进行的合并
+    Result<void> abortMerge(const QString& repoPath) const;
+
+    // 继续变基（冲突解决后）
+    Result<void> continueRebase(const QString& repoPath) const;
+
+    // 中止正在进行的变基
+    Result<void> abortRebase(const QString& repoPath) const;
+
+    // --- 仓库状态检测 ---
+
+    // 检查是否处于合并状态（.git/MERGE_HEAD 存在）
+    Result<bool> isMerging(const QString& repoPath) const;
+
+    // 检查是否处于变基状态
+    Result<bool> isRebasing(const QString& repoPath) const;
+
+    // 检查工作区是否干净
+    Result<bool> isWorkingTreeClean(const QString& repoPath) const;
+
+    // --- 冲突检测（Phase 3） ---
+
+    Result<bool> hasConflicts(const QString& repoPath) const;
+
+    Result<std::vector<ConflictFile>> listConflictFiles(
+        const QString& repoPath) const;
+
+    Result<void> markResolved(const QString& repoPath,
+                              const QString& filePath) const;
+
+    Result<void> checkoutOurs(const QString& repoPath,
+                              const QString& filePath) const;
+
+    Result<void> checkoutTheirs(const QString& repoPath,
+                                const QString& filePath) const;
+
+    // --- 三方合并工具（Phase 4） ---
+
+    Result<QString> readOursFile(const QString& repoPath,
+                                  const QString& filePath) const;
+
+    Result<QString> readTheirsFile(const QString& repoPath,
+                                    const QString& filePath) const;
+
+    Result<QString> readBaseFile(const QString& repoPath,
+                                  const QString& filePath) const;
+
+    Result<void> writeResolvedFile(const QString& repoPath,
+                                    const QString& filePath,
+                                    const QString& content) const;
 
     // 重命名分支
     Result<void> renameBranch(const QString& repoPath,

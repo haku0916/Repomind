@@ -19,6 +19,7 @@ class QWidget;
 // 子组件（前向声明）
 class RepositorySidebar;
 class ChangesPage;
+class ConflictPage;
 class HistoryPage;
 class BranchesPage;
 class StashPage;
@@ -34,6 +35,7 @@ public:
         HistoryPageIdx,
         BranchesPageIdx,
         StashesPageIdx,
+        ConflictPageIdx,
         SettingsPageIdx
     };
     Q_ENUM(Page)
@@ -66,12 +68,17 @@ public:
     // 设置 stash 列表模型
     void setStashListModel(QAbstractItemModel* model);
     QAbstractItemModel* stashListModel() const;
+    // -- 子页面访问（供 Application 层使用） --
+
+    ChangesPage* changesPage() const;
+    ConflictPage* conflictPage() const;
 
     // -- 仓库信息 --
 
     void setCurrentRepository(const QString& name,
                               const QString& path = QString(),
-                              const QString& branch = QString());
+                              const QString& branch = QString(),
+                              const QString& stateHint = QString());
     QString currentRepositoryName() const;
     QString currentRepositoryPath() const;
 
@@ -109,6 +116,7 @@ signals:
     void deleteBranchRequested(const QString& name);
     void checkoutRequested(const QString& name);
     void mergeRequested(const QString& name);
+    void rebaseRequested(const QString& name);
 
     // Stash 操作（从 StashPage 转发）
     void saveStashRequested(const QString& message);
@@ -171,6 +179,7 @@ private:
 
     // 页面实例（新组件）
     ChangesPage* m_changesPage;
+    ConflictPage* m_conflictPage;
     HistoryPage* m_historyPage;
     BranchesPage* m_branchesPage;
     StashPage* m_stashPage;

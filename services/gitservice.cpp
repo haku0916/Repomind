@@ -5,7 +5,10 @@
 #include <QDateTime>
 #include <QDir>
 #include <QRegularExpression>
+#include <QFile>
+#include <QFileInfo>
 #include <QStringList>
+#include <QTextStream>
 #include <utility>
 namespace {
 const QChar FieldSeparator(0x1f);
@@ -26,6 +29,72 @@ Result<void> toVoidResult(const Result<GitCommandExecutor::CommandResult>& resul
     }
 
     return Result<void>::success();
+}
+
+// 解析 merge/rebase 命令输出，构造 GitOperationResult
+GitOperationResult parseMergeRebaseOutput(
+    const GitCommandExecutor::CommandResult& cmdResult,
+    const QString& operationType,
+    const QString& targetBranch)
+{
+    GitOperationResult opResult;
+    opResult.operationType = operationType;
+    opResult.targetBranch = targetBranch;
+    opResult.rawOutput = cmdResult.standardOutput;
+    opResult.rawError = cmdResult.standardError;
+
+    if (cmdResult.isSuccess()) {
+        opResult.success = true;
+        opResult.hasConflicts = false;
+
+        // 提取摘要信息：取第一行非空输出作为 message
+        const QStringList lines = cmdResult.standardOutput.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        if (!lines.isEmpty()) {
+            opResult.message = lines.first().trimmed();
+        }
+    } else {
+        // 检查是否因冲突而失败
+        const QString combined = cmdResult.standardOutput + QLatin1Char('\n') + cmdResult.standardError;
+        if (combined.contains(QStringLiteral("CONFLICT"), Qt::CaseInsensitive)
+            || combined.contains(QStringLiteral("conflict"), Qt::CaseInsensitive)) {
+            opResult.success = false;
+            opResult.hasConflicts = true;
+            opResult.message = QStringLiteral("CONFLICT: 合并冲突，需要手动解决");
+        } else if (combined.contains(QStringLiteral("Automatic merge failed"), Qt::CaseInsensitive)) {
+            opResult.success = false;
+            opResult.hasConflicts = true;
+            opResult.message = QStringLiteral("自动合并失败，请手动解决冲突");
+        } else {
+            opResult.success = false;
+            opResult.hasConflicts = false;
+            // 提取错误信息
+            if (!cmdResult.standardError.trimmed().isEmpty()) {
+                opResult.message = cmdResult.standardError.trimmed();
+            } else {
+                opResult.message = cmdResult.standardOutput.trimmed();
+            }
+        }
+    }
+
+    return opResult;
+}
+
+// 获取冲突文件列表（通过 git diff --name-only --diff-filter=U）
+QStringList fetchConflictFiles(const GitCommandExecutor& executor,
+                                const QString& repoPath)
+{
+    const Result<GitCommandExecutor::CommandResult> result = executor.run(
+        QStringList() << QStringLiteral("diff")
+                      << QStringLiteral("--name-only")
+                      << QStringLiteral("--diff-filter=U"),
+        repoPath);
+
+    if (result.isFailure() || !result.value().isSuccess()) {
+        return {};
+    }
+
+    return result.value().standardOutput
+        .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
 }
 
 QDateTime parseDateTime(const QString& value)
@@ -610,6 +679,292 @@ Result<void> GitService::renameBranch(const QString& repoPath,
                       << cleanOldName
                       << cleanNewName,
         repoPath));
+}
+
+// ============================================================================
+// Merge / Rebase 增强接口
+// ============================================================================
+
+Result<GitOperationResult> GitService::mergeBranch(const QString& repoPath,
+                                                    const QString& branchName) const
+{
+    const QString cleanName = branchName.trimmed();
+
+    if (cleanName.isEmpty()) {
+        return Result<GitOperationResult>::failure(
+            QStringLiteral("Branch name cannot be empty."));
+    }
+
+    const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
+        QStringList() << QStringLiteral("merge") << cleanName, repoPath);
+
+    if (result.isFailure()) {
+        return Result<GitOperationResult>::failure(result.errorMessage());
+    }
+
+    GitOperationResult opResult = parseMergeRebaseOutput(
+        result.value(), QStringLiteral("merge"), cleanName);
+
+    // 如果发生冲突，获取冲突文件列表
+    if (opResult.hasConflicts) {
+        opResult.conflictFiles = fetchConflictFiles(m_executor, repoPath);
+    }
+
+    return Result<GitOperationResult>::success(opResult);
+}
+
+Result<GitOperationResult> GitService::rebaseBranch(const QString& repoPath,
+                                                     const QString& branchName) const
+{
+    const QString cleanName = branchName.trimmed();
+
+    if (cleanName.isEmpty()) {
+        return Result<GitOperationResult>::failure(
+            QStringLiteral("Branch name cannot be empty."));
+    }
+
+    const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
+        QStringList() << QStringLiteral("rebase") << cleanName, repoPath);
+
+    if (result.isFailure()) {
+        return Result<GitOperationResult>::failure(result.errorMessage());
+    }
+
+    GitOperationResult opResult = parseMergeRebaseOutput(
+        result.value(), QStringLiteral("rebase"), cleanName);
+
+    // 如果发生冲突，获取冲突文件列表
+    if (opResult.hasConflicts) {
+        opResult.conflictFiles = fetchConflictFiles(m_executor, repoPath);
+    }
+
+    return Result<GitOperationResult>::success(opResult);
+}
+
+Result<void> GitService::abortMerge(const QString& repoPath) const
+{
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("merge") << QStringLiteral("--abort"), repoPath));
+}
+
+Result<void> GitService::continueRebase(const QString& repoPath) const
+{
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("rebase") << QStringLiteral("--continue"), repoPath));
+}
+
+Result<void> GitService::abortRebase(const QString& repoPath) const
+{
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("rebase") << QStringLiteral("--abort"), repoPath));
+}
+
+// ============================================================================
+// 仓库状态检测
+// ============================================================================
+
+Result<bool> GitService::isMerging(const QString& repoPath) const
+{
+    const Result<GitCommandExecutor::CommandResult> rootResult = m_executor.run(
+        QStringList() << QStringLiteral("rev-parse")
+                      << QStringLiteral("--show-toplevel"),
+        repoPath);
+
+    if (rootResult.isFailure() || !rootResult.value().isSuccess()) {
+        return Result<bool>::failure(
+            QStringLiteral("Cannot determine repository root."));
+    }
+
+    const QString gitDir = rootResult.value().standardOutput.trimmed();
+    const QString mergeHeadPath = gitDir + QStringLiteral("/.git/MERGE_HEAD");
+
+    return Result<bool>::success(QFileInfo::exists(mergeHeadPath));
+}
+
+Result<bool> GitService::isRebasing(const QString& repoPath) const
+{
+    const Result<GitCommandExecutor::CommandResult> rootResult = m_executor.run(
+        QStringList() << QStringLiteral("rev-parse")
+                      << QStringLiteral("--show-toplevel"),
+        repoPath);
+
+    if (rootResult.isFailure() || !rootResult.value().isSuccess()) {
+        return Result<bool>::failure(
+            QStringLiteral("Cannot determine repository root."));
+    }
+
+    const QString gitDir = rootResult.value().standardOutput.trimmed();
+    const QString rebaseMergeDir = gitDir + QStringLiteral("/.git/rebase-merge");
+    const QString rebaseApplyDir = gitDir + QStringLiteral("/.git/rebase-apply");
+
+    return Result<bool>::success(
+        QFileInfo::exists(rebaseMergeDir) || QFileInfo::exists(rebaseApplyDir));
+}
+
+Result<bool> GitService::isWorkingTreeClean(const QString& repoPath) const
+{
+    const Result<QString> statusResult = m_executor.statusPorcelain(repoPath);
+
+    if (statusResult.isFailure()) {
+        return Result<bool>::failure(statusResult.errorMessage());
+    }
+
+    return Result<bool>::success(statusResult.value().trimmed().isEmpty());
+}
+
+// ============================================================================
+// 冲突检测（Phase 3）
+// ============================================================================
+
+Result<bool> GitService::hasConflicts(const QString& repoPath) const
+{
+    const Result<QString> statusResult = m_executor.statusPorcelain(repoPath);
+    if (statusResult.isFailure()) {
+        return Result<bool>::failure(statusResult.errorMessage());
+    }
+
+    // 检查 porcelain 输出中是否包含冲突标记（U）
+    const QString output = statusResult.value();
+    const QStringList lines = output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    for (const QString& line : lines) {
+        if (line.length() >= 2) {
+            const QString code = line.left(2);
+            if (code.contains(QLatin1Char('U'))
+                || code == QStringLiteral("AA")
+                || code == QStringLiteral("DD")) {
+                return Result<bool>::success(true);
+            }
+        }
+    }
+
+    return Result<bool>::success(false);
+}
+
+Result<std::vector<ConflictFile>> GitService::listConflictFiles(
+    const QString& repoPath) const
+{
+    const Result<QString> statusResult = m_executor.statusPorcelain(repoPath);
+    if (statusResult.isFailure()) {
+        return Result<std::vector<ConflictFile>>::failure(statusResult.errorMessage());
+    }
+
+    // 同时检测 merge/rebase 状态，确定冲突类型
+    QString conflictType = QStringLiteral("merge");
+    {
+        const Result<bool> rebasingResult = isRebasing(repoPath);
+        if (rebasingResult.isSuccess() && rebasingResult.value()) {
+            conflictType = QStringLiteral("rebase");
+        }
+    }
+
+    std::vector<ConflictFile> conflicts;
+    const QString output = statusResult.value();
+    const QStringList lines = output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+
+    for (const QString& line : lines) {
+        if (line.length() < 3) continue;
+
+        const QString code = line.left(2);
+        if (code.contains(QLatin1Char('U'))
+            || code == QStringLiteral("AA")
+            || code == QStringLiteral("DD")) {
+            ConflictFile cf;
+            cf.setPath(line.mid(3).trimmed());
+            cf.setConflictType(conflictType);
+            if (cf.isValid()) {
+                conflicts.push_back(cf);
+            }
+        }
+    }
+
+    return Result<std::vector<ConflictFile>>::success(conflicts);
+}
+
+Result<void> GitService::markResolved(const QString& repoPath,
+                                       const QString& filePath) const
+{
+    return stageFile(repoPath, filePath);
+}
+
+Result<void> GitService::checkoutOurs(const QString& repoPath,
+                                       const QString& filePath) const
+{
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("checkout")
+                      << QStringLiteral("--ours")
+                      << filePath,
+        repoPath));
+}
+
+Result<void> GitService::checkoutTheirs(const QString& repoPath,
+                                         const QString& filePath) const
+{
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("checkout")
+                      << QStringLiteral("--theirs")
+                      << filePath,
+        repoPath));
+}
+
+// ============================================================================
+// 三方合并工具（Phase 4）
+// ============================================================================
+
+Result<QString> GitService::readOursFile(const QString& repoPath,
+                                          const QString& filePath) const
+{
+    const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
+        QStringList() << QStringLiteral("show")
+                      << QStringLiteral(":2:") + filePath,
+        repoPath);
+    if (result.isFailure())
+        return Result<QString>::failure(result.errorMessage());
+    if (!result.value().isSuccess())
+        return Result<QString>::failure(result.value().message());
+    return Result<QString>::success(result.value().standardOutput);
+}
+
+Result<QString> GitService::readTheirsFile(const QString& repoPath,
+                                            const QString& filePath) const
+{
+    const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
+        QStringList() << QStringLiteral("show")
+                      << QStringLiteral(":3:") + filePath,
+        repoPath);
+    if (result.isFailure())
+        return Result<QString>::failure(result.errorMessage());
+    if (!result.value().isSuccess())
+        return Result<QString>::failure(result.value().message());
+    return Result<QString>::success(result.value().standardOutput);
+}
+
+Result<QString> GitService::readBaseFile(const QString& repoPath,
+                                          const QString& filePath) const
+{
+    const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
+        QStringList() << QStringLiteral("show")
+                      << QStringLiteral(":1:") + filePath,
+        repoPath);
+    if (result.isFailure())
+        return Result<QString>::failure(result.errorMessage());
+    if (!result.value().isSuccess())
+        return Result<QString>::failure(result.value().message());
+    return Result<QString>::success(result.value().standardOutput);
+}
+
+Result<void> GitService::writeResolvedFile(const QString& repoPath,
+                                            const QString& filePath,
+                                            const QString& content) const
+{
+    QFile file(repoPath + QStringLiteral("/") + filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+        return Result<void>::failure(
+            QStringLiteral("Cannot write to file: %1").arg(filePath));
+    }
+    QTextStream stream(&file);
+    stream << content;
+    file.close();
+    return Result<void>::success();
 }
 
 // ============================================================================

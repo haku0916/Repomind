@@ -45,6 +45,9 @@ signals:
     // 请求将选中分支合并到当前分支
     void mergeRequested(const QString& name);
 
+    // 请求将当前分支变基到选中分支
+    void rebaseRequested(const QString& name);
+
 private slots:
     void handleCreateClicked();
     void handleContextMenu(const QPoint& pos);

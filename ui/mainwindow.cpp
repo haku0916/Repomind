@@ -2,6 +2,7 @@
 #include "branchespage.h"
 #include "changespage.h"
 #include "commitpanel.h"
+#include "ConflictPage.h"
 #include "diffviewer.h"
 #include "historypage.h"
 #include "repositorysidebar.h"
@@ -71,6 +72,7 @@ MainWindow::MainWindow(QWidget* parent)
     m_pageTabs(nullptr),
     m_pageStack(nullptr),
     m_changesPage(nullptr),
+    m_conflictPage(nullptr),
     m_historyPage(nullptr),
     m_branchesPage(nullptr),
     m_stashPage(nullptr),
@@ -155,15 +157,34 @@ void MainWindow::setStashListModel(QAbstractItemModel* model)
 QAbstractItemModel* MainWindow::stashListModel() const
 {
     return m_stashPage->model();
+=======
+}
+
+ChangesPage* MainWindow::changesPage() const
+{
+    return m_changesPage;
+}
+
+ConflictPage* MainWindow::conflictPage() const
+{
+    return m_conflictPage;
 }
 
 // ========== 仓库信息 ==========
 
-void MainWindow::setCurrentRepository(const QString& name, const QString& path, const QString& branch)
+void MainWindow::setCurrentRepository(const QString& name, const QString& path,
+                                       const QString& branch, const QString& stateHint)
 {
     m_currentRepositoryName = name.trimmed();
     m_currentRepositoryPath = path.trimmed();
     m_currentRepositoryBranch = branch.trimmed();
+
+    // 如果传入了状态提示（如 "merging" / "rebasing"），追加到分支名后
+    if (!stateHint.trimmed().isEmpty()) {
+        m_currentRepositoryBranch = m_currentRepositoryBranch
+            + QStringLiteral(" | ") + stateHint.trimmed();
+    }
+
     updateRepositoryHeader();
 }
 
@@ -380,6 +401,7 @@ void MainWindow::setupCentralArea()
     m_pageTabs->addTab(tr("History"));
     m_pageTabs->addTab(tr("Branches"));
     m_pageTabs->addTab(tr("Stashes"));
+    m_pageTabs->addTab(tr("Conflicts"));
     m_pageTabs->addTab(tr("Settings"));
 
     // ---- 使用独立页面组件 ----
@@ -396,6 +418,8 @@ void MainWindow::setupCentralArea()
 
     m_stashPage = new StashPage(m_pageStack);
     m_pageStack->addWidget(m_stashPage);
+    m_conflictPage = new ConflictPage(m_pageStack);
+    m_pageStack->addWidget(m_conflictPage);
 
     m_pageStack->addWidget(createSettingsPage());
 
@@ -468,6 +492,8 @@ void MainWindow::setupCentralArea()
             this, &MainWindow::showStashDiffRequested);
     connect(m_stashPage, &StashPage::refreshRequested,
             this, &MainWindow::refreshRequested);
+    connect(m_branchesPage, &BranchesPage::rebaseRequested,
+            this, &MainWindow::rebaseRequested);
 }
 
 void MainWindow::setupStatusBar()

@@ -1,0 +1,1439 @@
+================================================================================
+  RepoMind — Merge / Rebase 模块技术开发文档
+  基于《二五计划》第三部分：阶段二：Merge/Rebase 模块内容
+  文档版本: 1.0 | 日期: 2026-07-09
+================================================================================
+
+目录:
+  一、模块概述
+  二、新增文件清单与职责
+  三、需修改的现有文件
+  四、GitService 新增接口设计
+  五、MergeService 详细设计
+  六、RebaseService 详细设计
+  七、GitOperationResult 数据结构
+  八、MergeController 详细设计
+  九、RebaseController 详细设计
+  十、MergeDialog UI 设计建议
+  十一、RebaseDialog UI 设计建议
+  十二、GitTaskRunner 异步任务集成
+  十三、错误处理与边界情况
+  十四、测试计划
+  十五、开发顺序建议
+  十六、与后续阶段的衔接
+
+================================================================================
+一、模块概述
+================================================================================
+
+Merge / Rebase 模块是 RepoMind 在 MVP 之后的第二阶段增强功能。
+该模块的目标是为用户提供图形化的分支合并（Merge）与变基（Rebase）操作能力，
+降低命令行操作的复杂度，同时在操作前提供充分的信息预览和安全确认。
+
+核心功能:
+  1. 图形化 Merge 操作 — 选择目标分支，执行合并
+  2. 图形化 Rebase 操作 — 选择基准分支，执行变基
+  3. 操作结果反馈 — 成功/冲突状态的清晰展示
+  4. 操作中断与恢复 — abort merge / abort rebase / continue rebase
+  5. 危险操作保护 — 操作前确认提示 + 操作日志记录
+
+依赖关系:
+  本模块依赖 MVP 阶段已完成的以下组件:
+    - GitCommandExecutor  (执行底层 git 命令)
+    - GitService          (提供 Git 操作统一入口)
+    - GitTaskRunner       (异步任务执行，避免阻塞 UI)
+    - BranchService       (分支列表读取)
+    - BranchController    (分支相关 UI 调度)
+    - BranchesPage        (分支管理页面，提供操作入口)
+
+================================================================================
+二、新增文件清单与职责
+================================================================================
+
+本次开发需要新增以下文件，按分层排列:
+
+[domain 层 — 纯数据结构]
+
+  src/domain/GitOperationResult.h
+  src/domain/GitOperationResult.cpp
+    职责: 表示一次 Merge 或 Rebase 操作的结果。
+    包含字段:
+      - bool success          操作是否成功
+      - QString operationType 操作类型 ("merge" / "rebase")
+      - QString targetBranch  操作的目标分支名
+      - bool hasConflicts     是否产生了冲突
+      - QStringList conflictFiles  冲突文件路径列表
+      - QString message       操作摘要信息（如 "Fast-forward merge"、"Rebase successful"）
+      - QString rawOutput     原始 git 命令输出（用于日志/调试）
+
+[services 层 — 业务逻辑]
+
+  src/services/MergeService.h
+  src/services/MergeService.cpp
+    职责: 封装 Merge 操作的业务逻辑。
+    核心方法:
+      - merge(repoPath, branchName)  执行合并
+      - abort(repoPath)              中止合并
+    内部调用 GitService，处理返回结果，转换为 GitOperationResult。
+
+  src/services/RebaseService.h
+  src/services/RebaseService.cpp
+    职责: 封装 Rebase 操作的业务逻辑。
+    核心方法:
+      - rebase(repoPath, branchName)      执行变基
+      - continueRebase(repoPath)          继续变基（解决冲突后）
+      - abortRebase(repoPath)             中止变基
+    内部调用 GitService，处理返回结果。
+
+[controllers 层 — 控制调度]
+
+  src/controllers/MergeController.h
+  src/controllers/MergeController.cpp
+    职责: 协调 MergeDialog UI 与 MergeService 之间的交互。
+    主要流程:
+      1. 接收 UI 层的 merge 请求
+      2. 调用 MergeService 执行操作（通过 GitTaskRunner 异步）
+      3. 将结果传递给 UI 层展示
+      4. 处理冲突情况，引导用户进入冲突解决流程
+
+  src/controllers/RebaseController.h
+  src/controllers/RebaseController.cpp
+    职责: 协调 RebaseDialog UI 与 RebaseService 之间的交互。
+    主要流程:
+      1. 接收 UI 层的 rebase 请求
+      2. 调用 RebaseService 执行操作（通过 GitTaskRunner 异步）
+      3. 将结果传递给 UI 层展示
+      4. 处理交互式 rebase（后续可扩展）
+
+[ui 层 — 用户界面]
+
+  src/ui/MergeDialog.h
+  src/ui/MergeDialog.cpp
+    职责: Merge 操作的对话框界面。
+    功能:
+      - 展示可用分支列表供用户选择
+      - 显示当前分支与目标分支的简要差异信息
+      - 提供 Merge 策略选项（默认使用 git 默认策略）
+      - 操作确认按钮 + 取消按钮
+      - 操作进度指示
+      - 结果展示（成功/冲突）
+
+  src/ui/RebaseDialog.h
+  src/ui/RebaseDialog.cpp
+    职责: Rebase 操作的对话框界面。
+    功能:
+      - 展示可用分支列表供用户选择
+      - 显示当前分支与目标分支的提交差异预览
+      - 提供 Rebase 类型选项（普通 / interactive，MVP 先做普通）
+      - 操作确认 + 危险警告提示
+      - 操作进度指示
+      - 结果展示（成功/冲突）
+
+[test 层 — 测试代码]
+
+  tests/services/MergeServiceTest.cpp
+    职责: MergeService 的单元测试
+    测试内容见第十四节。
+
+  tests/services/RebaseServiceTest.cpp
+    职责: RebaseService 的单元测试
+    测试内容见第十四节。
+
+================================================================================
+三、需修改的现有文件
+================================================================================
+
+以下现有文件需要增加 Merge/Rebase 相关支持:
+
+[1] src/services/GitService.h / GitService.cpp
+  变更内容:
+    - 新增 mergeBranch() 接口
+    - 新增 rebaseBranch() 接口
+    - 新增 abortMerge() 接口
+    - 新增 continueRebase() 接口
+    - 新增 abortRebase() 接口
+  注意:
+    - 这些方法内部调用 GitCommandExecutor 执行 git 命令
+    - 返回 Result<GitOperationResult> 统一格式
+    - 需要考虑操作可能耗时较长，应支持异步调用
+
+[2] src/controllers/BranchController.h / BranchController.cpp
+  变更内容:
+    - 新增 mergeBranch() 槽函数，对接 MergeController
+    - 新增 rebaseBranch() 槽函数，对接 RebaseController
+    - 新增分支操作菜单中的 "Merge into current" / "Rebase onto" 选项处理
+
+[3] src/ui/BranchesPage.h / BranchesPage.cpp
+  变更内容:
+    - 在分支右键菜单中增加 "Merge into current branch" 菜单项
+    - 在分支右键菜单中增加 "Rebase current branch onto..." 菜单项
+    - 为危险操作添加确认对话框
+    - 操作完成后刷新分支列表和状态
+
+[4] src/app/AppContext.h / AppContext.cpp
+  变更内容:
+    - 创建并持有 MergeService 实例
+    - 创建并持有 RebaseService 实例
+    - 创建并持有 MergeController 实例
+    - 创建并持有 RebaseController 实例
+    - 在依赖注入时传递给需要的 Controller 和 UI 组件
+
+================================================================================
+四、GitService 新增接口设计
+================================================================================
+
+GitService 是 Merge/Rebase 模块的底层支撑，需要新增以下接口:
+
+[4.1] mergeBranch — 执行分支合并
+
+  Result<GitOperationResult> mergeBranch(
+      const QString& repoPath,
+      const QString& branchName
+  );
+
+  底层命令:
+    git merge <branchName>
+
+  行为说明:
+    1. 在 repoPath 指定的仓库中执行 git merge <branchName>
+    2. 解析命令输出，判断是否发生冲突
+    3. 如果冲突，解析冲突文件列表
+    4. 将结果封装为 GitOperationResult 返回
+
+  返回状态:
+    - 成功 + success=true, hasConflicts=false
+    - 冲突 + success=false, hasConflicts=true, conflictFiles 有内容
+    - 失败 + success=false, message 含错误信息
+
+[4.2] rebaseBranch — 执行分支变基
+
+  Result<GitOperationResult> rebaseBranch(
+      const QString& repoPath,
+      const QString& branchName
+  );
+
+  底层命令:
+    git rebase <branchName>
+
+  行为说明:
+    1. 在 repoPath 指定的仓库中执行 git rebase <branchName>
+    2. 解析命令输出，判断是否发生冲突
+    3. 如果冲突，解析冲突文件列表
+    4. 将结果封装为 GitOperationResult 返回
+
+  注意事项:
+    - Rebase 会改写提交历史，操作前需要在 UI 层充分提示
+    - 如果用户在 rebase 过程中，repo 会处于 "detached HEAD" 或
+      "rebase in progress" 状态，需要注意状态管理
+
+[4.3] abortMerge — 中止合并
+
+  Result<void> abortMerge(const QString& repoPath);
+
+  底层命令:
+    git merge --abort
+
+  行为说明:
+    1. 检查当前仓库是否处于合并状态
+    2. 执行 git merge --abort 回到合并前状态
+    3. 返回操作结果
+
+[4.4] continueRebase — 继续变基
+
+  Result<void> continueRebase(const QString& repoPath);
+
+  底层命令:
+    git rebase --continue
+
+  行为说明:
+    1. 检查当前仓库是否处于 rebase 状态
+    2. 执行 git rebase --continue
+    3. 返回操作结果
+
+  使用场景:
+    用户在冲突解决页面处理完冲突文件后，调用此接口继续 rebase 流程。
+
+[4.5] abortRebase — 中止变基
+
+  Result<void> abortRebase(const QString& repoPath);
+
+  底层命令:
+    git rebase --abort
+
+  行为说明:
+    1. 检查当前仓库是否处于 rebase 状态
+    2. 执行 git rebase --abort 回到 rebase 前状态
+    3. 返回操作结果
+
+[实现建议]
+
+  在 GitService.cpp 中实现时，建议抽取公共逻辑:
+
+    // 私有辅助方法 — 解析 git merge/rebase 的输出
+    GitOperationResult parseMergeRebaseOutput(
+        const QString& stdout,
+        const QString& stderr,
+        int exitCode,
+        const QString& operationType,
+        const QString& targetBranch
+    );
+
+  该方法负责:
+    - 检查 exitCode 是否为 0
+    - 从输出中检测 "CONFLICT" 关键字
+    - 解析冲突文件列表（使用 git diff --name-only --diff-filter=U）
+    - 生成操作摘要信息
+
+================================================================================
+五、MergeService 详细设计
+================================================================================
+
+[5.1] 类声明
+
+  class MergeService {
+  public:
+      explicit MergeService(GitService* gitService);
+
+      // 执行合并操作
+      Result<GitOperationResult> merge(
+          const QString& repoPath,
+          const QString& branchName
+      );
+
+      // 中止正在进行的合并
+      Result<void> abort(const QString& repoPath);
+
+  private:
+      GitService* gitService_;
+  };
+
+[5.2] merge() 方法实现逻辑
+
+  伪代码:
+
+    Result<GitOperationResult> MergeService::merge(
+        const QString& repoPath,
+        const QString& branchName)
+    {
+        // 1. 前置校验
+        //    - 检查 repoPath 是否为有效 git 仓库
+        //    - 检查 branchName 是否存在
+        //    - 检查当前是否有未提交的变更（警告用户）
+        //    - 检查是否已在合并状态中
+
+        // 2. 调用 GitService::mergeBranch()
+        auto result = gitService_->mergeBranch(repoPath, branchName);
+
+        // 3. 如果发生冲突，提取冲突文件列表
+        if (result.isSuccess() && result.value().hasConflicts) {
+            // 日志记录冲突信息
+            Logger::info("Merge conflict detected: " +
+                         result.value().conflictFiles.join(", "));
+        }
+
+        // 4. 记录操作日志
+        Logger::info(QString("Merge %1 into current branch. Result: %2")
+                     .arg(branchName)
+                     .arg(result.value().success ? "success" : "failure"));
+
+        return result;
+    }
+
+[5.3] abort() 方法实现逻辑
+
+  伪代码:
+
+    Result<void> MergeService::abort(const QString& repoPath)
+    {
+        // 1. 调用 GitService::abortMerge()
+        auto result = gitService_->abortMerge(repoPath);
+
+        // 2. 记录日志
+        Logger::info("Merge aborted for repo: " + repoPath);
+
+        return result;
+    }
+
+[5.4] 开发注意事项
+
+  - Merge 策略: MVP 阶段使用 git 默认合并策略。后续可扩展支持
+    --no-ff, --squash, --ff-only 等选项。
+  - 前置检查: merge 前建议检查工作区是否干净。虽然 git 自身会阻止
+    不干净的合并，但在 UI 层提前提示体验更好。
+  - 与 ConflictService 的关系: 本模块只负责触发 merge 和返回结果。
+    冲突的详细检测和解决由阶段三（冲突检测模块）负责。
+
+================================================================================
+六、RebaseService 详细设计
+================================================================================
+
+[6.1] 类声明
+
+  class RebaseService {
+  public:
+      explicit RebaseService(GitService* gitService);
+
+      // 执行变基操作
+      Result<GitOperationResult> rebase(
+          const QString& repoPath,
+          const QString& branchName
+      );
+
+      // 继续变基（冲突解决后调用）
+      Result<void> continueRebase(const QString& repoPath);
+
+      // 中止变基
+      Result<void> abortRebase(const QString& repoPath);
+
+  private:
+      GitService* gitService_;
+  };
+
+[6.2] rebase() 方法实现逻辑
+
+  伪代码:
+
+    Result<GitOperationResult> RebaseService::rebase(
+        const QString& repoPath,
+        const QString& branchName)
+    {
+        // 1. 前置校验
+        //    - 检查 repoPath 是否为有效 git 仓库
+        //    - 检查 branchName 是否存在
+        //    - 检查工作区是否干净
+        //    - 检查是否已在 rebase 状态中
+        //    - 检查当前分支与目标分支的关系
+
+        // 2. 调用 GitService::rebaseBranch()
+        auto result = gitService_->rebaseBranch(repoPath, branchName);
+
+        // 3. 处理冲突情况
+        if (result.isSuccess() && result.value().hasConflicts) {
+            Logger::info("Rebase conflict detected: " +
+                         result.value().conflictFiles.join(", "));
+        }
+
+        // 4. 记录操作日志
+        Logger::info(QString("Rebase current onto %1. Result: %2")
+                     .arg(branchName)
+                     .arg(result.value().success ? "success" : "failure"));
+
+        return result;
+    }
+
+[6.3] continueRebase() 方法实现逻辑
+
+  伪代码:
+
+    Result<void> RebaseService::continueRebase(const QString& repoPath)
+    {
+        // 1. 调用 GitService::continueRebase()
+        return gitService_->continueRebase(repoPath);
+    }
+
+[6.4] abortRebase() 方法实现逻辑
+
+  伪代码:
+
+    Result<void> RebaseService::abortRebase(const QString& repoPath)
+    {
+        // 1. 调用 GitService::abortRebase()
+        return gitService_->abortRebase(repoPath);
+    }
+
+[6.5] 开发注意事项
+
+  - Rebase 危险警告: Rebase 会改写提交历史。如果分支已被推送到远程，
+    应在 UI 层给出明确的警告。这是 Git 操作中风险最高的操作之一。
+  - 不要在公共分支上 rebase: 应在 UI 提示中说明最佳实践:
+    "如果此分支已被他人使用，请优先使用 Merge 而非 Rebase。"
+  - Rebase 状态检测: 可以通过检查 .git/rebase-merge 或
+    .git/rebase-apply 目录是否存在来判断是否处于 rebase 状态。
+  - Interactive Rebase: MVP 阶段先不做交互式 rebase，
+    但架构上应预留扩展空间。
+
+================================================================================
+七、GitOperationResult 数据结构
+================================================================================
+
+[7.1] 头文件设计 (src/domain/GitOperationResult.h)
+
+  #pragma once
+
+  #include <QString>
+  #include <QStringList>
+
+  class GitOperationResult {
+  public:
+      GitOperationResult();
+
+      // 基本状态
+      bool success = false;
+      QString operationType;    // "merge" or "rebase"
+      QString targetBranch;     // 目标分支名
+
+      // 冲突信息
+      bool hasConflicts = false;
+      QStringList conflictFiles;
+
+      // 摘要信息
+      QString message;          // 如 "Fast-forward merge", "Already up to date"
+      QString rawOutput;        // git 命令原始输出
+
+      // 便捷方法
+      bool isFastForward() const;
+      bool isAlreadyUpToDate() const;
+      QString summary() const;  // 生成一行摘要
+  };
+
+[7.2] 实现要点
+
+  - isFastForward(): 检测 message 或 rawOutput 中是否包含
+    "Fast-forward" 关键字
+  - isAlreadyUpToDate(): 检测是否包含 "Already up to date"
+  - summary(): 生成用户友好的中文摘要文本，如:
+    - "已通过快进合并将 feature-x 合并到 main"
+    - "变基到 main 时发生冲突，3 个文件需要手动解决"
+
+================================================================================
+八、MergeController 详细设计
+================================================================================
+
+[8.1] 类声明
+
+  class MergeController : public QObject {
+      Q_OBJECT
+  public:
+      explicit MergeController(
+          MergeService* mergeService,
+          GitTaskRunner* taskRunner,
+          QObject* parent = nullptr
+      );
+
+      // 打开 Merge 对话框
+      void showMergeDialog(const QString& repoPath,
+                           const QString& currentBranch);
+
+  signals:
+      // 操作完成信号
+      void mergeCompleted(const GitOperationResult& result);
+      // 冲突发生信号（可触发切换到冲突解决页面）
+      void mergeConflict(const GitOperationResult& result);
+      // 操作失败信号
+      void mergeFailed(const QString& errorMessage);
+
+  public slots:
+      // 执行合并
+      void performMerge(const QString& repoPath,
+                        const QString& branchName);
+      // 中止合并
+      void abortMerge(const QString& repoPath);
+
+  private:
+      MergeService* mergeService_;
+      GitTaskRunner* taskRunner_;
+      MergeDialog* currentDialog_ = nullptr;
+  };
+
+[8.2] 交互流程
+
+  User -> BranchesPage (右键菜单) -> MergeController::showMergeDialog()
+    -> MergeDialog (用户选择目标分支并确认)
+    -> MergeController::performMerge()
+    -> GitTaskRunner::run([mergeService->merge()])
+    -> 结果回调
+    -> 成功: 通知 UI 刷新, 关闭对话框
+    -> 冲突: 通知 ConflictController, 引导到冲突解决页面
+    -> 失败: 显示错误提示
+
+[8.3] 注意事项
+
+  - 所有 merge 操作必须通过 GitTaskRunner 异步执行
+  - merge 成功后需要通知 ChangesController 刷新文件状态
+  - merge 成功后需要通知 HistoryController 刷新提交历史
+  - 如果当前处于合并冲突状态，应在 UI 上显示"解决冲突"或"中止合并"选项
+
+================================================================================
+九、RebaseController 详细设计
+================================================================================
+
+[9.1] 类声明
+
+  class RebaseController : public QObject {
+      Q_OBJECT
+  public:
+      explicit RebaseController(
+          RebaseService* rebaseService,
+          GitTaskRunner* taskRunner,
+          QObject* parent = nullptr
+      );
+
+      // 打开 Rebase 对话框
+      void showRebaseDialog(const QString& repoPath,
+                            const QString& currentBranch);
+
+  signals:
+      void rebaseCompleted(const GitOperationResult& result);
+      void rebaseConflict(const GitOperationResult& result);
+      void rebaseFailed(const QString& errorMessage);
+
+  public slots:
+      void performRebase(const QString& repoPath,
+                         const QString& branchName);
+      void continueRebase(const QString& repoPath);
+      void abortRebase(const QString& repoPath);
+
+  private:
+      RebaseService* rebaseService_;
+      GitTaskRunner* taskRunner_;
+      RebaseDialog* currentDialog_ = nullptr;
+  };
+
+[9.2] 交互流程
+
+  User -> BranchesPage (右键菜单) -> RebaseController::showRebaseDialog()
+    -> RebaseDialog (用户选择基准分支, 显示警告后确认)
+    -> RebaseController::performRebase()
+    -> GitTaskRunner::run([rebaseService->rebase()])
+    -> 结果回调
+    -> 成功: 通知 UI 刷新
+    -> 冲突: 暂停 rebase, 引导到冲突解决页面
+    -> 用户在冲突页面解决冲突后:
+        -> RebaseController::continueRebase()
+        -> 如果还有冲突: 重复上述流程
+        -> 如果没有冲突: rebase 完成
+    -> 用户选择中止:
+        -> RebaseController::abortRebase()
+        -> 回到 rebase 前状态
+
+[9.3] 注意事项
+
+  - 危险操作: Rebase 可能是用户能执行的最危险的 Git 操作之一,
+    必须在对话框中包含显眼的警告文字
+  - 已有推送历史: 如果分支已有远程跟踪分支, 应特别警告用户
+    rebase 后需要 force push
+  - continue 循环: 一次 rebase 可能需要在多个 commit 处暂停,
+    UI 需要支持"继续"和"跳过"的循环操作
+  - Rebase 状态栏: 当仓库处于 rebase 状态时, 建议在主窗口状态栏
+    显示提示, 引导用户完成或中止 rebase
+
+================================================================================
+十、MergeDialog UI 设计建议
+================================================================================
+
+[10.1] 对话框布局
+
+  +-------------------------------------------------------+
+  |  Merge Branch                                   [×]   |
+  +-------------------------------------------------------+
+  |                                                       |
+  |  Current branch:  main                                |
+  |                                                       |
+  |  Merge from branch:  [ 下拉选择 / 搜索过滤  ]         |
+  |                                                       |
+  |  Merge strategy:                                      |
+  |    (●) Default (git merge)                            |
+  |    ( ) No fast-forward (--no-ff)                      |
+  |    ( ) Squash (--squash)           [MVP 可仅做默认]    |
+  |                                                       |
+  |  ┌─────────────────────────────────────────────┐      |
+  |  │  预览区:                                        │      |
+  |  │  - feature-x 分支比 main 超前 3 个 commit      │      |
+  |  │  - 涉及 5 个文件的变更                          │      |
+  |  │  - 预计将进行三方合并 (非 fast-forward)        │      |
+  |  └─────────────────────────────────────────────┘      |
+  |                                                       |
+  |  ☐ 合并前自动暂存本地修改                             |
+  |                                                       |
+  |                         [ Cancel ]  [ Merge ]         |
+  +-------------------------------------------------------+
+
+[10.2] 交互要点
+
+  - 分支下拉列表: 复用 BranchService 获取分支列表,
+    排除当前分支和远程跟踪分支
+  - 预览信息: 通过 git log --oneline <current>..<target> 获取
+    待合并的提交数量和简要列表
+  - 合并策略: MVP 阶段只实现默认策略, 选项可以用 RadioButton
+    但标记为"即将推出"
+  - "自动暂存"选项: 如果勾选, 在执行 merge 前自动 stash 本地修改,
+    merge 完成后自动 stash pop。这是许多 GUI 客户端的常见做法。
+
+================================================================================
+十一、RebaseDialog UI 设计建议
+================================================================================
+
+[11.1] 对话框布局
+
+  +-------------------------------------------------------+
+  |  Rebase Branch                                 [×]    |
+  +-------------------------------------------------------+
+  |                                                       |
+  |  ⚠ WARNING: Rebase rewrites commit history.           |
+  |  If this branch has been pushed, you will need        |
+  |  to force-push after rebase.                          |
+  |                                                       |
+  |  Current branch:  feature-x                           |
+  |                                                       |
+  |  Rebase onto:  [ 下拉选择 / 搜索过滤  ]               |
+  |                                                       |
+  |  ┌─────────────────────────────────────────────┐      |
+  |  │  将应用以下提交到 main 之上:                    │      |
+  |  │                                            │      |
+  |  │  a1b2c3d feat: add login page              │      |
+  |  │  e4f5g6h fix: correct validation logic     │      |
+  |  │  i7j8k9l feat: add dashboard widget        │      |
+  |  │                                            │      |
+  |  │  3 commits will be re-applied              │      |
+  |  └─────────────────────────────────────────────┘      |
+  |                                                       |
+  |  ☐ 我已理解 Rebase 的风险                             |
+  |                                                       |
+  |                         [ Cancel ]  [ Start Rebase ]  |
+  +-------------------------------------------------------+
+
+[11.2] 交互要点
+
+  - 警告区域: 放在对话框顶部, 使用高亮背景色
+    (如 #FFF3CD 黄色警告), 内容使用中文
+  - 风险确认复选框: 必须勾选才能启用 "Start Rebase" 按钮,
+    这是一个重要的安全措施
+  - 提交预览: 通过 git log --oneline <target>..<current> 获取
+    将被重新应用的提交列表
+  - 远程分支警告: 如果当前分支有远程跟踪分支且本地有未推送的提交,
+    应额外显示 "此分支有远程跟踪分支, Rebase 后需要使用 force push 推送"
+  - 不要在 main/master 分支上 rebase: 如果当前分支是主分支,
+    应显示额外警告或直接阻止操作
+
+================================================================================
+十二、GitTaskRunner 异步任务集成
+================================================================================
+
+Merge 和 Rebase 操作都可能耗时较长（特别是涉及大量文件时），
+必须通过 GitTaskRunner 异步执行，避免阻塞 UI 线程。
+
+[12.1] 异步执行模式
+
+  // 在 Controller 中使用 GitTaskRunner
+
+  void MergeController::performMerge(
+      const QString& repoPath,
+      const QString& branchName)
+  {
+      // 1. 显示进度指示器
+      emit operationStarted("正在合并 " + branchName + "...");
+
+      // 2. 提交异步任务
+      taskRunner_->run([this, repoPath, branchName]() {
+          return mergeService_->merge(repoPath, branchName);
+      }, [this](const Result<GitOperationResult>& result) {
+          // 3. 在主线程处理结果
+          emit operationFinished();
+
+          if (result.isError()) {
+              emit mergeFailed(result.error().message());
+              return;
+          }
+
+          auto opResult = result.value();
+          if (opResult.hasConflicts) {
+              emit mergeConflict(opResult);
+          } else {
+              emit mergeCompleted(opResult);
+          }
+      });
+  }
+
+[12.2] 注意事项
+
+  - 进度反馈: 由于 git merge/rebase 是一个整体命令，无法提供百分比进度。
+    建议使用不确定进度条（indeterminate progress bar）或旋转动画。
+  - 超时处理: Merge/Rebase 操作通常不会超时，但极端情况（如大型仓库
+    的复杂合并）可能耗时较长。建议不设硬超时，但允许用户取消操作
+    （取消实际上是通过 abort 来实现的）。
+  - 操作锁定: 在执行 merge/rebase 期间，应禁用其他可能干扰的 Git 操作
+    （如 commit, checkout, 新的 merge/rebase）。
+
+================================================================================
+十三、错误处理与边界情况
+================================================================================
+
+[13.1] 需要处理的错误场景
+
+  +--+-------------------+--------------------------------+
+  |序号| 场景               | 处理方式                        |
+  +--+-------------------+--------------------------------+
+  | 1 | 工作区不干净        | 提示用户先提交或 stash 变更      |
+  | 2 | 目标分支不存在       | 提示分支名无效，请刷新后重试       |
+  | 3 | 目标分支与当前分支相同 | 提示无法合并自己                 |
+  | 4 | 已在合并状态中       | 提示先解决冲突或 abort merge      |
+  | 5 | 已在 rebase 状态中   | 提示先 continue 或 abort rebase  |
+  | 6 | 网络断开 (远程分支)  | 提示检查网络，建议先 fetch         |
+  | 7 | 权限不足            | 提示检查仓库目录权限              |
+  | 8 | 合并冲突            | 记录冲突文件，引导进入冲突解决流程 |
+  | 9 | Rebase 冲突         | 暂停 rebase，引导到冲突解决页面    |
+  |10 | git 命令未找到       | 提示检查 Git 安装                 |
+  |11 | 仓库损坏            | 提示运行 git fsck 检查            |
+  +--+-------------------+--------------------------------+
+
+[13.2] 状态检测
+
+  在 GitService 中建议增加以下状态检测辅助方法:
+
+    // 检查是否处于 merge 状态
+    bool isMerging(const QString& repoPath);
+    // 方法: 检查 .git/MERGE_HEAD 文件是否存在
+
+    // 检查是否处于 rebase 状态
+    bool isRebasing(const QString& repoPath);
+    // 方法: 检查 .git/rebase-merge 或 .git/rebase-apply 目录是否存在
+
+    // 检查工作区是否干净
+    bool isWorkingTreeClean(const QString& repoPath);
+    // 方法: git status --porcelain 输出是否为空
+
+    // 检查分支是否有远程跟踪分支
+    bool hasUpstream(const QString& repoPath, const QString& branchName);
+    // 方法: git rev-parse --abbrev-ref <branch>@{upstream}
+
+[13.3] 日志记录要求
+
+  所有 Merge/Rebase 操作必须记录详细日志:
+    - 操作时间戳
+    - 仓库路径
+    - 操作类型 (merge/rebase/abort/continue)
+    - 源分支和目标分支
+    - 操作结果（成功/失败/冲突）
+    - 原始 git 命令及输出
+    - 如果有错误，记录完整错误信息
+
+  日志格式示例:
+    [2026-07-09 14:30:00] MERGE repo=C:/projects/myrepo
+      source=feature-x target=main result=conflict
+      conflicts=src/utils.cpp,src/config.h
+
+================================================================================
+十四、测试计划
+================================================================================
+
+[14.1] MergeService 测试用例
+
+  测试环境: 使用测试工具创建临时 Git 仓库，预置分支和提交。
+
+  测试用例:
+
+    1. 无冲突 Fast-forward Merge
+       准备: main 分支领先 feature 分支
+       操作: 在 feature 分支上 merge main
+       预期: success=true, isFastForward()=true, hasConflicts=false
+
+    2. 无冲突三方合并
+       准备: main 和 feature 各自有独立提交
+       操作: 在 main 上 merge feature
+       预期: success=true, hasConflicts=false
+
+    3. 有冲突 Merge
+       准备: main 和 feature 修改了同一文件的同一行
+       操作: merge
+       预期: success=false, hasConflicts=true, conflictFiles 非空
+
+    4. Abort Merge
+       准备: 触发冲突 merge 后不解决
+       操作: abortMerge()
+       预期: 回到合并前状态, git status 显示工作区干净
+
+    5. 工作区不干净时 Merge
+       准备: 有未暂存修改
+       操作: merge
+       预期: 返回适当错误信息
+
+    6. 已在合并状态时再次 Merge
+       准备: 处于冲突合并状态
+       操作: 再次 merge
+       预期: 返回错误，提示先解决冲突或 abort
+
+[14.2] RebaseService 测试用例
+
+    1. 无冲突 Rebase
+       准备: feature 分支有 main 之后的提交
+       操作: rebase onto main
+       预期: success=true, hasConflicts=false, 提交被重放到 main 之后
+
+    2. 有冲突 Rebase
+       准备: main 和 feature 修改了同一文件同一行
+       操作: rebase
+       预期: success=false, hasConflicts=true, conflictFiles 非空
+
+    3. Abort Rebase
+       准备: 触发冲突 rebase 后不解决
+       操作: abortRebase()
+       预期: 回到 rebase 前状态, 分支指针和提交不变
+
+    4. Continue Rebase
+       准备: 触发冲突 rebase, 解决冲突文件后
+       操作: continueRebase()
+       预期: rebase 完成, success=true
+
+    5. 工作区不干净时 Rebase
+       准备: 有未暂存修改
+       操作: rebase
+       预期: 返回适当错误信息
+
+    6. 已在 Rebase 状态时再次 Rebase
+       准备: 处于冲突 rebase 状态
+       操作: 再次 rebase
+       预期: 返回错误
+
+[14.3] 集成测试
+
+    1. 完整 Merge 流程: UI -> Controller -> Service -> GitService -> git CLI
+    2. 完整 Rebase 流程: UI -> Controller -> Service -> GitService -> git CLI
+    3. Merge 冲突 -> 冲突解决 -> 状态刷新
+    4. Rebase 冲突 -> abort -> 状态恢复
+    5. 操作日志验证
+
+================================================================================
+十五、开发顺序建议
+================================================================================
+
+建议按照以下顺序进行开发，每完成一步进行验证:
+
+  第 1 步: GitOperationResult 数据结构
+    - 创建 src/domain/GitOperationResult.h 和 .cpp
+    - 确保可以正确构造和序列化
+
+  第 2 步: GitService 新增接口
+    - 在 GitService 中添加 mergeBranch / rebaseBranch /
+      abortMerge / continueRebase / abortRebase 方法
+    - 在测试仓库中手动验证 git 命令是否正确执行
+
+  第 3 步: MergeService 实现
+    - 创建 MergeService.h 和 .cpp
+    - 编写 MergeServiceTest 单元测试
+    - 验证无冲突 + 有冲突 + abort 场景
+
+  第 4 步: RebaseService 实现
+    - 创建 RebaseService.h 和 .cpp
+    - 编写 RebaseServiceTest 单元测试
+    - 验证无冲突 + 有冲突 + abort + continue 场景
+
+  第 5 步: MergeDialog UI
+    - 创建 MergeDialog.h 和 .cpp
+    - 在 BranchesPage 右键菜单中添加入口
+    - 验证对话框交互和分支选择功能
+
+  第 6 步: RebaseDialog UI
+    - 创建 RebaseDialog.h 和 .cpp
+    - 在 BranchesPage 右键菜单中添加入口
+    - 验证危险警告和确认流程
+
+  第 7 步: MergeController
+    - 创建 MergeController.h 和 .cpp
+    - 集成 GitTaskRunner 异步调用
+    - 验证完整流程
+
+  第 8 步: RebaseController
+    - 创建 RebaseController.h 和 .cpp
+    - 集成 GitTaskRunner 异步调用
+    - 验证完整流程
+
+  第 9 步: AppContext 集成
+    - 在 AppContext 中注册新 Service 和 Controller
+    - 修改 BranchController 和 BranchesPage
+
+  第10 步: 完整集成测试
+    - 端到端测试 Merge 和 Rebase 流程
+    - 验证各种边界情况
+    - 验证与现有功能的兼容性
+
+================================================================================
+十六、与后续阶段的衔接
+================================================================================
+
+Merge/Rebase 模块是后续阶段的前置依赖，需要预留以下扩展点:
+
+[16.1] 与阶段三（冲突检测）的衔接
+
+  - Merge/Rebase 操作返回的 GitOperationResult 中包含 conflictFiles
+  - ConflictService 可以直接使用该列表进行冲突文件解析
+  - ConflictController 需要监听 MergeController::mergeConflict 和
+    RebaseController::rebaseConflict 信号
+
+[16.2] 与阶段四（三方合并工具）的衔接
+
+  - 三方合并工具需要读取冲突文件在 base/ours/theirs 三个版本的内容
+  - MergeToolService 依赖 GitService 提供的 readOursFile /
+    readTheirsFile / readBaseFile 接口
+  - MergeDialog / RebaseDialog 在检测到冲突后，可以提供
+    "打开三方合并工具" 的按钮，触发 MergeToolController
+
+[16.3] 与阶段八（多 Remote 管理）的衔接
+
+  - Merge/Rebase 操作时，需要考虑远程跟踪分支的情况
+  - Rebase 后可能需要 force push，需要通知 SyncService/SyncController
+  - Merge 对话框可以显示远程分支信息
+
+[16.4] 扩展方向（后续版本可考虑）
+
+  - 交互式 Rebase (git rebase -i): 允许用户选择 squash/fixup/drop 等操作
+  - Cherry-pick: 选择性地将特定提交应用到当前分支
+  - 合并策略选择: 支持 recursive/ours/theirs/octopus 等
+  - 合并预览: 在合并前显示完整的差异预览
+  - Rebase 自动冲突解决: 对于简单冲突尝试自动解决
+
+================================================================================
+附录 A: Git 命令参考
+================================================================================
+
+  合并操作:
+    git merge <branch>                默认合并
+    git merge --no-ff <branch>        禁止 fast-forward
+    git merge --squash <branch>       压缩合并
+    git merge --abort                 中止合并
+
+  变基操作:
+    git rebase <branch>               变基到目标分支
+    git rebase --continue             继续变基
+    git rebase --skip                 跳过当前提交
+    git rebase --abort                中止变基
+    git rebase -i <branch>            交互式变基
+
+  状态检测:
+    git status --porcelain            检查工作区状态
+    git diff --name-only --diff-filter=U  列出冲突文件
+    git log --oneline <A>..<B>        查看 A 到 B 之间的提交
+
+================================================================================
+附录 B: 安全操作规范
+================================================================================
+
+  1. 所有 Merge/Rebase 操作前必须检查工作区状态
+  2. Rebase 操作前必须让用户确认风险提示
+  3. 操作日志必须完整记录，包括失败和冲突情况
+  4. 危险操作（如在主分支上 rebase）需要二次确认
+  5. 如果分支有未推送的远程变更，操作前需要提醒
+  6. abort 操作需要确认，但确认文案应简洁（用户可能在紧张状态下操作）
+
+================================================================================
+附录 C: 问题审查报告（2026-07-10）
+================================================================================
+
+本节记录 Merge/Rebase 模块实现后审查发现的信号链路断裂、UI 阻塞、
+无反馈提示等问题。逐一列出根因、影响范围和修改建议。
+
+--------------------------------------------------------------------------------
+C.1 问题总览
+--------------------------------------------------------------------------------
+
+  +--+-----------------------------+----------+--------------------------------+
+  |# | 问题                         | 严重程度  | 影响                            |
+  +--+-----------------------------+----------+--------------------------------+
+  |1 | rebaseRequested 信号链断裂    | 致命     | 右键 Rebase 点击后无任何响应      |
+  |2 | merge 流未使用新 MergeController| 高     | 冲突发生时无详细反馈，用户无感知    |
+  |3 | RebaseController 同步执行阻塞UI| 致命    | rebase 时界面"假死"，无加载状态    |
+  |4 | MergeController 同步执行阻塞UI | 高      | merge 大分支时界面"假死"          |
+  |5 | mergeRebaseCompleted 信号无人响应| 高   | 操作完成后无成功/失败提示          |
+  |6 | 操作前未设置 busy 状态         | 中      | 用户无"操作进行中"视觉反馈          |
+  |7 | onRebaseCompleted 中 loadBranches 参数错误| 中 | 操作后分支列表不刷新        |
+  +--+-----------------------------+----------+--------------------------------+
+
+--------------------------------------------------------------------------------
+C.2 逐一分析
+--------------------------------------------------------------------------------
+
+[C.2.1] 致命：rebaseRequested 信号链完全断裂
+------------------------------------------------------------------------------
+
+  症状:
+    用户在 BranchesPage 页面右键点击分支 → "Rebase current onto..."
+    → 选择目标分支 → 点击 "Start Rebase" → **界面无任何反馈**。
+
+  根因分析（自底向上追踪）:
+
+    (a) MainWindow 末声明 rebaseRequested 信号
+       文件: src/ui/MainWindow.h:82-112
+       现状: MainWindow 只声明了 mergeRequested，没有 rebaseRequested。
+       影响: 即使连接了也无法通过 MainWindow 转发。
+
+    (b) MainWindow 末连接 BranchesPage::rebaseRequested
+       文件: src/ui/MainWindow.cpp:434-442
+       现状:
+         connect(m_branchesPage, &BranchesPage::createBranchRequested, ...) ✓
+         connect(m_branchesPage, &BranchesPage::deleteBranchRequested, ...) ✓
+         connect(m_branchesPage, &BranchesPage::checkoutRequested, ...)     ✓
+         connect(m_branchesPage, &BranchesPage::mergeRequested, ...)        ✓
+         // BranchesPage::rebaseRequested  — 缺失！
+       影响: BranchesPage 发出的 rebaseRequested 信号无人接收。
+
+    (c) Application 末处理 rebase 事件
+       文件: src/app/Application.cpp:503-525
+       现状:
+         connect(window, &MainWindow::createBranchRequested, ...) ✓
+         connect(window, &MainWindow::deleteBranchRequested, ...) ✓
+         connect(window, &MainWindow::checkoutRequested, ...)     ✓
+         connect(window, &MainWindow::mergeRequested, ...)        ✓
+         // MainWindow::rebaseRequested — 缺失！
+       影响: 即使 MainWindow 转发了信号，Application 也不响应。
+
+    (d) BranchController::showRebaseDialog() 从未被调用
+       文件: src/controllers/BranchController.cpp
+       该方法已实现完整逻辑（加载分支列表、创建 RebaseDialog、连接确认信号），
+       但由于 (a)(b)(c) 链路断开，此方法从未被执行。
+
+  **结论**: Rebase 操作从上到下整个信号链条未接通——界面信号发出后
+  即"消失在真空中"，没有任何代码响应。
+
+  修改建议（4 处修改，约 15 行新增代码）:
+
+    第1步 [MainWindow.h]:
+      在 signals 区域添加:
+        void rebaseRequested(const QString& name);
+
+    第2步 [MainWindow.cpp setupCentralArea()]:
+      在现有的 BranchesPage → MainWindow 信号连接块中添加:
+        connect(m_branchesPage, &BranchesPage::rebaseRequested,
+                this, &MainWindow::rebaseRequested);
+
+    第3步 [Application.cpp connectMainWindowSignals()]:
+      在 mergeRequested 连接（约第525行）之后添加:
+        QObject::connect(window, &MainWindow::rebaseRequested, window,
+            [this](const QString& name) {
+                if (ensureCurrentRepository(QStringLiteral("Rebase"))) {
+                    m_appContext->branchController()->showRebaseDialog(
+                        currentRepositoryPath(),
+                        currentBranchNameForPath(currentRepositoryPath()));
+                }
+            });
+
+      注意：这里调用的是 showRebaseDialog()（会打开 RebaseDialog 让用户选择），
+      而不是直接执行 rebase。rebaseRequested 的信号参数 name 是用户在
+      BranchesPage 右键选中的分支名，可作为 RebaseDialog 的默认选项。
+
+    第4步 [Application.cpp connectControllerSignals()]:
+      添加对 BranchController::mergeRebaseCompleted 信号的监听:
+        QObject::connect(m_appContext->branchController(),
+            &BranchController::mergeRebaseCompleted,
+            window, [this](const QString& operation, const QString& message) {
+                showInfo(operation + QStringLiteral(": ") + message);
+                refreshCurrentRepositoryHeader();
+                m_appContext->mainController()->refreshAll();
+            });
+
+--------------------------------------------------------------------------------
+[C.2.2] 高：现有 merge 流未使用新的 MergeController
+------------------------------------------------------------------------------
+
+  症状:
+    用户在 BranchesPage 右键 → "Merge into current" 时，走的是旧的
+    BranchController::mergeBranch() 简单流程，不使用 MergeDialog，
+    也不检测冲突详情。
+
+  根因:
+    文件: src/app/Application.cpp:521-525
+    当前代码:
+      QObject::connect(window, &MainWindow::mergeRequested, window,
+          [this](const QString& name) {
+              if (ensureCurrentRepository(...)) {
+                  m_appContext->branchController()->mergeBranch(  ← 旧方法！
+                      currentRepositoryPath(), name);
+              }
+          });
+
+    这个方法调用的是 BranchController::mergeBranch()，它内部直接调用
+    BranchService::mergeBranch() → GitService::merge()（返回 Result<void>），
+    不产生 GitOperationResult，不检测冲突文件列表，不弹出 MergeDialog。
+
+    新的 MergeController / MergeDialog / MergeService::merge()（返回
+    GitOperationResult）已完整实现但未被接入信号链。
+
+  修改建议（1 处修改，约 5 行变更）:
+
+    文件: src/app/Application.cpp ~521-525
+    将现有 mergeRequested 处理器改为:
+      QObject::connect(window, &MainWindow::mergeRequested, window,
+          [this](const QString& name) {
+              if (ensureCurrentRepository(QStringLiteral("Merge"))) {
+                  // 使用新的增强流程：弹出 MergeDialog 让用户选择/确认
+                  m_appContext->branchController()->showMergeDialog(
+                      currentRepositoryPath(),
+                      currentBranchNameForPath(currentRepositoryPath()));
+              }
+          });
+
+    注意: showMergeDialog 会弹出分支选择对话框，忽略传入的 name 参数。
+    如果想保留"右键直接合并选中分支"的行为，可改为直接调用:
+      m_appContext->mergeController()->performMerge(
+          currentRepositoryPath(), name);
+    并在 performMerge 前后处理 busy 状态。
+
+--------------------------------------------------------------------------------
+[C.2.3] 致命：RebaseController 同步执行阻塞 UI 线程
+------------------------------------------------------------------------------
+
+  症状:
+    RebaseDialog 确认后，整个应用界面无响应（"假死"），直到 rebase 命令
+    执行完成（可能数秒到数分钟）。期间无加载动画、无进度提示，用户无法
+    判断操作是否在进行。
+
+  根因:
+    文件: src/controllers/RebaseController.cpp:42-55
+    RebaseController::performRebase() 直接同步调用:
+      const Result<GitOperationResult> result =
+          rebaseService_->rebase(repoPath, branchName);
+
+    该方法在 UI 线程执行。git rebase 可能涉及大量文件操作，耗时较长。
+    在 Qt 中，事件循环被阻塞期间:
+      - 界面不刷新
+      - 按钮保持"按下"状态
+      - 无法响应鼠标/键盘
+      - setBusy(true) 的视觉效果也不会生效（因为事件循环被阻塞）
+
+  同样的问题也存在于:
+    文件: src/controllers/MergeController.cpp:44-55
+    MergeController::performMerge() 也是同步调用:
+      const Result<GitOperationResult> result =
+          mergeService_->merge(repoPath, branchName);
+
+  技术说明:
+    GitService 的方法都是 const 同步方法，直接在调用线程执行 git 命令。
+    所有现有 Controller（BranchController, ChangesController 等）也都是
+    同步调用 Service。但对于耗时较长的 merge/rebase 操作，必须将执行
+    移到后台线程。
+
+  修改建议（方案 A — 推荐，改动最小）:
+
+    利用项目中已有的 GitTaskRunner。GitTaskRunner 内部使用 QtConcurrent::run
+    将操作放入线程池执行。但目前 GitTaskRunner 的方法是固定槽函数模式，
+    不支持泛型回调。
+
+    方案: 在 MergeController 和 RebaseController 中直接使用 QtConcurrent::run。
+
+    文件: src/controllers/RebaseController.cpp performRebase() 方法
+    改为异步模式:
+      void RebaseController::performRebase(const QString& repoPath,
+                                            const QString& branchName)
+      {
+          if (!rebaseService_) { ... return; }
+
+          // 1. 设置忙碌状态
+          emit operationStarted(QStringLiteral("rebase"));
+
+          // 2. 异步执行
+          QtConcurrent::run([this, repoPath, branchName]() {
+              return rebaseService_->rebase(repoPath, branchName);
+          }).then([this](const Result<GitOperationResult>& result) {
+              // 3. 回到主线程处理结果（Qt 6 + QFuture::then 在主线程回调）
+              emit operationFinished(QStringLiteral("rebase"));
+
+              if (result.isFailure()) {
+                  emit rebaseFailed(result.errorMessage());
+                  return;
+              }
+              const GitOperationResult& opResult = result.value();
+              if (opResult.hasConflicts) {
+                  emit rebaseConflict(opResult);
+              } else if (opResult.success) {
+                  emit rebaseCompleted(opResult);
+              } else {
+                  emit rebaseFailed(opResult.message);
+              }
+          });
+      }
+
+    需要在 RebaseController.h 和 MergeController.h 中添加:
+      void operationStarted(const QString& operation);
+      void operationFinished(const QString& operation);
+    信号，供上层设置/清除 busy 状态。
+
+    同样修改应用于 MergeController::performMerge() 和
+    MergeController::abortMerge()。
+
+    注意:
+      - QtConcurrent::run 返回 QFuture，其 .then() 回调默认在原始线程
+        （主线程）执行，无需手动跨线程调度。
+      - 需要在 .cpp 中添加 #include <QtConcurrent/QtConcurrentRun>
+      - 需要在 CMakeLists.txt 中确认已链接 Qt6::Concurrent（或添加）。
+
+  修改建议（方案 B — GitTaskRunner 扩展，工作量更大但更统一）:
+
+    为 GitTaskRunner 添加泛型任务支持:
+      template<typename Func, typename Callback>
+      void runTask(const QString& taskName, Func&& func, Callback&& callback);
+
+    然后 MergeController/RebaseController 将任务提交给 GitTaskRunner。
+    此方案好处是统一使用 taskRunner 管理忙碌状态和任务队列。
+
+  推荐: 先采用方案 A 快速修复，后续迭代时向方案 B 迁移。
+
+--------------------------------------------------------------------------------
+[C.2.4] 中：操作前后未设置 busy / loading 状态
+------------------------------------------------------------------------------
+
+  症状:
+    操作执行期间，主窗口状态栏始终显示 "Ready"，无任何"操作进行中"指示。
+
+  根因:
+    MainWindow 已有完整的 busy 状态管理:
+      - m_busy 成员
+      - setBusy(bool) 方法——会更新状态栏、禁用操作按钮
+      - updateBusyState()——控制工具栏按钮和侧边栏的启用状态
+
+    但在 merge/rebase 流程中，从未调用 setBusy(true)/setBusy(false)。
+
+  修改建议:
+
+    在上层调用处（Application 或 MainWindow）连接 Controller 的
+    operationStarted / operationFinished 信号:
+
+    // 在 Application::connectControllerSignals() 中添加
+    QObject::connect(m_appContext->mergeController(),
+        &MergeController::operationStarted,
+        window, [this](const QString&) {
+            m_mainWindow->setBusy(true);
+            m_mainWindow->setStatusMessage(QStringLiteral("Merging..."));
+        });
+    QObject::connect(m_appContext->mergeController(),
+        &MergeController::mergeCompleted,
+        window, [this](const GitOperationResult&) {
+            m_mainWindow->setBusy(false);
+        });
+    // ... 对 RebaseController 同理
+
+    或在 BranchController::onMergeCompleted / onRebaseCompleted 等槽中
+    通知 MainWindow 设置 busy 状态。
+
+--------------------------------------------------------------------------------
+[C.2.5] 高：mergeRebaseCompleted 信号无上层响应
+------------------------------------------------------------------------------
+
+  症状:
+    Merge/Rebase 操作完成后（成功/失败/冲突），BranchController 发出了
+    mergeRebaseCompleted(operation, message) 信号，但没有代码监听这个信号。
+    导致操作结果既不在状态栏显示，也不在 Toast 弹出。
+
+  根因:
+    文件: src/controllers/BranchController.h（新增信号）
+    mergeRebaseCompleted 信号是本次开发新增的，但 Application 中的
+    connectControllerSignals() 方法未添加对该信号的监听。
+
+    对比: Application 监听了 BranchController::operationFinished 信号
+    （旧流程的完成信号），但对于新流程 mergeRebase 的完成信号未处理。
+
+  修改建议:
+
+    已在 C.2.1 第4步给出——在 Application::connectControllerSignals()
+    中添加对 mergeRebaseCompleted 的监听。
+
+--------------------------------------------------------------------------------
+[C.2.6] 中：onRebaseCompleted / onMergeCompleted 中 loadBranches 参数错误
+------------------------------------------------------------------------------
+
+  症状:
+    操作完成后分支列表可能不刷新。
+
+  根因:
+    文件: src/controllers/BranchController.cpp
+    onMergeCompleted() 和 onRebaseCompleted() 中:
+      loadBranches(QString());  // 传入了空字符串！
+
+    对比: BranchController 其他方法中正确写法是:
+      loadBranches(repoPath);   // 需要传入实际的仓库路径
+
+    但是 onMergeCompleted 和 onRebaseCompleted 的槽函数签名只接收
+    const GitOperationResult& result，没有 repoPath 参数，
+    无法得知仓库路径。
+
+  修改建议:
+
+    方案 1（简单）: 在 BranchController 中新增一个成员变量
+      QString m_currentRepoPath;
+    在 showMergeDialog / showRebaseDialog 时设置:
+      m_currentRepoPath = repoPath;
+    然后在 onMergeCompleted / onRebaseCompleted 中使用:
+      loadBranches(m_currentRepoPath);
+
+    方案 2（更干净）：MergeController / RebaseController 在执行操作时
+    保存 repoPath 并通过信号传出，但这需要修改信号签名，影响面较大。
+
+  推荐方案 1。
+
+--------------------------------------------------------------------------------
+C.3 修改优先级与依赖关系
+--------------------------------------------------------------------------------
+
+  建议按以下顺序修复（每个后续步骤依赖于前面的修复）:
+
+  Step 1 [致命] 修复 C.2.1 — 接通 rebaseRequested 信号链
+    涉及文件: MainWindow.h, MainWindow.cpp, Application.cpp
+    预计新增: ~15 行代码
+    作用: 让 Rebase 操作入口可用。
+
+  Step 2 [致命] 修复 C.2.3 — 异步化 MergeController / RebaseController
+    涉及文件: MergeController.h/.cpp, RebaseController.h/.cpp
+    预计修改: ~40 行代码
+    作用: 解除 UI 阻塞。
+
+  Step 3 [高] 修复 C.2.2 — merge 流切换到新 MergeController
+    涉及文件: Application.cpp
+    预计修改: ~5 行代码变更
+    作用: 让 Merge 操作获取详细冲突反馈。
+
+  Step 4 [高] 修复 C.2.5 + C.2.6 — 接通结果反馈 + 修复刷新
+    涉及文件: Application.cpp, BranchController.h/.cpp
+    预计修改: ~10 行代码
+    作用: 操作完成后有 Toast 提示 + 分支列表正确刷新。
+
+  Step 5 [中] 修复 C.2.4 — 添加 busy 状态管理
+    涉及文件: Application.cpp
+    预计修改: ~15 行代码
+    作用: 操作期间显示 "Busy" 状态，禁用其他按钮。
+
+  全部修复预计新增/修改约 85 行代码。
+
+--------------------------------------------------------------------------------
+C.4 完整信号链路图（修复后预期）
+--------------------------------------------------------------------------------
+
+  Rebase 操作:
+  ┌──────────────┐     rebaseRequested     ┌────────────┐
+  │ BranchesPage │ ──────────────────────→ │ MainWindow │
+  └──────────────┘                         └─────┬──────┘
+                                                  │ rebaseRequested
+                                                  ▼
+  ┌─────────────┐    showRebaseDialog    ┌─────────────────┐
+  │ Application │ ←───────────────────── │ connectMainWin.. │
+  └──────┬──────┘                        └─────────────────┘
+         │
+         ▼
+  ┌──────────────────┐  创建 RebaseDialog   ┌──────────────┐
+  │ BranchController │ ─────────────────→  │ RebaseDialog │
+  └────────┬─────────┘                     └──────┬───────┘
+           │                                      │ rebaseConfirmed
+           │    performRebase (异步)               ▼
+           │  ┌──────────────────────────────────────┐
+           │  │ RebaseController (后台线程执行 git)    │
+           │  │   → RebaseService::rebase()           │
+           │  │   → 完成后 .then() 中 emit 结果信号    │
+           │  └──────────────────────────────────────┘
+           │           │ rebaseCompleted/Conflict/Failed
+           ▼           ▼
+  ┌─────────────────────────────────────────────────┐
+  │ BranchController 槽: onRebaseCompleted(...)       │
+  │   → emit mergeRebaseCompleted("rebase", msg)     │
+  │   → loadBranches(m_currentRepoPath)              │
+  └──────────────────────┬──────────────────────────┘
+                         │ mergeRebaseCompleted
+                         ▼
+  ┌─────────────────────────────────────────────────┐
+  │ Application:                                     │
+  │   → showInfo(operation + message)  // Toast 提示  │
+  │   → refreshCurrentRepositoryHeader()             │
+  │   → mainController->refreshAll()                 │
+  │   → mainWindow->setBusy(false)                   │
+  └─────────────────────────────────────────────────┘
+
+  Merge 操作同理，替换为 MergeController / MergeDialog。
+
+================================================================================
+                         文档结束
+================================================================================

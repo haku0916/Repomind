@@ -2,20 +2,30 @@
 
 #include "controllers/branchcontroller.h"
 #include "controllers/changescontroller.h"
+#include "controllers/ConflictController.h"
 #include "controllers/historycontroller.h"
 #include "controllers/maincontroller.h"
+#include "controllers/MergeController.h"
+#include "controllers/MergeToolController.h"
+#include "controllers/RebaseController.h"
 #include "controllers/repositorycontroller.h"
 #include "controllers/StashController.h"
 #include "controllers/synccontroller.h"
 #include "models/branchlistmodel.h"
 #include "models/commithistorymodel.h"
+#include "models/ConflictFileModel.h"
 #include "models/difflinemodel.h"
 #include "models/filechangemodel.h"
+#include "models/MergeLineModel.h"
 #include "models/repositorylistmodel.h"
 #include "models/StashListModel.h"
 #include "services/branchservice.h"
+#include "services/ConflictService.h"
 #include "services/gitservice.h"
 #include "services/gittaskrunner.h"
+#include "services/MergeService.h"
+#include "services/MergeToolService.h"
+#include "services/RebaseService.h"
 #include "services/repositoryservice.h"
 #include "services/settingsservice.h"
 #include "services/StashService.h"
@@ -63,6 +73,10 @@ void AppContext::shutdown()
         && !m_repositoryService
         && !m_branchService
         && !m_syncService
+        && !m_mergeService
+        && !m_rebaseService
+        && !m_conflictService
+        && !m_mergeToolService
         && !m_repositoryListModel
         && !m_fileChangeModel
         && !m_diffLineModel
@@ -73,7 +87,9 @@ void AppContext::shutdown()
         && !m_changesController
         && !m_historyController
         && !m_branchController
-        && !m_syncController) {
+        && !m_syncController
+        && !m_mergeController
+        && !m_rebaseController) {
         return;
     }
 
@@ -89,10 +105,16 @@ void AppContext::shutdown()
     m_historyController.reset();
     m_changesController.reset();
     m_repositoryController.reset();
+    m_mergeController.reset();
+    m_rebaseController.reset();
+    m_conflictCtrl.reset();
+    m_mergeToolController.reset();
 
     m_stashListModel.reset();
     m_branchListModel.reset();
     m_commitHistoryModel.reset();
+    m_conflictFileModel.reset();
+    m_mergeLineModel.reset();
     m_diffLineModel.reset();
     m_fileChangeModel.reset();
     m_repositoryListModel.reset();
@@ -100,6 +122,10 @@ void AppContext::shutdown()
     m_syncService.reset();
     m_stashService.reset();
     m_branchService.reset();
+    m_mergeService.reset();
+    m_rebaseService.reset();
+    m_conflictService.reset();
+    m_mergeToolService.reset();
     m_repositoryService.reset();
     m_gitTaskRunner.reset();
     m_gitService.reset();
@@ -212,6 +238,56 @@ StashController* AppContext::stashController() const
 SyncController* AppContext::syncController() const
 {
     return m_syncController.get();
+}
+
+MergeController* AppContext::mergeController() const
+{
+    return m_mergeController.get();
+}
+
+RebaseController* AppContext::rebaseController() const
+{
+    return m_rebaseController.get();
+}
+
+MergeService* AppContext::mergeService() const
+{
+    return m_mergeService.get();
+}
+
+RebaseService* AppContext::rebaseService() const
+{
+    return m_rebaseService.get();
+}
+
+ConflictService* AppContext::conflictService() const
+{
+    return m_conflictService.get();
+}
+
+MergeToolService* AppContext::mergeToolService() const
+{
+    return m_mergeToolService.get();
+}
+
+ConflictController* AppContext::conflictController() const
+{
+    return m_conflictCtrl.get();
+}
+
+MergeToolController* AppContext::mergeToolController() const
+{
+    return m_mergeToolController.get();
+}
+
+ConflictFileModel* AppContext::conflictFileModel() const
+{
+    return m_conflictFileModel.get();
+}
+
+MergeLineModel* AppContext::mergeLineModel() const
+{
+    return m_mergeLineModel.get();
 }
 
 MainWindow* AppContext::mainWindow() const
@@ -450,6 +526,71 @@ void AppContext::createDefaultObjects()
             m_stashService.get(),
             m_stashListModel.get(),
             m_diffLineModel.get(),
+    // Merge / Rebase 服务（需要在 BranchController 之前创建以进行注入）
+    if (!m_mergeService) {
+        m_mergeService = std::make_unique<MergeService>(m_gitService.get());
+    }
+
+    if (!m_rebaseService) {
+        m_rebaseService = std::make_unique<RebaseService>(m_gitService.get());
+    }
+
+    // Merge / Rebase 控制器（需要在 BranchController 之前创建以进行注入）
+    if (!m_mergeController) {
+        m_mergeController = std::make_unique<MergeController>(
+            m_mergeService.get(),
+            m_gitTaskRunner.get(),
+            this);
+    }
+
+    if (!m_rebaseController) {
+        m_rebaseController = std::make_unique<RebaseController>(
+            m_rebaseService.get(),
+            m_gitTaskRunner.get(),
+            this);
+    }
+
+    // 将 Merge/Rebase 控制器注入 BranchController
+    if (m_branchController) {
+        m_branchController->setMergeController(m_mergeController.get());
+        m_branchController->setRebaseController(m_rebaseController.get());
+        m_branchController->setGitTaskRunner(m_gitTaskRunner.get());
+    }
+
+    // 冲突检测服务（Phase 3）
+    if (!m_conflictService) {
+        m_conflictService = std::make_unique<ConflictService>(m_gitService.get());
+    }
+
+    // 三方合并工具服务（Phase 4）
+    if (!m_mergeToolService) {
+        m_mergeToolService = std::make_unique<MergeToolService>(m_gitService.get());
+    }
+
+    // 冲突文件模型
+    if (!m_conflictFileModel) {
+        m_conflictFileModel = std::make_unique<ConflictFileModel>(this);
+    }
+
+    // 合并行模型
+    if (!m_mergeLineModel) {
+        m_mergeLineModel = std::make_unique<MergeLineModel>(this);
+    }
+
+    // 冲突控制器
+    if (!m_conflictCtrl) {
+        m_conflictCtrl = std::make_unique<ConflictController>(
+            m_conflictService.get(),
+            m_conflictFileModel.get(),
+            m_gitTaskRunner.get(),
+            this);
+    }
+
+    // 合并工具控制器
+    if (!m_mergeToolController) {
+        m_mergeToolController = std::make_unique<MergeToolController>(
+            m_mergeToolService.get(),
+            m_mergeLineModel.get(),
             this);
     }
 
@@ -469,6 +610,7 @@ void AppContext::createDefaultObjects()
     m_mainController->setBranchController(m_branchController.get());
     m_mainController->setStashController(m_stashController.get());
     m_mainController->setSyncController(m_syncController.get());
+    m_mainController->setConflictController(m_conflictCtrl.get());
     m_mainController->setGitService(m_gitService.get());
     m_mainController->setSettingsService(m_settingsService.get());
 }
