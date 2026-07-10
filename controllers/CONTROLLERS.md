@@ -1,232 +1,102 @@
-=================================================================
-CONTROLLERS 层技术文档
-=================================================================
+# CONTROLLERS 层
 
-目录：E:/RepoMind/src/controllers/
-定位：控制层——连接 UI 信号到 Service 调用，将 Service 返回的 domain 数据
-      写入 Model，通知 UI 刷新。Controller 是 UI ↔ Service ↔ Model 的枢纽。
+## 模块作用
 
-=================================================================
-一、设计思路
-=================================================================
+控制层。连接 UI 信号到 Service 调用，将 Service 返回的 domain 数据写入 Model，通知 UI 刷新。
+Controller 是 `UI ↔ Service ↔ Model` 的枢纽：持有 `Service*`（执行业务）和 `Model*`（写入数据），
+通过 Qt signal/slot 与 UI 交互，但不持有 UI 引用。
 
-1.1 分层定位
------------
-  Controller 位于 UI 和 Service 之间：
-    UI signal → Controller slot → Service call → Result<T>
-      → Model setter → Model signal → UI auto-refresh
+**文件：** `maincontroller.h`、`repositorycontroller.h`、`changescontroller.h`、
+`historycontroller.h`、`branchcontroller.h`、`synccontroller.h`
 
-  Controller 持有：
-    - Service*（执行业务逻辑）
-    - Model*（写入数据供 UI 显示）
-  但不持有 UI 引用——UI 通过 Qt signal/slot 机制与 Controller 交互。
+---
 
-1.2 文件清单
------------
-  branchcontroller.h / .cpp       — 分支管理控制器
-  changescontroller.h / .cpp     — 文件变更控制器
-  historycontroller.h / .cpp     — 提交历史控制器
-  maincontroller.h / .cpp        — 主协调控制器
-  repositorycontroller.h / .cpp  — 仓库管理控制器
-  synccontroller.h / .cpp        — 远程同步控制器
+## 暴露和调用的接口
 
-=================================================================
-二、BranchController
-=================================================================
+### MainController — 总协调器
 
-  依赖注入：BranchService*, BranchListModel*
+| 分类 | 接口 |
+|---|---|
+| **依赖注入（7 个 setter）** | `setRepositoryController` `setChangesController` `setHistoryController` `setBranchController` `setSyncController` `setGitService` `setSettingsService` |
+| **操作** | `switchToRepository(path)` `openRepository(path)` `closeCurrentRepository()` `refreshAll()` |
+| **查询** | `currentRepositoryPath()` `repositoryController()` `changesController()` `historyController()` `branchController()` `syncController()` |
+| **信号** | `repositorySwitched(path)` `repositoryClosed()` `refreshCompleted()` `globalError(title, msg)` |
+| **私有槽** | `onSubControllerError(op, msg)` — 汇总 5 个子控制器的 `errorOccurred` 并转发为 `globalError` |
 
-2.1 公有方法
------------
-  loadBranches(repoPath)          — service->listBranches → model->setBranches
-  createBranch(repoPath, name)    — service->createBranch → 自动 loadBranches
-  checkoutBranch(repoPath, name)  — service->checkoutBranch → 自动 loadBranches
-  deleteBranch(repoPath, name, force=false) — service->deleteBranch → 自动 loadBranches
-  mergeBranch(repoPath, name)     — service->mergeBranch（不自动刷新）
-  renameBranch(repoPath, old, new)— service->renameBranch → 自动 loadBranches
-  currentBranchName(repoPath)     — service->currentBranch
-  branchListModel()               — 返回模型指针
-  clear()                         — model->clear()
+### RepositoryController
 
-2.2 信号
--------
-  branchesLoaded(success, errorMessage)
-  operationFinished(operation, success, errorMessage)
-  errorOccurred(operation, errorMessage)
+| 分类 | 接口 |
+|---|---|
+| **构造注入** | `RepositoryService*` + `RepositoryListModel*` |
+| **方法** | `openRepository(path)` `initRepository(path)` `cloneRepository(url,target)` `closeRepository(path)` `loadRecentRepositories()` `addRecentRepository(repo)` `removeRecentRepository(path)` `clearRecentRepositories()` `isGitRepository(path)` `repositoryListModel()` |
+| **信号** | `repositoryOpened(repo)` `openFailed(path,err)` `repositoryInitialized(repo)` `repositoryCloned(repo)` `cloneFailed(url,err)` `recentRepositoriesLoaded()` `errorOccurred(op,err)` |
 
-2.3 自动刷新模式
---------------
-  所有变更操作成功后自动调用 loadBranches() 刷新列表，
-  合并分支除外（merge 后需手动刷新）。
+### ChangesController
 
-=================================================================
-三、ChangesController
-=================================================================
+| 分类 | 接口 |
+|---|---|
+| **构造注入** | `GitService*` + `FileChangeModel*` + `DiffLineModel*` |
+| **方法** | `refreshChanges(path)` `loadDiff(path,file)` `stageFile/unstageFile(path,file)` `stageAllFiles/unstageAllFiles(path)` `commit(path,msg)` `discardChanges(path,file)`（预留） `fileChangeModel()` `diffLineModel()` `clear()` |
+| **信号** | `changesRefreshed(success,err)` `diffLoaded(success,file,err)` `fileStaged(success,file,err)` `fileUnstaged(success,file,err)` `commitFinished(success,err)` `errorOccurred(op,err)` |
 
-  依赖注入：GitService*, FileChangeModel*, DiffLineModel*
+### HistoryController
 
-3.1 公有方法
------------
-  refreshChanges(repoPath)        — service->status → model->setFileChanges
-  loadDiff(repoPath, filePath)    — service->diff → model->setDiff
-  stageFile(repoPath, filePath)   — service->stageFile → 自动 refreshChanges
-  stageAllFiles(repoPath)         — 遍历未暂存文件逐个 stageFile
-  unstageFile(repoPath, filePath) — service->unstageFile → 自动 refreshChanges
-  unstageAllFiles(repoPath)       — 遍历已暂存文件逐个 unstageFile
-  commit(repoPath, message)       — service->commit → 自动 refreshChanges
-  discardChanges(repoPath, file)  — 未实现（预留接口）
-  fileChangeModel() / diffLineModel()
-  clear()
+| 分类 | 接口 |
+|---|---|
+| **构造注入** | `GitService*` + `CommitHistoryModel*` + `DiffLineModel*` |
+| **方法** | `loadHistory(path,max=100)` `getCommitDetail(path,hash)` `loadCommitDiff(path,hash)` `filterByAuthor(author)` `searchByMessage(keyword)` `commitHistoryModel()` `diffLineModel()` `clear()` |
+| **信号** | `historyLoaded(success,err)` `commitDiffLoaded(success,hash,err)` `errorOccurred(op,err)` |
 
-3.2 信号
--------
-  changesRefreshed(success, errorMessage)
-  diffLoaded(success, filePath, errorMessage)
-  fileStaged(success, filePath, errorMessage)
-  fileUnstaged(success, filePath, errorMessage)
-  commitFinished(success, errorMessage)
-  errorOccurred(operation, errorMessage)
+### BranchController
 
-3.3 LQList → std::vector 转换
-------------------------------
-  refreshChanges 中执行：QList<FileChange> → std::vector<FileChange>
-  以适应 Model 层的 std::vector 存储。
+| 分类 | 接口 |
+|---|---|
+| **构造注入** | `BranchService*` + `BranchListModel*` |
+| **方法** | `loadBranches(path)` `createBranch(path,name)` `checkoutBranch(path,name)` `deleteBranch(path,name,force)` `mergeBranch(path,name)` `renameBranch(path,old,new)` `currentBranchName(path)` `branchListModel()` `clear()` |
+| **信号** | `branchesLoaded(success,err)` `operationFinished(op,success,err)` `errorOccurred(op,err)` |
 
-=================================================================
-四、HistoryController
-=================================================================
+### SyncController
 
-  依赖注入：GitService*, CommitHistoryModel*, DiffLineModel*
+| 分类 | 接口 |
+|---|---|
+| **构造注入** | `SyncService*` |
+| **方法** | `fetch(path,remote="origin")` `pull(path)` `push(path)` `push(path,remote,branch)` `listRemotes(path)` `addRemote(path,name,url)` `removeRemote(path,name)` |
+| **信号** | `fetchFinished(success,err)` `pullFinished(success,err)` `pushFinished(success,err)` `remoteOperationFinished(op,success,err)` `errorOccurred(op,err)` |
 
-4.1 公有方法
------------
-  loadHistory(repoPath, maxCount=100)        — service->commitHistory → model->setCommits
-  getCommitDetail(repoPath, hash)            — 先在 model 中查找缓存，否则从 rawDiff 推算
-  loadCommitDiff(repoPath, hash)             — service->rawDiff → Diff::fromUnifiedDiff →
-                                               model->setDiff
-  filterByAuthor(author) const               — 遍历 model 中所有 commit 过滤
-  searchByMessage(keyword) const             — 遍历 model 中所有 commit 过滤
-  commitHistoryModel() / diffLineModel()
-  clear()
+### 调用方
 
-4.2 信号
--------
-  historyLoaded(success, errorMessage)
-  commitDiffLoaded(success, commitHash, errorMessage)
-  errorOccurred(operation, errorMessage)
+- **ui/MainWindow** — 通过 `connect` 将 UI 信号绑定到 Controller 方法
+- **app/Application** — 创建 Controller、注入 Service 和 Model、连接 UI 信号
+- **app/AppContext** — 持有 Controller 的 `unique_ptr`
 
-=================================================================
-五、MainController
-=================================================================
+---
 
-  依赖注入：RepositoryController*, ChangesController*, HistoryController*,
-            BranchController*, SyncController*, GitService*, SettingsService*
+## 主要函数
 
-5.1 依赖注入（7 个 setter）
----------------------------
-  setRepositoryController / setChangesController / setHistoryController /
-  setBranchController / setSyncController / setGitService / setSettingsService
-  每次注入时自动连接子控制器的 errorOccurred 信号到 onSubControllerError 槽。
+### 统一调用模式（所有 Controller 共用）
 
-5.2 操作
--------
-  switchToRepository(repoPath)  — 同时刷新 changes/history/branches
-  openRepository(path)          — 委托 RepositoryController
-  closeCurrentRepository()      — 清空所有 Model + 路径
-  refreshAll()                  — 刷新当前仓库所有数据
+```
+1. Service 空指针检查 → 失败则返回 Result::failure + emit errorOccurred
+2. 调用 Service 方法 → 返回 Result<T>
+3. 失败 → emit errorOccurred(op, err) + emit xxxFinished(false, err)
+4. 成功 → 写入 Model（setter）→ emit xxxFinished(true, "")
+5. 写操作（stage/commit/checkout 等）成功后自动刷新关联 Model
+```
 
-5.3 查询
--------
-  currentRepositoryPath() / repositoryController() / changesController() /
-  historyController() / branchController() / syncController()
+### 关键调用链
 
-5.4 信号
--------
-  repositorySwitched(repoPath)  — 仓库切换完成
-  repositoryClosed()            — 仓库已关闭
-  refreshCompleted()            — 全量刷新完成
-  globalError(title, message)   — 全局错误（汇总所有子控制器错误）
+- **仓库切换**：`MainController::switchToRepository(path)` → 同时调用 `ChangesController::refreshChanges` + `HistoryController::loadHistory` + `BranchController::loadBranches` → 发出 `repositorySwitched`
+- **暂存文件**：`ChangesController::stageFile(path, file)` → `GitService::stageFile` → 成功后 `refreshChanges(path)` 自动刷新文件列表
+- **创建分支**：`BranchController::createBranch(path, name)` → `BranchService::createBranch` → 成功后 `loadBranches(path)` 自动刷新分支列表
+- **加载 Diff**：`ChangesController::loadDiff(path, file)` → `GitService::diff` → `DiffLineModel::setDiff(diff)`
+- **提交历史 Diff**：`HistoryController::loadCommitDiff(path, hash)` → `GitService::rawDiff` → `Diff::fromUnifiedDiff` → `DiffLineModel::setDiff`
+- **错误汇总**：5 个子 Controller 的 `errorOccurred` 全部连接到 `MainController::onSubControllerError` → 转发为 `globalError(title, msg)` → UI 显示
 
-5.5 私有槽
----------
-  onSubControllerError(operation, errorMessage)
-    将子控制器的 errorOccurred 转发为 globalError 信号。
-    operation 作为 title，errorMessage 作为 message。
-
-5.6 错误汇总模式
---------------
-  所有 5 个子控制器的 errorOccurred 信号统一连接到 onSubControllerError，
-  UI 只需监听 MainController::globalError 即可获取所有错误。
-
-=================================================================
-六、RepositoryController
-=================================================================
-
-  依赖注入：RepositoryService*, RepositoryListModel*
-
-6.1 公有方法
------------
-  openRepository(path)          — service->openRepository → model->upsertRepository
-  initRepository(path)          — service->initRepository → model->upsertRepository
-  cloneRepository(url, target)  — service->cloneRepository → model->addRepository
-  closeRepository(path)         — service->closeRepository
-  loadRecentRepositories()      — service->recentRepositories → model->setRepositories
-  addRecentRepository(repo)     — service + model 双向更新
-  removeRecentRepository(path)  — service + model 双向删除
-  clearRecentRepositories()     — model->clear()
-  isGitRepository(path)         — service->isGitRepository
-  repositoryListModel()
-
-6.2 信号
--------
-  repositoryOpened(repository)
-  openFailed(path, errorMessage)
-  repositoryInitialized(repository)
-  repositoryCloned(repository)
-  cloneFailed(url, errorMessage)
-  recentRepositoriesLoaded()
-  errorOccurred(operation, errorMessage)
-
-=================================================================
-七、SyncController
-=================================================================
-
-  依赖注入：SyncService*
-
-7.1 公有方法
------------
-  fetch(repoPath, remoteName="origin")
-  pull(repoPath)
-  push(repoPath)                        — 单参数重载
-  push(repoPath, remote, branch)        — 三参数重载
-  listRemotes(repoPath)                 — 返回值
-  addRemote(repoPath, name, url)
-  removeRemote(repoPath, name)
-
-7.2 信号
--------
-  fetchFinished(success, errorMessage)
-  pullFinished(success, errorMessage)
-  pushFinished(success, errorMessage)
-  remoteOperationFinished(operation, success, errorMessage)
-  errorOccurred(operation, errorMessage)
-
-=================================================================
-八、统一模式
-=================================================================
-
-  所有控制器遵循相同的模式：
-
-  操作流程：
-    1. Service 空指针检查 → 失败则返回错误
-    2. 调用 Service 方法
-    3. 失败 → 发出 errorOccurred + 特定操作完成信号
-    4. 成功 → 写入 Model / 自动刷新 / 发出成功信号
-
-  错误传播：
-    Controller 级：errorOccurred(operation, errorMessage)
-    MainController 级：汇总所有子控制器错误 → globalError(title, message)
-
-  数据转换：
-    QList<T> (Service 返回) → std::vector<T> (Model 接受)
-    转换发生在 Controller 层的 setter 调用处。
+### `MainController::switchToRepository` 内部流程
+```
+1. m_currentRepoPath = repoPath
+2. m_changesController->refreshChanges(repoPath)
+3. m_historyController->loadHistory(repoPath)
+4. m_branchController->loadBranches(repoPath)
+5. emit repositorySwitched(repoPath)
+```
