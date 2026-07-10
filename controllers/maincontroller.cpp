@@ -4,6 +4,7 @@
 #include "changescontroller.h"
 #include "historycontroller.h"
 #include "repositorycontroller.h"
+#include "StashController.h"
 #include "synccontroller.h"
 #include "services/gitservice.h"
 #include "services/settingsservice.h"
@@ -14,6 +15,7 @@ MainController::MainController(QObject* parent)
     m_changesController(nullptr),
     m_historyController(nullptr),
     m_branchController(nullptr),
+    m_stashController(nullptr),
     m_syncController(nullptr),
     m_gitService(nullptr),
     m_settingsService(nullptr)
@@ -63,6 +65,17 @@ void MainController::setBranchController(BranchController* controller)
     }
 
     m_branchController = controller;
+    connectErrorSignals();
+}
+
+void MainController::setStashController(StashController* controller)
+{
+    if (m_stashController) {
+        QObject::disconnect(m_stashController, &StashController::errorOccurred,
+                            this, &MainController::onSubControllerError);
+    }
+
+    m_stashController = controller;
     connectErrorSignals();
 }
 
@@ -117,6 +130,10 @@ void MainController::switchToRepository(const QString& repoPath)
         m_branchController->loadBranches(repoPath);
     }
 
+    if (m_stashController) {
+        m_stashController->loadStashes(repoPath);
+    }
+
     emit repositorySwitched(repoPath);
 }
 
@@ -134,6 +151,10 @@ void MainController::closeCurrentRepository()
 
     if (m_branchController) {
         m_branchController->clear();
+    }
+
+    if (m_stashController) {
+        m_stashController->clear();
     }
 
     emit repositoryClosed();
@@ -155,6 +176,10 @@ void MainController::refreshAll()
 
     if (m_branchController) {
         m_branchController->loadBranches(m_currentRepoPath);
+    }
+
+    if (m_stashController) {
+        m_stashController->loadStashes(m_currentRepoPath);
     }
 
     emit refreshCompleted();
@@ -185,6 +210,11 @@ HistoryController* MainController::historyController() const
 BranchController* MainController::branchController() const
 {
     return m_branchController;
+}
+
+StashController* MainController::stashController() const
+{
+    return m_stashController;
 }
 
 SyncController* MainController::syncController() const
@@ -228,6 +258,13 @@ void MainController::connectErrorSignals()
         QObject::disconnect(m_branchController, &BranchController::errorOccurred,
                             this, &MainController::onSubControllerError);
         QObject::connect(m_branchController, &BranchController::errorOccurred,
+                         this, &MainController::onSubControllerError);
+    }
+
+    if (m_stashController) {
+        QObject::disconnect(m_stashController, &StashController::errorOccurred,
+                            this, &MainController::onSubControllerError);
+        QObject::connect(m_stashController, &StashController::errorOccurred,
                          this, &MainController::onSubControllerError);
     }
 

@@ -1,7 +1,10 @@
 #include "gitservice.h"
 
+#include "domain/Stash.h"
+
 #include <QDateTime>
 #include <QDir>
+#include <QRegularExpression>
 #include <QStringList>
 #include <utility>
 namespace {
@@ -206,6 +209,50 @@ QList<Branch> parseBranchOutput(const QString& output,
 
     return branches;
 }
+
+std::vector<Stash> parseStashListOutput(const QString& output)
+{
+    std::vector<Stash> stashes;
+    const QStringList lines = output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+
+    for (const QString& line : lines) {
+        const QString trimmed = line.trimmed();
+
+        if (trimmed.isEmpty()) {
+            continue;
+        }
+
+        // 格式: "stash@{N}: <message>"
+        const QRegularExpression indexRegex(QStringLiteral("^stash@\\{(\\d+)\\}:\\s*(.*)$"));
+        const QRegularExpressionMatch match = indexRegex.match(trimmed);
+
+        if (!match.hasMatch()) {
+            continue;
+        }
+
+        Stash stash;
+        stash.setIndex(match.captured(1).toInt());
+
+        const QString fullMessage = match.captured(2).trimmed();
+        stash.setMessage(fullMessage);
+
+        // 尝试从消息中提取分支名和提交哈希
+        // 格式: "WIP on <branch>: <hash> <summary>" 或 "On <branch>: <hash> <summary>"
+        const QRegularExpression branchRegex(
+            QStringLiteral("^(?:WIP\\s+)?[Oo]n\\s+([^:]+):\\s*([0-9a-fA-F]+)(?:\\s+(.*))?$"));
+        const QRegularExpressionMatch branchMatch = branchRegex.match(fullMessage);
+
+        if (branchMatch.hasMatch()) {
+            stash.setBranchName(branchMatch.captured(1).trimmed());
+            stash.setCommitHash(branchMatch.captured(2));
+        }
+
+        stashes.push_back(stash);
+    }
+
+    return stashes;
+}
+
 }
 
 GitService::GitService()
@@ -636,4 +683,59 @@ Result<void> GitService::removeRemote(const QString& repoPath,
                       << QStringLiteral("remove")
                       << cleanName,
         repoPath));
+}
+
+// ============================================================================
+// Stash 管理
+// ============================================================================
+
+Result<std::vector<Stash>> GitService::listStashes(const QString& repoPath) const
+{
+    const Result<QString> result = m_executor.stashList(repoPath);
+
+    if (result.isFailure()) {
+        return Result<std::vector<Stash>>::failure(result.error());
+    }
+
+    return Result<std::vector<Stash>>::success(parseStashListOutput(result.value()));
+}
+
+Result<void> GitService::createStash(const QString& repoPath, const QString& message) const
+{
+    const QString cleanMessage = message.trimmed();
+
+    return m_executor.stashPush(repoPath, cleanMessage);
+}
+
+Result<void> GitService::applyStash(const QString& repoPath, int index) const
+{
+    if (index < 0) {
+        return Result<void>::failure(QStringLiteral("Stash index cannot be negative."));
+    }
+
+    return m_executor.stashApply(repoPath, index);
+}
+
+Result<void> GitService::dropStash(const QString& repoPath, int index) const
+{
+    if (index < 0) {
+        return Result<void>::failure(QStringLiteral("Stash index cannot be negative."));
+    }
+
+    return m_executor.stashDrop(repoPath, index);
+}
+
+Result<Diff> GitService::showStashDiff(const QString& repoPath, int index) const
+{
+    if (index < 0) {
+        return Result<Diff>::failure(QStringLiteral("Stash index cannot be negative."));
+    }
+
+    const Result<QString> result = m_executor.stashDiff(repoPath, index);
+
+    if (result.isFailure()) {
+        return Result<Diff>::failure(result.error());
+    }
+
+    return Result<Diff>::success(Diff::fromUnifiedDiff(result.value()));
 }

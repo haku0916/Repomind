@@ -99,6 +99,22 @@ public:
     Result<void> commit(const QString& repositoryPath,
                         const QString& message) const;
 
+    // 获取 stash 列表原始文本输出
+    Result<QString> stashList(const QString& repositoryPath) const;
+
+    // 创建一个新的 stash
+    Result<void> stashPush(const QString& repositoryPath,
+                           const QString& message) const;
+
+    // 应用指定索引的 stash
+    Result<void> stashApply(const QString& repositoryPath, int index) const;
+
+    // 删除指定索引的 stash
+    Result<void> stashDrop(const QString& repositoryPath, int index) const;
+
+    // 显示指定索引的 stash diff 原始文本
+    Result<QString> stashDiff(const QString& repositoryPath, int index) const;
+
 private:
     // git 可执行文件路径
     QString m_gitExecutablePath;

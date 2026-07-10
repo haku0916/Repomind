@@ -1,0 +1,939 @@
+=================================================================
+STASH 模块技术文档
+=================================================================
+
+版本：v1.0（基于 RepoMind stashDevelop 分支）
+日期：2026-07-09
+目录：D:/Qt/project/RepoMind/src/
+定位：完整实现 Git Stash 功能的横切模块——覆盖从底层 Git 命令执行
+      到上层 UI 交互的全部六层架构。
+
+=================================================================
+零、模块总览
+=================================================================
+
+0.1 Stash 功能简介
+------------------
+  Git Stash（贮藏）允许用户临时保存工作区的修改，使工作区恢复干净状态，
+  以便在不提交当前修改的情况下切换分支或执行其他操作。
+  贮藏的内容可以随时恢复（apply）或删除（drop）。
+
+  RepoMind 的 Stash 模块提供完整的 Stash 管理能力：
+    - 列出当前仓库的所有贮藏（list）
+    - 创建新的贮藏（save / push）
+    - 恢复贮藏的修改（apply）
+    - 删除指定贮藏（drop）
+    - 查看贮藏的差异（diff / show）
+
+0.2 新增文件清单
+---------------
+  domain/
+    Stash.h / Stash.cpp                     — Stash 数据类
+  services/
+    StashService.h / StashService.cpp       — Stash 业务门面
+  models/
+    StashListModel.h / StashListModel.cpp   — Qt 列表模型
+  controllers/
+    StashController.h / StashController.cpp  — UI-Service 桥接控制器
+  ui/
+    StashPage.h / StashPage.cpp             — Stash 管理页面
+  test/
+    StashServiceTest.h / StashServiceTest.cpp     — StashService 测试（9 项）
+    StashListModelTest.h / StashListModelTest.cpp — StashListModel 测试（6 项）
+
+0.3 修改文件清单
+---------------
+  infrastructure/
+    gitcommandexecutor.h / .cpp  — 新增 5 个 stash Git 命令封装方法
+  services/
+    gitservice.h / .cpp          — 新增 5 个 stash 业务方法 + 输出解析器
+  controllers/
+    maincontroller.h / .cpp      — 新增 StashController 依赖注入与生命周期管理
+  app/
+    appcontext.h / .cpp          — 新增 StashService、StashListModel、
+                                   StashController 的创建、持有与销毁
+  ui/
+    mainwindow.h / .cpp          — 新增 StashPage 标签页、信号转发、
+                                   stash 模型 setter
+  CMakeLists.txt                 — 注册全部 14 个新文件
+  main.cpp                       — 注册 2 个新测试套件入口
+
+=================================================================
+一、设计思路
+=================================================================
+
+1.1 分层定位
+-----------
+  Stash 模块严格遵循 RepoMind 的四色架构，自下而上依次为：
+
+    infrastructure → domain → services → models/controllers → ui
+        (蓝)           (绿)      (绿)        (橙)            (红)
+
+  每层职责明确，上层通过指针注入或信号/槽机制依赖下层，下层不感知上层。
+
+1.2 数据流向
+-----------
+  读取流程（list / diff）：
+    StashPage 信号 → MainWindow 转发 → MainController 调度
+      → StashController::loadStashes() → StashService::list()
+        → GitService::listStashes() → GitCommandExecutor::stashList()
+          → QProcess("git stash list") → 解析原始文本
+            → std::vector<Stash> → StashListModel::setStashes()
+              → Qt Model/View 自动刷新 UI
+
+  变更流程（save / apply / drop）：
+    StashPage 信号 → MainWindow 转发 → MainController 调度
+      → StashController::saveStash() → StashService::save()
+        → GitService::createStash() → GitCommandExecutor::stashPush()
+          → 成功后自动调用 loadStashes() 刷新列表
+            → emit stashesLoaded 信号通知 UI
+
+1.3 设计原则
+-----------
+  - 参照已有模块：以 Branch 模块（Branch / BranchService / BranchController /
+    BranchListModel / BranchesPage）为模板，保持一致的命名、结构和错误处理。
+  - 值语义：Stash 为可拷贝值类型，通过 Q_DECLARE_METATYPE 注册。
+  - Result<T> 单子：所有方法返回 Result<T>，不抛异常。
+  - 空指针保护：StashService 所有方法首行检查 gitService_ 非空。
+  - 自动刷新：save / apply / drop 成功后自动调用 loadStashes() 刷新列表。
+  - 信号驱动：Controller 通过 Qt 信号通知操作结果，UI 通过信号请求操作。
+
+=================================================================
+二、domain/Stash —— 贮藏数据类
+=================================================================
+
+2.1 概述
+-------
+  Stash 是一个纯数据类，表示 git stash list 输出中的单条贮藏记录。
+  它不包含任何业务逻辑，仅提供 getter/setter、验证和显示方法。
+  遵循与 Branch、Commit 等 domain 类一致的命名和结构约定。
+
+2.2 文件位置
+-----------
+  domain/Stash.h
+  domain/Stash.cpp
+
+2.3 成员变量
+-----------
+  int      m_index       — 贮藏索引（stash@{N} 中的 N），-1 表示无效
+  QString  m_message     — git stash push -m 指定的消息或自动生成的消息
+  QString  m_branchName  — 创建贮藏时所在的分支（短名，解析自 stash 消息）
+  QString  m_commitHash  — 贮藏 WIP 提交的完整 hash
+  QDateTime m_date       — 贮藏创建时间（预留字段，当前版本未使用）
+
+2.4 公开方法
+-----------
+  // 构造
+  Stash()                          — 默认构造，m_index = -1（无效）
+  Stash(int index)                 — 仅指定索引
+  Stash(int index, const QString& message) — 指定索引和消息
+
+  // 属性读写
+  int index() const                — 返回 m_index
+  void setIndex(int index)         — 设置索引，负数强制为 -1
+  QString message() const          — 返回 m_message（已 trim）
+  void setMessage(const QString&)  — 设置消息（自动 trim）
+  QString branchName() const       — 返回 m_branchName（自动调用 shortRefName）
+  void setBranchName(const QString&) — 设置分支名（自动调用 shortRefName 去除 refs/前缀）
+  QString commitHash() const       — 返回 m_commitHash
+  void setCommitHash(const QString&) — 设置提交 hash（自动 trim）
+  QString shortCommitHash(int length = 7) const
+                                   — 返回缩短 hash（委托 GitTypes::shortHash）
+  QDateTime date() const           — 返回 m_date
+  void setDate(const QDateTime&)   — 设置日期
+
+  // 判断
+  bool isValid() const             — m_index >= 0 时为有效数据
+
+  // 显示
+  QString displayName() const      — 返回 "stash@{N}" 格式名称
+  QString displayBranch() const    — 返回分支名，空时显示 "(unknown branch)"
+
+  // 比较
+  bool operator==(const Stash&) const — 按 m_index 比较
+  bool operator!=(const Stash&) const
+
+2.5 Qt 元类型注册
+----------------
+  Q_DECLARE_METATYPE(Stash) 声明于头文件末尾，允许在 QVariant 中传递。
+
+2.6 设计决策
+-----------
+  - 以 index 而非 hash 作为唯一标识：git stash 命令始终使用 stash@{N} 引用。
+  - branchName 自动调用 GitTypes::shortRefName()，保证存储短名。
+  - 不使用 QStringList 存储多行消息——当前版本只取第一行作为摘要。
+
+=================================================================
+三、infrastructure/GitCommandExecutor —— 新增 Stash 方法
+=================================================================
+
+3.1 概述
+-------
+  在 GitCommandExecutor 中新增 5 个 public 方法，封装 git stash 子命令的
+  QProcess 调用。这些方法遵循与现有方法（diff、commit、stageFile 等）
+  完全一致的错误处理模式。
+
+3.2 新增方法详细说明
+-------------------
+
+  3.2.1  stashList(repositoryPath) → Result<QString>
+  ─────────────────────────────────────────────────
+    Git 命令：git stash list
+    用途：获取贮藏列表的原始文本输出。
+    返回：标准输出文本（可能为空字符串，表示无贮藏）。
+    注意：该命令即使没有贮藏也不会报错，返回空字符串。
+
+  3.2.2  stashPush(repositoryPath, message) → Result<void>
+  ─────────────────────────────────────────────────────────
+    Git 命令：git stash push [-m message]
+    用途：将当前工作区修改保存为新贮藏。若 message 非空则附加 -m 参数。
+    参数：repositoryPath — 仓库路径
+          message       — 贮藏消息（可选，空字符串时省略 -m 参数）
+    错误：进程失败 / Git 命令失败 → gitCommandError
+
+  3.2.3  stashApply(repositoryPath, index) → Result<void>
+  ───────────────────────────────────────────────────────
+    Git 命令：git stash apply stash@{N}
+    用途：应用指定索引的贮藏到当前工作区。应用后贮藏不从列表中移除。
+    参数：repositoryPath — 仓库路径
+          index          — 贮藏索引（stash@{N} 中的 N）
+    上下文：stashIndex 附加到错误信息中。
+
+  3.2.4  stashDrop(repositoryPath, index) → Result<void>
+  ──────────────────────────────────────────────────────
+    Git 命令：git stash drop stash@{N}
+    用途：删除指定索引的贮藏。
+    参数：repositoryPath — 仓库路径
+          index          — 贮藏索引
+
+  3.2.5  stashDiff(repositoryPath, index) → Result<QString>
+  ─────────────────────────────────────────────────────────
+    Git 命令：git stash show -p stash@{N}
+    用途：显示指定贮藏的完整 unified diff 文本。
+    返回：标准输出（diff 文本）。
+    注意：-p 参数输出完整 patch，而非仅文件列表。
+
+3.3 实现模式（所有方法一致）
+--------------------------
+  1. 构造 QStringList arguments
+  2. 调用 run(arguments, repositoryPath)
+  3. 判断 result.isFailure() → 返回失败（进程启动失败）
+  4. 判断 !result.value().isSuccess() → 返回失败（Git 命令返回非零）
+  5. 返回成功 + 解析结果
+
+3.4 错误上下文
+------------
+  所有 fail 路径通过 gitCommandError() 附加：
+    - operation      — 方法名（"stashList" / "stashPush" / ...）
+    - repositoryPath — 仓库路径
+    - arguments      — 命令参数
+    - exitCode       — Git 进程退出码（仅 Git 错误时）
+    - stashIndex     — 贮藏索引（apply / drop / diff）
+
+=================================================================
+四、services/GitService —— 新增 Stash 方法
+=================================================================
+
+4.1 概述
+-------
+  在 GitService 的 public 接口中新增 5 个 Stash 操作方法，并在匿名命名空间
+  中添加 parseStashListOutput() 解析函数。
+
+4.2 新增方法
+-----------
+
+  4.2.1  listStashes(repoPath) → Result<std::vector<Stash>>
+  ──────────────────────────────────────────────────────────
+    调用 m_executor.stashList(repoPath) 获取原始文本，
+    委托 parseStashListOutput() 解析为 Stash 向量。
+
+  4.2.2  createStash(repoPath, message) → Result<void>
+  ─────────────────────────────────────────────────────
+    调用 m_executor.stashPush(repoPath, message)。
+    参数校验：无（允许空消息——Git 自动生成 "WIP on <branch>: ..." 消息）。
+
+  4.2.3  applyStash(repoPath, index) → Result<void>
+  ──────────────────────────────────────────────────
+    参数校验：index < 0 → 返回失败 "Stash index cannot be negative."
+    委托 m_executor.stashApply(repoPath, index)。
+
+  4.2.4  dropStash(repoPath, index) → Result<void>
+  ─────────────────────────────────────────────────
+    参数校验：index < 0 → 返回失败 "Stash index cannot be negative."
+    委托 m_executor.stashDrop(repoPath, index)。
+
+  4.2.5  showStashDiff(repoPath, index) → Result<Diff>
+  ─────────────────────────────────────────────────────
+    参数校验：index < 0 → 返回失败。
+    调用 m_executor.stashDiff() 获取原始 diff 文本，
+    通过 Diff::fromUnifiedDiff() 解析为结构化 Diff 对象。
+
+4.3 解析函数：parseStashListOutput(output) → std::vector<Stash>
+---------------------------------------------------------------
+  位于 gitservice.cpp 匿名命名空间内。
+
+  输入格式（git stash list 标准输出，每行一条记录）：
+    stash@{0}: WIP on main: abc1234 修复了登录页面的问题
+    stash@{1}: On feature/login: def5678 添加验证码功能
+    stash@{2}: WIP on develop: 012abcd 重构数据层
+
+  解析步骤：
+    1. 按 '\n' 分割输出
+    2. 使用正则 ^stash@\{(\d+)\}:\s*(.*)$ 提取 index 和 message
+    3. 从 message 中尝试提取分支名和 hash：
+       正则 ^(?:WIP\s+)?[Oo]n\s+([^:]+):\s*([0-9a-fA-F]+)\s+(.*)$
+       - 捕获组 1：branchName（去除 "WIP on " 或 "On " 前缀）
+       - 捕获组 2：commitHash
+       - 捕获组 3：剩余消息摘要（当前版本未单独存储）
+    4. 构造 Stash 对象并加入结果向量
+
+  容错设计：
+    - 若正则不匹配 → Stash 的 branchName 和 commitHash 保持空，
+      message 取整行（"stash@{N}: " 之后的部分）。
+    - 空行自动跳过。
+
+=================================================================
+五、services/StashService —— 贮藏操作门面
+=================================================================
+
+5.1 概述
+-------
+  StashService 是非 QObject 类。它持有 GitService*（非拥有指针），
+  提供 list / save / apply / drop / diff 五个业务方法。
+  所有方法在首行检查 gitService_ == nullptr，返回失败 Result。
+  遵循与 BranchService 完全一致的结构模式。
+
+5.2 文件位置
+-----------
+  services/StashService.h
+  services/StashService.cpp
+
+5.3 构造
+-------
+  explicit StashService(GitService* gitService)
+    — 注入 GitService 指针（非拥有），存储于 gitService_ 成员。
+
+5.4 公开方法
+-----------
+  Result<std::vector<Stash>> list(const QString& repoPath) const
+    → gitService_->listStashes(repoPath)
+
+  Result<void> save(const QString& repoPath, const QString& message) const
+    → gitService_->createStash(repoPath, message)
+
+  Result<void> apply(const QString& repoPath, int index) const
+    → gitService_->applyStash(repoPath, index)
+
+  Result<void> drop(const QString& repoPath, int index) const
+    → gitService_->dropStash(repoPath, index)
+
+  Result<Diff> diff(const QString& repoPath, int index) const
+    → gitService_->showStashDiff(repoPath, index)
+
+5.5 空指针保护模式（所有方法一致）
+--------------------------------
+  if (gitService_ == nullptr) {
+      return Result<T>::failure("GitService is not initialized.");
+  }
+
+5.6 与 BranchService 的对比
+--------------------------
+  ┌──────────────────┬─────────────────────┬─────────────────────┐
+  │ 特征             │ BranchService        │ StashService        │
+  ├──────────────────┼─────────────────────┼─────────────────────┤
+  │ 依赖             │ GitService*          │ GitService*         │
+  │ 返回类型         │ QList<T>             │ std::vector<T>      │
+  │ 空指针保护       │ ✓                    │ ✓                   │
+  │ 参数校验         │ 分支名非空           │ 索引非负            │
+  │ 方法数           │ 7                    │ 5                   │
+  └──────────────────┴─────────────────────┴─────────────────────┘
+
+=================================================================
+六、models/StashListModel —— 贮藏列表 Qt 模型
+=================================================================
+
+6.1 概述
+-------
+  StashListModel 继承 QAbstractListModel，将 std::vector<Stash> 包装为
+  Qt Model/View 框架可消费的数据源。UI 层通过 QAbstractItemModel* 接口
+  使用它，无需包含具体模型头文件。
+
+6.2 文件位置
+-----------
+  models/StashListModel.h
+  models/StashListModel.cpp
+
+6.3 自定义角色枚举
+-----------------
+  enum Role {
+      IndexRole   = Qt::UserRole + 1,  // 贮藏索引 (int)
+      NameRole    = Qt::UserRole + 2,  // 贮藏名称 "stash@{N}" (QString)
+      MessageRole = Qt::UserRole + 3,  // 贮藏消息全文 (QString)
+      BranchRole  = Qt::UserRole + 4,  // 创建贮藏时的分支名 (QString)
+  };
+
+6.4 QAbstractListModel 接口实现
+------------------------------
+  int rowCount(parent) const          — 返回 stashes_.size()
+  QVariant data(index, role) const    — 按角色返回对应字段
+  QHash<int, QByteArray> roleNames() const — 返回角色名映射（QML 兼容）
+
+  data() 的角色映射：
+  ┌────────────────────┬───────────────────────────────────┐
+  │ Role               │ 返回内容                          │
+  ├────────────────────┼───────────────────────────────────┤
+  │ Qt::DisplayRole    │ stash.displayName() (如 "stash@{0}") │
+  │ NameRole           │ stash.displayName()               │
+  │ IndexRole          │ stash.index() (int)               │
+  │ MessageRole        │ stash.message()                   │
+  │ BranchRole         │ stash.displayBranch()             │
+  │ Qt::ToolTipRole    │ stash.message()                   │
+  │ 无效索引/越界/未支持 │ QVariant() (无效值)               │
+  └────────────────────┴───────────────────────────────────┘
+
+6.5 公开方法
+-----------
+  void setStashes(const std::vector<Stash>& stashes)
+    — 整体替换列表（beginResetModel → 赋值 → endResetModel）
+
+  Stash stashAt(int row) const
+    — 按行号获取 Stash 副本；越界返回无效 Stash
+
+  int stashIndexAt(int row) const
+    — 按行号获取贮藏索引；越界返回 -1
+
+  void clear()
+    — 清空列表（空列表时无操作，避免不必要的 reset）
+
+6.6 内部存储
+-----------
+  std::vector<Stash> stashes_
+    — 非 QList，与项目其他 Model 保持一致
+
+=================================================================
+七、controllers/StashController —— 贮藏操作控制器
+=================================================================
+
+7.1 概述
+-------
+  StashController 继承 QObject，连接 StashPage 信号到 StashService 调用。
+  持有 StashService* 和 StashListModel*（均非拥有）。
+  所有变更操作成功后自动调用 loadStashes() 刷新模型。
+  所有失败通过 errorOccurred 信号通知 MainController。
+
+7.2 文件位置
+-----------
+  controllers/StashController.h
+  controllers/StashController.cpp
+
+7.3 构造
+-------
+  explicit StashController(StashService* stashService,
+                           StashListModel* stashListModel,
+                           QObject* parent = nullptr)
+
+7.4 公开方法
+-----------
+  // 读操作
+  void loadStashes(repoPath)
+    — service->list(repoPath) → model->setStashes(stashes)
+      → emit stashesLoaded(success, errorMessage)
+      失败时附加 emit errorOccurred("loadStashes", errorMessage)
+
+  // 写操作（均自动调用 loadStashes 刷新）
+  Result<void> saveStash(repoPath, message)
+    — service->save(repoPath, message) → loadStashes(repoPath)
+
+  Result<void> applyStash(repoPath, index)
+    — service->apply(repoPath, index) → loadStashes(repoPath)
+
+  Result<void> dropStash(repoPath, index)
+    — service->drop(repoPath, index) → loadStashes(repoPath)
+
+  // 模型访问
+  StashListModel* stashListModel() const
+  void clear()  — model->clear()
+
+7.5 信号
+-------
+  stashesLoaded(bool success, const QString& errorMessage)
+    — stash 列表加载完成（无论成功或失败）
+
+  operationFinished(const QString& operation, bool success,
+                    const QString& errorMessage)
+    — 单次操作完成。operation 取值为 "saveStash" / "applyStash" / "dropStash"
+
+  errorOccurred(const QString& operation, const QString& errorMessage)
+    — 发生错误时发出，被 MainController 连接以转发全局错误
+
+7.6 私有成员
+-----------
+  StashService*    m_stashService     — 非拥有
+  StashListModel*  m_stashListModel   — 非拥有
+
+7.7 自动刷新策略
+---------------
+  save / apply / drop 成功后自动调用 loadStashes()。
+  原因：save 新增贮藏、apply 可能因冲突而改变贮藏状态、
+        drop 移除贮藏——均需刷新列表以保持 UI 一致性。
+
+=================================================================
+八、ui/StashPage —— 贮藏管理页面
+=================================================================
+
+8.1 概述
+-------
+  StashPage 继承 QWidget，提供贮藏列表浏览和操作的完整 UI。
+  设计风格与 BranchesPage 保持一致。
+
+8.2 文件位置
+-----------
+  ui/StashPage.h
+  ui/StashPage.cpp
+
+8.3 UI 布局
+----------
+  ┌────────────────────────────────────┐
+  │ Stashes                    [刷新]  │  ← 标题栏（QLabel + QToolButton）
+  ├────────────────────────────────────┤
+  │ stash@{0}: WIP on main: abc1234... │
+  │ stash@{1}: On feature: def5678...  │  ← 贮藏列表（QListView）
+  │ stash@{2}: ...                     │
+  │                                    │
+  ├────────────────────────────────────┤
+  │ [  消息输入框 (可选)    ] [保存]   │  ← 新建贮藏栏（QLineEdit + QPushButton）
+  └────────────────────────────────────┘
+
+8.4 子控件
+---------
+  QListView*    m_stashListView    — 贮藏列表视图（交替行颜色、只读、右键菜单）
+  QLineEdit*    m_messageEdit      — 贮藏消息输入（可选，有 placeholder）
+  QPushButton*  m_saveButton       — "Save Stash" 按钮
+  QToolButton*  m_refreshButton    — 刷新按钮
+
+8.5 公开方法
+-----------
+  void setModel(QAbstractItemModel* model)  — 通过抽象接口注入模型
+  QAbstractItemModel* model() const         — 返回当前模型
+  QListView* listView() const               — 返回列表视图（兼容旧代码）
+
+8.6 信号
+-------
+  saveStashRequested(const QString& message)
+    — 用户点击"Save Stash"时发出，message 为输入框内容（可能为空字符串）
+
+  applyStashRequested(int index)
+    — 用户在右键菜单中点击"Apply"时发出，index 为贮藏索引
+
+  dropStashRequested(int index)
+    — 用户在右键菜单中点击"Drop"时发出，index 为贮藏索引
+
+  stashSelected(const QModelIndex& index)
+    — 用户双击/激活列表项时发出
+
+8.7 右键菜单
+-----------
+  ┌──────────┐
+  │ Apply    │  → emit applyStashRequested(stashIndex)
+  ├──────────┤
+  │ Drop     │  → emit dropStashRequested(stashIndex)
+  └──────────┘
+
+  索引来源：index.data(Qt::UserRole + 1).toInt()（对应 StashListModel::IndexRole）
+
+8.8 交互细节
+-----------
+  - 消息输入框：placeholder 为 "Stash message (optional)"，带清除按钮。
+  - 保存按钮：始终可点击（允许无消息贮藏——Git 自动生成消息）。
+  - 保存后输入框自动清空。
+  - 刷新按钮：预留信号连接点，当前版本未连接（刷新由 Controller 自动触发）。
+
+8.9 信号路由
+-----------
+  StashPage 信号 → MainWindow 信号转发 → MainController / 外部连接
+
+  MainWindow::setupCentralArea() 中建立以下连接：
+    connect(m_stashPage, &StashPage::saveStashRequested,
+            this, &MainWindow::saveStashRequested);
+    connect(m_stashPage, &StashPage::applyStashRequested,
+            this, &MainWindow::applyStashRequested);
+    connect(m_stashPage, &StashPage::dropStashRequested,
+            this, &MainWindow::dropStashRequested);
+
+=================================================================
+九、MainWindow —— 集成 StashPage
+=================================================================
+
+9.1 新增 Page 枚举
+-----------------
+  enum Page {
+      ChangesPageIdx = 0,
+      HistoryPageIdx,
+      BranchesPageIdx,
+      StashesPageIdx,    // 新增：Stash 标签页索引 = 3
+      SettingsPageIdx    // 原索引 = 3 → 4
+  };
+
+9.2 新增成员
+-----------
+  StashPage* m_stashPage   — Stash 页面实例（由 MainWindow 拥有）
+
+9.3 新增公开方法
+---------------
+  void setStashListModel(QAbstractItemModel* model)
+    — 设置贮藏列表模型 → m_stashPage->setModel(model)
+
+  QAbstractItemModel* stashListModel() const
+    — 返回贮藏列表模型 → m_stashPage->model()
+
+9.4 新增信号（从 StashPage 转发）
+-------------------------------
+  void saveStashRequested(const QString& message)
+  void applyStashRequested(int index)
+  void dropStashRequested(int index)
+
+9.5 setupCentralArea() 改动
+--------------------------
+  - 在 "Settings" 标签之前添加 "Stashes" 标签页
+  - 创建 m_stashPage = new StashPage(m_pageStack)
+  - 添加 m_stashPage 到 m_pageStack
+  - 连接 StashPage 的 3 个操作信号到 MainWindow 对应信号
+
+=================================================================
+十、MainController —— 集成 StashController
+=================================================================
+
+10.1 概述
+--------
+  MainController 新增对 StashController 的依赖注入管理和生命周期调度。
+  在 switchToRepository / closeCurrentRepository / refreshAll 三个
+  生命周期方法中同步调度 StashController。
+
+10.2 新增方法
+------------
+  void setStashController(StashController* controller)
+    — 设置 StashController，断开旧连接，建立新连接（模式同 setBranchController）
+
+  StashController* stashController() const
+    — 获取 StashController 指针
+
+10.3 成员变量
+------------
+  StashController* m_stashController  — 初始化为 nullptr
+
+10.4 生命周期调度
+----------------
+  在以下方法中添加 StashController 调用（紧跟在 BranchController 调用之后）：
+
+  switchToRepository(repoPath):
+    if (m_stashController) { m_stashController->loadStashes(repoPath); }
+
+  closeCurrentRepository():
+    if (m_stashController) { m_stashController->clear(); }
+
+  refreshAll():
+    if (m_stashController) { m_stashController->loadStashes(m_currentRepoPath); }
+
+10.5 错误信号连接
+----------------
+  connectErrorSignals() 中新增 StashController：
+    QObject::connect(m_stashController, &StashController::errorOccurred,
+                     this, &MainController::onSubControllerError);
+
+  → StashController 的错误将被转发为 MainController::globalError 信号。
+
+=================================================================
+十一、AppContext —— DI 容器扩展
+=================================================================
+
+11.1 概述
+--------
+  AppContext 是应用的依赖注入容器。新增 StashService、StashListModel、
+  StashController 的完整生命周期管理（创建 → 注入 → 销毁）。
+
+11.2 新增成员变量
+----------------
+  std::unique_ptr<StashService>     m_stashService
+  std::unique_ptr<StashListModel>   m_stashListModel
+  std::unique_ptr<StashController>  m_stashController
+
+11.3 新增访问器
+--------------
+  StashService* stashService() const
+  StashListModel* stashListModel() const
+  StashController* stashController() const
+
+11.4 生命周期
+------------
+  createDefaultObjects() 创建顺序（在 Branch 模块之后，Sync 模块之前）：
+    1. m_stashService    = make_unique<StashService>(m_gitService.get())
+    2. m_stashListModel  = make_unique<StashListModel>(this)
+    3. m_stashController = make_unique<StashController>(
+                              m_stashService.get(),
+                              m_stashListModel.get(), this)
+    4. m_mainController->setStashController(m_stashController.get())
+
+  shutdown() 销毁顺序（在 Branch 模块之前）：
+    m_stashController.reset() 先于 m_branchController.reset()
+    m_stashListModel.reset()  先于 m_branchListModel.reset()
+    m_stashService.reset()    先于 m_branchService.reset()
+
+  clearRepositoryData() 清空模型：
+    if (m_stashListModel) { m_stashListModel->clear(); }
+
+=================================================================
+十二、Git 命令参考
+=================================================================
+
+12.1 底层命令映射
+----------------
+  ┌─────────────────────────┬───────────────────────────────────┐
+  │ RepoMind 方法            │ Git 命令                           │
+  ├─────────────────────────┼───────────────────────────────────┤
+  │ stashList()              │ git stash list                    │
+  │ stashPush()              │ git stash push [-m <message>]     │
+  │ stashApply(index)        │ git stash apply stash@{N}         │
+  │ stashDrop(index)         │ git stash drop stash@{N}          │
+  │ stashDiff(index)         │ git stash show -p stash@{N}       │
+  └─────────────────────────┴───────────────────────────────────┘
+
+12.2 编码设置
+------------
+  所有 git 命令通过 GitCommandExecutor::run() 执行，自动附加：
+    -c core.quotepath=false   — 确保中文路径不转义
+    -c i18n.logOutputEncoding=utf-8
+    -c i18n.commitEncoding=utf-8
+  环境变量：LANG=C.UTF-8, LC_ALL=C.UTF-8
+
+12.3 命令限制
+------------
+  - git stash list 不支持 --format 选项（Git ≥ 2.43 才支持）
+    → 使用标准输出文本 + 正则解析
+  - git stash push 默认不包含未跟踪文件
+    → 当前版本不附加 --include-untracked，与 Git 默认行为一致
+  - git stash apply 后 stash 仍在列表中
+    → UI 在 apply 后自动刷新列表以保持一致
+
+=================================================================
+十三、测试覆盖
+=================================================================
+
+13.1 StashServiceTest（9 项）
+-----------------------------
+  空指针保护测试（5 项）：
+    1. listStashesNullGitService    — 注入 nullptr → 应返回失败
+    2. saveStashNullGitService      — 注入 nullptr → 应返回失败
+    3. applyStashNullGitService     — 注入 nullptr → 应返回失败
+    4. dropStashNullGitService      — 注入 nullptr → 应返回失败
+    5. diffNullGitService           — 注入 nullptr → 应返回失败
+
+  集成测试（4 项，使用 QTemporaryDir 创建真实 Git 仓库）：
+    6. listStashesWithTempRepo     — 空仓库列出 stash → 应成功（空列表）
+    7. saveAndListStash            — 创建文件并修改 → 保存 stash → 验证列表有一项
+    8. saveApplyAndDropStash       — 保存 → 应用 → 再保存 → 删除 → 验证完成
+    9. stashDiffWithTempRepo       — 保存 → 查看 diff → 验证 diff 非空
+
+  辅助函数：
+    initTempRepo(path)             — git init + 初始空提交
+    createStashableChange(path, file) — 创建文件 → 提交 → 修改文件（产生变更）
+
+13.2 StashListModelTest（6 项）
+-------------------------------
+    1. stashListModelRowCount       — 空模型/有数据/父索引 → rowCount 正确
+    2. stashListModelData           — DisplayRole/NameRole/IndexRole/MessageRole/
+                                      BranchRole/ToolTipRole/无效索引/越界 全验证
+    3. stashListModelRoleNames      — 验证 4 个角色名和名称字符串
+    4. stashListModelStashAt        — stashAt/stashIndexAt 有效行和越界情况
+    5. stashListModelClear          — clear + 重复 clear 不崩溃
+    6. stashListModelSetStashesReplaces — 验证 setStashes 完全替换（包括空列表）
+
+13.3 测试运行
+-----------
+  命令行入口（main.cpp 注册）：
+    RepoMind.exe --run-stashservicetest
+    RepoMind.exe --run-stashlistmodeltest
+    RepoMind.exe --run-all-tests（包含上述两项）
+
+  测试模式使用 QCoreApplication（无 GUI），不创建窗口。
+
+=================================================================
+十四、完整调用链示例
+=================================================================
+
+14.1 列出贮藏
+------------
+  用户点击 Stashes 标签页
+    → MainWindow::handlePageTabChanged(StashesPageIdx)
+      → MainController::switchToRepository(repoPath)
+        → StashController::loadStashes(repoPath)
+          → StashService::list(repoPath)
+            [1] 空指针检查 gitService_ != nullptr
+            → GitService::listStashes(repoPath)
+              → GitCommandExecutor::stashList(repoPath)
+                → QProcess("git stash list")
+                → 返回原始文本
+              → parseStashListOutput(文本)
+                → 正则解析每行 "stash@{N}: ..."
+                → 返回 std::vector<Stash>
+            → 返回 Result<std::vector<Stash>>
+          → StashListModel::setStashes(vector)
+            → beginResetModel() / endResetModel()
+            → Qt 自动通知 ListView 刷新
+          → emit stashesLoaded(true, "")
+
+14.2 保存贮藏
+------------
+  用户在输入框键入消息 → 点击 "Save Stash"
+    → StashPage::handleSaveClicked()
+      → emit saveStashRequested(message)
+        → MainWindow::saveStashRequested 信号
+          → [外部连接] StashController::saveStash(repoPath, message)
+            [1] 空指针检查
+            → StashService::save(repoPath, message)
+              → GitService::createStash(repoPath, message)
+                → GitCommandExecutor::stashPush(repoPath, message)
+                  → QProcess("git stash push -m message")
+                → 返回 Result<void>
+              → 返回 Result<void>
+            [2] 若成功 → loadStashes(repoPath) // 自动刷新
+            → emit operationFinished("saveStash", true, "")
+
+14.3 应用贮藏
+------------
+  用户在列表项上右键 → 点击 "Apply"
+    → StashPage::handleContextMenu()
+      → emit applyStashRequested(index)
+        → MainWindow::applyStashRequested 信号
+          → [外部连接] StashController::applyStash(repoPath, index)
+            [1] 空指针检查
+            → StashService::apply(repoPath, index)
+              → GitService::applyStash(repoPath, index)
+                → index < 0 校验
+                → GitCommandExecutor::stashApply(repoPath, index)
+                  → QProcess("git stash apply stash@{N}")
+            [2] 若成功 → loadStashes(repoPath)
+            → emit operationFinished("applyStash", true, "")
+
+14.4 删除贮藏
+------------
+  用户在列表项上右键 → 点击 "Drop"
+    → StashPage::handleContextMenu()
+      → emit dropStashRequested(index)
+        → MainWindow::dropStashRequested 信号
+          → [外部连接] StashController::dropStash(repoPath, index)
+            [1] 空指针检查
+            → StashService::drop(repoPath, index)
+              → GitService::dropStash(repoPath, index)
+                → index < 0 校验
+                → GitCommandExecutor::stashDrop(repoPath, index)
+                  → QProcess("git stash drop stash@{N}")
+            [2] 若成功 → loadStashes(repoPath)
+            → emit operationFinished("dropStash", true, "")
+
+=================================================================
+十五、错误处理体系
+=================================================================
+
+15.1 错误传递链
+--------------
+  每个层次均可能产生错误，按以下链路传递到 UI：
+
+  QProcess 失败 / Git 命令失败
+    → GitCommandExecutor: Result<T>::failure(gitCommandError(...))
+      → GitService: 直接透传
+        → StashService: 直接透传（附加 nullptr 检查）
+          → StashController: 捕获失败 → emit errorOccurred(operation, msg)
+            → MainController::onSubControllerError(operation, msg)
+              → emit globalError(operation, msg)
+
+15.2 各层错误类型
+----------------
+  ┌─────────────────┬──────────────────────────────────────────┐
+  │ 层级             │ 错误类型                                 │
+  ├─────────────────┼──────────────────────────────────────────┤
+  │ GitCommandExecutor│ ProcessFailed / Timeout / GitError      │
+  │ GitService       │ 参数校验（index < 0）+ 透传             │
+  │ StashService     │ nullptr 检查 + 透传                     │
+  │ StashController  │ nullptr 检查 + 捕获 Failure → 信号      │
+  └─────────────────┴──────────────────────────────────────────┘
+
+15.3 错误上下文信息
+-----------------
+  每个 gitCommandError 附加以下上下文：
+    operation       — 操作名（stashList/stashPush/stashApply/stashDrop/stashDiff）
+    repositoryPath  — 仓库路径
+    arguments       — 完整命令行参数
+    exitCode        — Git 退出码
+    stashIndex      — 贮藏索引（apply/drop/diff 时）
+
+=================================================================
+十六、依赖关系图
+=================================================================
+
+16.1 Stash 模块内部依赖
+----------------------
+  GitCommandExecutor (infrastructure)
+      ↑ (值组合)
+  GitService ────────────────────────┐
+      ↑ (指针注入)                    │
+  StashService                       │
+      ↑ (指针注入)                    │
+  StashController ──────┐            │
+      │                  │            │
+      │ (拥有)           │ (拥有)     │ (拥有)
+      ↓                  ↓            ↓
+  StashListModel    StashPage    [GitService 在 AppContext 中持有]
+
+16.2 与现有模块的关系
+--------------------
+  Stash 模块与 Branch 模块并列，无直接依赖关系。
+  共享基础设施：
+    - GitCommandExecutor（值组合于 GitService）
+    - GitService（指针注入于 StashService）
+    - Result<T> / Error（基础设施类型）
+    - GitTypes（domain 工具函数）
+
+16.3 AppContext 中的创建顺序
+--------------------------
+  1. GitService
+  2. BranchService ←──┐
+  3. StashService  ←──┼─ 均依赖 GitService*，创建顺序无关
+  4. SyncService   ←──┘
+  5. BranchListModel
+  6. StashListModel   ← 独立，创建顺序无关
+  7. BranchController ← 依赖 BranchService + BranchListModel
+  8. StashController  ← 依赖 StashService + StashListModel
+  9. SyncController
+  10. MainController ← setStashController(m_stashController.get())
+
+=================================================================
+十七、与 Branch 模块的文件对照表
+=================================================================
+
+  ┌──────────────────────┬──────────────────────────────────┐
+  │ Branch 模块           │ Stash 模块                       │
+  ├──────────────────────┼──────────────────────────────────┤
+  │ domain/branch.h       │ domain/Stash.h                   │
+  │ services/branchserv.. │ services/StashService.h          │
+  │ models/branchlistmo.. │ models/StashListModel.h          │
+  │ controllers/branchc.. │ controllers/StashController.h    │
+  │ ui/branchespage.h     │ ui/StashPage.h                   │
+  │ test/BranchServiceT.. │ test/StashServiceTest.h          │
+  │ test/BranchListMode.. │ test/StashListModelTest.h        │
+  └──────────────────────┴──────────────────────────────────┘
+
+=================================================================
+十八、未来扩展方向
+=================================================================
+
+  - pop 操作：git stash pop = apply + drop（组合现有方法即可实现）
+  - branch 操作：git stash branch <name> stash@{N}（从贮藏创建分支）
+  - 贮藏内容预览：点击 stash 列表项 → 在 DiffViewer 中显示 stash diff
+  - 批量删除：多选 + 批量 drop
+  - 异步执行：将 Stash 操作加入 GitTaskRunner 以支持后台执行和进度显示
+  - 贮藏消息编辑：支持修改已保存贮藏的消息（需 git stash 底层支持）
+  - --include-untracked 选项：保存贮藏时包含未跟踪文件
+
+=================================================================
+文档结束
+=================================================================

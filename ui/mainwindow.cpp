@@ -5,6 +5,7 @@
 #include "diffviewer.h"
 #include "historypage.h"
 #include "repositorysidebar.h"
+#include "StashPage.h"
 
 #include <QAbstractItemModel>
 #include <QAction>
@@ -72,6 +73,7 @@ MainWindow::MainWindow(QWidget* parent)
     m_changesPage(nullptr),
     m_historyPage(nullptr),
     m_branchesPage(nullptr),
+    m_stashPage(nullptr),
     m_fileChangeListView(nullptr),
     m_commitHistoryListView(nullptr),
     m_diffPreview(nullptr),
@@ -143,6 +145,16 @@ void MainWindow::setBranchListModel(QAbstractItemModel* model)
 QAbstractItemModel* MainWindow::branchListModel() const
 {
     return m_branchesPage->model();
+}
+
+void MainWindow::setStashListModel(QAbstractItemModel* model)
+{
+    m_stashPage->setModel(model);
+}
+
+QAbstractItemModel* MainWindow::stashListModel() const
+{
+    return m_stashPage->model();
 }
 
 // ========== 仓库信息 ==========
@@ -367,6 +379,7 @@ void MainWindow::setupCentralArea()
     m_pageTabs->addTab(tr("Changes"));
     m_pageTabs->addTab(tr("History"));
     m_pageTabs->addTab(tr("Branches"));
+    m_pageTabs->addTab(tr("Stashes"));
     m_pageTabs->addTab(tr("Settings"));
 
     // ---- 使用独立页面组件 ----
@@ -380,6 +393,9 @@ void MainWindow::setupCentralArea()
 
     m_branchesPage = new BranchesPage(m_pageStack);
     m_pageStack->addWidget(m_branchesPage);
+
+    m_stashPage = new StashPage(m_pageStack);
+    m_pageStack->addWidget(m_stashPage);
 
     m_pageStack->addWidget(createSettingsPage());
 
@@ -440,6 +456,18 @@ void MainWindow::setupCentralArea()
             this, &MainWindow::checkoutRequested);
     connect(m_branchesPage, &BranchesPage::mergeRequested,
             this, &MainWindow::mergeRequested);
+
+    // StashPage → MainWindow
+    connect(m_stashPage, &StashPage::saveStashRequested,
+            this, &MainWindow::saveStashRequested);
+    connect(m_stashPage, &StashPage::applyStashRequested,
+            this, &MainWindow::applyStashRequested);
+    connect(m_stashPage, &StashPage::dropStashRequested,
+            this, &MainWindow::dropStashRequested);
+    connect(m_stashPage, &StashPage::showDiffRequested,
+            this, &MainWindow::showStashDiffRequested);
+    connect(m_stashPage, &StashPage::refreshRequested,
+            this, &MainWindow::refreshRequested);
 }
 
 void MainWindow::setupStatusBar()

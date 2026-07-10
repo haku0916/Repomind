@@ -6,6 +6,7 @@
 #include "controllers/historycontroller.h"
 #include "controllers/maincontroller.h"
 #include "controllers/repositorycontroller.h"
+#include "controllers/StashController.h"
 #include "controllers/synccontroller.h"
 #include "domain/commit.h"
 #include "domain/filechange.h"
@@ -16,6 +17,7 @@
 #include "models/difflinemodel.h"
 #include "models/filechangemodel.h"
 #include "models/repositorylistmodel.h"
+#include "models/StashListModel.h"
 #include "services/settingsservice.h"
 #include "ui/clonedialog.h"
 #include "ui/mainwindow.h"
@@ -274,6 +276,7 @@ void Application::bindMainWindowModels()
     m_mainWindow->setDiffLineModel(m_appContext->diffLineModel());
     m_mainWindow->setCommitHistoryModel(m_appContext->commitHistoryModel());
     m_mainWindow->setBranchListModel(m_appContext->branchListModel());
+    m_mainWindow->setStashListModel(m_appContext->stashListModel());
 }
 
 void Application::connectMainWindowSignals()
@@ -523,6 +526,52 @@ void Application::connectMainWindowSignals()
             m_appContext->branchController()->mergeBranch(currentRepositoryPath(), name);
         }
     });
+
+    // ---- Stash 操作 ----
+    QObject::connect(window, &MainWindow::saveStashRequested, window, [this](const QString& message) {
+        if (!ensureCurrentRepository(QStringLiteral("Save stash"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Saving stash..."));
+        const auto result = m_appContext->stashController()->saveStash(currentRepositoryPath(), message);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Save stash"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::applyStashRequested, window, [this](int index) {
+        if (!ensureCurrentRepository(QStringLiteral("Apply stash"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Applying stash..."));
+        const auto result = m_appContext->stashController()->applyStash(currentRepositoryPath(), index);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Apply stash"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::dropStashRequested, window, [this](int index) {
+        if (!ensureCurrentRepository(QStringLiteral("Drop stash"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Dropping stash..."));
+        const auto result = m_appContext->stashController()->dropStash(currentRepositoryPath(), index);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Drop stash"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::showStashDiffRequested, window, [this](int index) {
+        if (!ensureCurrentRepository(QStringLiteral("Show stash diff"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Loading stash diff..."));
+        m_appContext->stashController()->showStashDiff(currentRepositoryPath(), index);
+    });
 }
 
 void Application::connectControllerSignals()
@@ -630,6 +679,35 @@ void Application::connectControllerSignals()
             showInfo(QStringLiteral("Push completed."));
         } else {
             showError(QStringLiteral("Push"), errorMessage);
+        }
+    });
+
+    // ---- Stash 控制器信号 ----
+    QObject::connect(m_appContext->stashController(), &StashController::stashesLoaded,
+                     window, [this](bool success, const QString& errorMessage) {
+        if (!success) {
+            showError(QStringLiteral("Load stashes"), errorMessage);
+        }
+    });
+
+    QObject::connect(m_appContext->stashController(), &StashController::operationFinished,
+                     window, [this](const QString& operation, bool success, const QString& errorMessage) {
+        if (success) {
+            showInfo(QStringLiteral("Stash operation completed."));
+            refreshCurrentRepositoryHeader();
+        } else {
+            showError(operation, errorMessage);
+        }
+    });
+
+    QObject::connect(m_appContext->stashController(), &StashController::stashDiffLoaded,
+                     window, [this](bool success, int /*stashIndex*/, const QString& errorMessage) {
+        if (success) {
+            // 切换到 Changes 页面，以便用户能在 DiffViewer 中看到已加载的 diff
+            m_mainWindow->setCurrentPage(MainWindow::ChangesPageIdx);
+            showInfo(QStringLiteral("Stash diff loaded."));
+        } else {
+            showError(QStringLiteral("Show stash diff"), errorMessage);
         }
     });
 }

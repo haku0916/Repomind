@@ -8,6 +8,8 @@
 #include "test/gitcommandexecutortest.h"
 #include "test/RepositoryServiceTest.h"
 #include "test/SettingServiceTest.h"
+#include "test/StashListModelTest.h"
+#include "test/StashServiceTest.h"
 #include "test/SyncServiceTest.h"
 
 #include <QApplication>
@@ -26,6 +28,8 @@ const char* SettingServiceTestArgument    = "--run-settingsservicetest";
 const char* FileChangeModelTestArgument   = "--run-filechangemodeltest";
 const char* CommitHistoryModelTestArgument = "--run-commithistorymodeltest";
 const char* BranchListModelTestArgument    = "--run-branchlistmodeltest";
+const char* StashServiceTestArgument       = "--run-stashservicetest";
+const char* StashListModelTestArgument     = "--run-stashlistmodeltest";
 const char* RunAllTestsArgument           = "--run-all-tests";
 const char* HelpArgument                  = "--help";
 
@@ -41,6 +45,8 @@ enum class RunMode {
     FileChangeModelTest,  // 运行 FileChangeModel / DiffLineModel 测试
     CommitHistoryModelTest, // 运行 CommitHistoryModel 测试
     BranchListModelTest,   // 运行 BranchListModel / RepositoryListModel 测试
+    StashServiceTest,     // 运行 StashService 测试
+    StashListModelTest,   // 运行 StashListModel 测试
     AllTests,            // 运行所有测试
     Help                 // 显示帮助信息
 };
@@ -91,6 +97,14 @@ RunMode detectRunMode(const QStringList& arguments)
         return RunMode::BranchListModelTest;
     }
 
+    if (arguments.contains(QString::fromLatin1(StashServiceTestArgument))) {
+        return RunMode::StashServiceTest;
+    }
+
+    if (arguments.contains(QString::fromLatin1(StashListModelTestArgument))) {
+        return RunMode::StashListModelTest;
+    }
+
     return RunMode::Normal;
 }
 
@@ -111,6 +125,8 @@ void printHelp()
         << "  --run-filechangemodeltest         Run the FileChangeModel / DiffLineModel tests\n"
         << "  --run-commithistorymodeltest      Run the CommitHistoryModel tests\n"
         << "  --run-branchlistmodeltest         Run the BranchListModel / RepositoryListModel tests\n"
+        << "  --run-stashservicetest            Run the StashService tests\n"
+        << "  --run-stashlistmodeltest          Run the StashListModel tests\n"
         << "  --run-all-tests                  Run all test suites\n"
         << "  --help                           Show this help message\n"
         << "\n"
@@ -174,6 +190,8 @@ int runAllTests()
     if (!runAndReport<FileChangeModelTest>(out, err, "FileChangeModelTest"))       ++failedCount;
     if (!runAndReport<CommitHistoryModelTest>(out, err, "CommitHistoryModelTest")) ++failedCount;
     if (!runAndReport<BranchListModelTest>(out, err, "BranchListModelTest"))       ++failedCount;
+    if (!runAndReport<StashServiceTest>(out, err, "StashServiceTest"))             ++failedCount;
+    if (!runAndReport<StashListModelTest>(out, err, "StashListModelTest"))         ++failedCount;
 
     out << "\n=== Test Summary: ";
 
@@ -255,6 +273,16 @@ int main(int argc, char* argv[])
     case RunMode::BranchListModelTest: {
         QCoreApplication coreApp(argc, argv);
         return runSingleTest<BranchListModelTest>("BranchListModelTest");
+    }
+
+    case RunMode::StashServiceTest: {
+        QCoreApplication coreApp(argc, argv);
+        return runSingleTest<StashServiceTest>("StashServiceTest");
+    }
+
+    case RunMode::StashListModelTest: {
+        QCoreApplication coreApp(argc, argv);
+        return runSingleTest<StashListModelTest>("StashListModelTest");
     }
 
     case RunMode::AllTests: {

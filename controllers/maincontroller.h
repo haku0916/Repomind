@@ -10,6 +10,7 @@ class GitService;
 class HistoryController;
 class RepositoryController;
 class SettingsService;
+class StashController;
 class SyncController;
 
 class MainController : public QObject
@@ -25,6 +26,7 @@ public:
     void setChangesController(ChangesController* controller);
     void setHistoryController(HistoryController* controller);
     void setBranchController(BranchController* controller);
+    void setStashController(StashController* controller);
     void setSyncController(SyncController* controller);
     void setGitService(GitService* gitService);
     void setSettingsService(SettingsService* settingsService);
@@ -48,6 +50,7 @@ public:
     ChangesController* changesController() const;
     HistoryController* historyController() const;
     BranchController* branchController() const;
+    StashController* stashController() const;
     SyncController* syncController() const;
 
 signals:
@@ -82,6 +85,9 @@ private:
 
     // 分支管理控制器
     BranchController* m_branchController;
+
+    // Stash 管理控制器
+    StashController* m_stashController;
 
     // 远程同步控制器
     SyncController* m_syncController;
