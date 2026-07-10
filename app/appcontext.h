@@ -13,6 +13,9 @@ class BranchListModel;
 class BranchService;
 class ChangesController;
 class CommitHistoryModel;
+class ConflictController;
+class ConflictFileModel;
+class ConflictService;
 class DiffLineModel;
 class FileChangeModel;
 class GitService;
@@ -21,7 +24,10 @@ class HistoryController;
 class MainController;
 class MainWindow;
 class MergeController;
+class MergeLineModel;
 class MergeService;
+class MergeToolController;
+class MergeToolService;
 class RebaseController;
 class RebaseService;
 class RepositoryController;
@@ -90,6 +96,12 @@ public:
     RebaseController* rebaseController() const;
     MergeService* mergeService() const;
     RebaseService* rebaseService() const;
+    ConflictService* conflictService() const;
+    MergeToolService* mergeToolService() const;
+    ConflictController* conflictController() const;
+    MergeToolController* mergeToolController() const;
+    ConflictFileModel* conflictFileModel() const;
+    MergeLineModel* mergeLineModel() const;
 
     // 返回当前主窗口；未设置时为空
     MainWindow* mainWindow() const;
@@ -187,6 +199,12 @@ private:
     std::unique_ptr<RebaseService> m_rebaseService;
     std::unique_ptr<MergeController> m_mergeController;
     std::unique_ptr<RebaseController> m_rebaseController;
+    std::unique_ptr<ConflictService> m_conflictService;
+    std::unique_ptr<MergeToolService> m_mergeToolService;
+    std::unique_ptr<ConflictFileModel> m_conflictFileModel;
+    std::unique_ptr<MergeLineModel> m_mergeLineModel;
+    std::unique_ptr<ConflictController> m_conflictCtrl;
+    std::unique_ptr<MergeToolController> m_mergeToolController;
 
     // 当前主窗口指针，上下文不负责释放
     MainWindow* m_mainWindow;

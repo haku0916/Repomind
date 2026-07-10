@@ -1,5 +1,6 @@
 #include "changespage.h"
 #include "commitpanel.h"
+#include "ConflictResolver.h"
 #include "diffviewer.h"
 
 #include <QAbstractItemModel>
@@ -8,6 +9,7 @@
 #include <QMenu>
 #include <QSizePolicy>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -18,7 +20,9 @@ ChangesPage::ChangesPage(QWidget* parent)
     m_stageAllButton(nullptr),
     m_unstageAllButton(nullptr),
     m_workArea(nullptr),
+    m_rightPanelStack(nullptr),
     m_diffViewer(nullptr),
+    m_conflictResolver(nullptr),
     m_commitPanel(nullptr)
 {
     setupUi();
@@ -44,6 +48,11 @@ DiffViewer* ChangesPage::diffViewer() const
     return m_diffViewer;
 }
 
+ConflictResolver* ChangesPage::conflictResolver() const
+{
+    return m_conflictResolver;
+}
+
 CommitPanel* ChangesPage::commitPanel() const
 {
     return m_commitPanel;
@@ -52,6 +61,19 @@ CommitPanel* ChangesPage::commitPanel() const
 QListView* ChangesPage::listView() const
 {
     return m_fileChangeListView;
+}
+
+void ChangesPage::showConflictFile(const QString& repoPath, const QString& filePath)
+{
+    if (m_conflictResolver) {
+        m_conflictResolver->loadFile(repoPath, filePath);
+        m_rightPanelStack->setCurrentIndex(1); // ConflictResolver
+    }
+}
+
+void ChangesPage::showDiffView()
+{
+    m_rightPanelStack->setCurrentIndex(0); // DiffViewer
 }
 
 void ChangesPage::setupUi()
@@ -95,12 +117,21 @@ void ChangesPage::setupUi()
     changesLayout->addLayout(changesHeader);
     changesLayout->addWidget(m_fileChangeListView, 1);
 
-    // 右侧：Diff 查看器
-    m_diffViewer = new DiffViewer(m_workArea);
+    // 右侧：Diff 查看器 + 冲突编辑器（QStackedWidget 切换）
+    m_rightPanelStack = new QStackedWidget(m_workArea);
+
+    m_diffViewer = new DiffViewer(m_rightPanelStack);
     m_diffViewer->setPlaceholderText(tr("Select a changed file to view diff"));
+    m_rightPanelStack->addWidget(m_diffViewer); // index 0
+
+    m_conflictResolver = new ConflictResolver(m_rightPanelStack);
+    m_conflictResolver->setPlaceholderText(tr("Select a conflicted file to resolve"));
+    m_rightPanelStack->addWidget(m_conflictResolver); // index 1
+
+    m_rightPanelStack->setCurrentIndex(0); // 默认显示 DiffViewer
 
     m_workArea->addWidget(changesPanel);
-    m_workArea->addWidget(m_diffViewer);
+    m_workArea->addWidget(m_rightPanelStack);
     m_workArea->setStretchFactor(0, 0);
     m_workArea->setStretchFactor(1, 1);
     m_workArea->setSizes({320, 650});

@@ -2,8 +2,10 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QStringList>
+#include <QTextStream>
 #include <utility>
 namespace {
 const QChar FieldSeparator(0x1f);
@@ -761,6 +763,161 @@ Result<bool> GitService::isWorkingTreeClean(const QString& repoPath) const
     }
 
     return Result<bool>::success(statusResult.value().trimmed().isEmpty());
+}
+
+// ============================================================================
+// 冲突检测（Phase 3）
+// ============================================================================
+
+Result<bool> GitService::hasConflicts(const QString& repoPath) const
+{
+    const Result<QString> statusResult = m_executor.statusPorcelain(repoPath);
+    if (statusResult.isFailure()) {
+        return Result<bool>::failure(statusResult.errorMessage());
+    }
+
+    // 检查 porcelain 输出中是否包含冲突标记（U）
+    const QString output = statusResult.value();
+    const QStringList lines = output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    for (const QString& line : lines) {
+        if (line.length() >= 2) {
+            const QString code = line.left(2);
+            if (code.contains(QLatin1Char('U'))
+                || code == QStringLiteral("AA")
+                || code == QStringLiteral("DD")) {
+                return Result<bool>::success(true);
+            }
+        }
+    }
+
+    return Result<bool>::success(false);
+}
+
+Result<std::vector<ConflictFile>> GitService::listConflictFiles(
+    const QString& repoPath) const
+{
+    const Result<QString> statusResult = m_executor.statusPorcelain(repoPath);
+    if (statusResult.isFailure()) {
+        return Result<std::vector<ConflictFile>>::failure(statusResult.errorMessage());
+    }
+
+    // 同时检测 merge/rebase 状态，确定冲突类型
+    QString conflictType = QStringLiteral("merge");
+    {
+        const Result<bool> rebasingResult = isRebasing(repoPath);
+        if (rebasingResult.isSuccess() && rebasingResult.value()) {
+            conflictType = QStringLiteral("rebase");
+        }
+    }
+
+    std::vector<ConflictFile> conflicts;
+    const QString output = statusResult.value();
+    const QStringList lines = output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+
+    for (const QString& line : lines) {
+        if (line.length() < 3) continue;
+
+        const QString code = line.left(2);
+        if (code.contains(QLatin1Char('U'))
+            || code == QStringLiteral("AA")
+            || code == QStringLiteral("DD")) {
+            ConflictFile cf;
+            cf.setPath(line.mid(3).trimmed());
+            cf.setConflictType(conflictType);
+            if (cf.isValid()) {
+                conflicts.push_back(cf);
+            }
+        }
+    }
+
+    return Result<std::vector<ConflictFile>>::success(conflicts);
+}
+
+Result<void> GitService::markResolved(const QString& repoPath,
+                                       const QString& filePath) const
+{
+    return stageFile(repoPath, filePath);
+}
+
+Result<void> GitService::checkoutOurs(const QString& repoPath,
+                                       const QString& filePath) const
+{
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("checkout")
+                      << QStringLiteral("--ours")
+                      << filePath,
+        repoPath));
+}
+
+Result<void> GitService::checkoutTheirs(const QString& repoPath,
+                                         const QString& filePath) const
+{
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("checkout")
+                      << QStringLiteral("--theirs")
+                      << filePath,
+        repoPath));
+}
+
+// ============================================================================
+// 三方合并工具（Phase 4）
+// ============================================================================
+
+Result<QString> GitService::readOursFile(const QString& repoPath,
+                                          const QString& filePath) const
+{
+    const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
+        QStringList() << QStringLiteral("show")
+                      << QStringLiteral(":2:") + filePath,
+        repoPath);
+    if (result.isFailure())
+        return Result<QString>::failure(result.errorMessage());
+    if (!result.value().isSuccess())
+        return Result<QString>::failure(result.value().message());
+    return Result<QString>::success(result.value().standardOutput);
+}
+
+Result<QString> GitService::readTheirsFile(const QString& repoPath,
+                                            const QString& filePath) const
+{
+    const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
+        QStringList() << QStringLiteral("show")
+                      << QStringLiteral(":3:") + filePath,
+        repoPath);
+    if (result.isFailure())
+        return Result<QString>::failure(result.errorMessage());
+    if (!result.value().isSuccess())
+        return Result<QString>::failure(result.value().message());
+    return Result<QString>::success(result.value().standardOutput);
+}
+
+Result<QString> GitService::readBaseFile(const QString& repoPath,
+                                          const QString& filePath) const
+{
+    const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
+        QStringList() << QStringLiteral("show")
+                      << QStringLiteral(":1:") + filePath,
+        repoPath);
+    if (result.isFailure())
+        return Result<QString>::failure(result.errorMessage());
+    if (!result.value().isSuccess())
+        return Result<QString>::failure(result.value().message());
+    return Result<QString>::success(result.value().standardOutput);
+}
+
+Result<void> GitService::writeResolvedFile(const QString& repoPath,
+                                            const QString& filePath,
+                                            const QString& content) const
+{
+    QFile file(repoPath + QStringLiteral("/") + filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+        return Result<void>::failure(
+            QStringLiteral("Cannot write to file: %1").arg(filePath));
+    }
+    QTextStream stream(&file);
+    stream << content;
+    file.close();
+    return Result<void>::success();
 }
 
 // ============================================================================

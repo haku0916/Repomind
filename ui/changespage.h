@@ -7,8 +7,10 @@ class QAbstractItemModel;
 class QListView;
 class QToolButton;
 class CommitPanel;
+class ConflictResolver;
 class DiffViewer;
 class QSplitter;
+class QStackedWidget;
 
 // 文件变更页面——文件列表 + diff 查看器 + 提交面板。
 // 规范接口：setModel(FileChangeModel*)
@@ -29,12 +31,19 @@ public:
     // 设置 diff 数据源
     void setDiffModel(QAbstractItemModel* model);
 
-    // 返回 DiffViewer 和 CommitPanel（供外部访问）
+    // 返回 DiffViewer、ConflictResolver 和 CommitPanel（供外部访问）
     DiffViewer* diffViewer() const;
+    ConflictResolver* conflictResolver() const;
     CommitPanel* commitPanel() const;
 
     // 返回文件列表视图
     QListView* listView() const;
+
+    // 切换到冲突文件编辑模式（右侧显示 ConflictResolver 而非 DiffViewer）
+    void showConflictFile(const QString& repoPath, const QString& filePath);
+
+    // 切换回普通 diff 查看模式
+    void showDiffView();
 
 signals:
     // 文件变更列表项被激活（点击/回车）
@@ -62,7 +71,9 @@ private:
     QToolButton* m_stageAllButton;
     QToolButton* m_unstageAllButton;
     QSplitter* m_workArea;
+    QStackedWidget* m_rightPanelStack;
     DiffViewer* m_diffViewer;
+    ConflictResolver* m_conflictResolver;
     CommitPanel* m_commitPanel;
 };
 

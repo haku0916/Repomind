@@ -19,6 +19,7 @@ class QWidget;
 // 子组件（前向声明）
 class RepositorySidebar;
 class ChangesPage;
+class ConflictPage;
 class HistoryPage;
 class BranchesPage;
 
@@ -32,6 +33,7 @@ public:
         ChangesPageIdx = 0,
         HistoryPageIdx,
         BranchesPageIdx,
+        ConflictPageIdx,
         SettingsPageIdx
     };
     Q_ENUM(Page)
@@ -61,11 +63,17 @@ public:
     void setBranchListModel(QAbstractItemModel* model);
     QAbstractItemModel* branchListModel() const;
 
+    // -- 子页面访问（供 Application 层使用） --
+
+    ChangesPage* changesPage() const;
+    ConflictPage* conflictPage() const;
+
     // -- 仓库信息 --
 
     void setCurrentRepository(const QString& name,
                               const QString& path = QString(),
-                              const QString& branch = QString());
+                              const QString& branch = QString(),
+                              const QString& stateHint = QString());
     QString currentRepositoryName() const;
     QString currentRepositoryPath() const;
 
@@ -160,6 +168,7 @@ private:
 
     // 页面实例（新组件）
     ChangesPage* m_changesPage;
+    ConflictPage* m_conflictPage;
     HistoryPage* m_historyPage;
     BranchesPage* m_branchesPage;
 

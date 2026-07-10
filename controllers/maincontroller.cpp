@@ -2,6 +2,7 @@
 
 #include "branchcontroller.h"
 #include "changescontroller.h"
+#include "ConflictController.h"
 #include "historycontroller.h"
 #include "repositorycontroller.h"
 #include "synccontroller.h"
@@ -15,6 +16,7 @@ MainController::MainController(QObject* parent)
     m_historyController(nullptr),
     m_branchController(nullptr),
     m_syncController(nullptr),
+    m_conflictController(nullptr),
     m_gitService(nullptr),
     m_settingsService(nullptr)
 {
@@ -77,6 +79,16 @@ void MainController::setSyncController(SyncController* controller)
     connectErrorSignals();
 }
 
+void MainController::setConflictController(ConflictController* controller)
+{
+    if (m_conflictController) {
+        QObject::disconnect(m_conflictController, &ConflictController::errorOccurred,
+                            this, &MainController::onSubControllerError);
+    }
+    m_conflictController = controller;
+    connectErrorSignals();
+}
+
 void MainController::setGitService(GitService* gitService)
 {
     m_gitService = gitService;
@@ -115,6 +127,10 @@ void MainController::switchToRepository(const QString& repoPath)
 
     if (m_branchController) {
         m_branchController->loadBranches(repoPath);
+    }
+
+    if (m_conflictController) {
+        m_conflictController->loadConflicts(repoPath);
     }
 
     emit repositorySwitched(repoPath);
@@ -157,6 +173,10 @@ void MainController::refreshAll()
         m_branchController->loadBranches(m_currentRepoPath);
     }
 
+    if (m_conflictController) {
+        m_conflictController->loadConflicts(m_currentRepoPath);
+    }
+
     emit refreshCompleted();
 }
 
@@ -190,6 +210,11 @@ BranchController* MainController::branchController() const
 SyncController* MainController::syncController() const
 {
     return m_syncController;
+}
+
+ConflictController* MainController::conflictController() const
+{
+    return m_conflictController;
 }
 
 // -- 私有方法 --
@@ -235,6 +260,13 @@ void MainController::connectErrorSignals()
         QObject::disconnect(m_syncController, &SyncController::errorOccurred,
                             this, &MainController::onSubControllerError);
         QObject::connect(m_syncController, &SyncController::errorOccurred,
+                         this, &MainController::onSubControllerError);
+    }
+
+    if (m_conflictController) {
+        QObject::disconnect(m_conflictController, &ConflictController::errorOccurred,
+                            this, &MainController::onSubControllerError);
+        QObject::connect(m_conflictController, &ConflictController::errorOccurred,
                          this, &MainController::onSubControllerError);
     }
 }

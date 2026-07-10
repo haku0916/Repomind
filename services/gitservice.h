@@ -3,6 +3,7 @@
 
 #include "domain/branch.h"
 #include "domain/commit.h"
+#include "domain/ConflictFile.h"
 #include "domain/diff.h"
 #include "domain/filechange.h"
 #include "domain/GitOperationResult.h"
@@ -144,6 +145,37 @@ public:
 
     // 检查工作区是否干净
     Result<bool> isWorkingTreeClean(const QString& repoPath) const;
+
+    // --- 冲突检测（Phase 3） ---
+
+    Result<bool> hasConflicts(const QString& repoPath) const;
+
+    Result<std::vector<ConflictFile>> listConflictFiles(
+        const QString& repoPath) const;
+
+    Result<void> markResolved(const QString& repoPath,
+                              const QString& filePath) const;
+
+    Result<void> checkoutOurs(const QString& repoPath,
+                              const QString& filePath) const;
+
+    Result<void> checkoutTheirs(const QString& repoPath,
+                                const QString& filePath) const;
+
+    // --- 三方合并工具（Phase 4） ---
+
+    Result<QString> readOursFile(const QString& repoPath,
+                                  const QString& filePath) const;
+
+    Result<QString> readTheirsFile(const QString& repoPath,
+                                    const QString& filePath) const;
+
+    Result<QString> readBaseFile(const QString& repoPath,
+                                  const QString& filePath) const;
+
+    Result<void> writeResolvedFile(const QString& repoPath,
+                                    const QString& filePath,
+                                    const QString& content) const;
 
     // 重命名分支
     Result<void> renameBranch(const QString& repoPath,

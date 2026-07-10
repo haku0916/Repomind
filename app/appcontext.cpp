@@ -2,21 +2,27 @@
 
 #include "controllers/branchcontroller.h"
 #include "controllers/changescontroller.h"
+#include "controllers/ConflictController.h"
 #include "controllers/historycontroller.h"
 #include "controllers/maincontroller.h"
 #include "controllers/MergeController.h"
+#include "controllers/MergeToolController.h"
 #include "controllers/RebaseController.h"
 #include "controllers/repositorycontroller.h"
 #include "controllers/synccontroller.h"
 #include "models/branchlistmodel.h"
 #include "models/commithistorymodel.h"
+#include "models/ConflictFileModel.h"
 #include "models/difflinemodel.h"
 #include "models/filechangemodel.h"
+#include "models/MergeLineModel.h"
 #include "models/repositorylistmodel.h"
 #include "services/branchservice.h"
+#include "services/ConflictService.h"
 #include "services/gitservice.h"
 #include "services/gittaskrunner.h"
 #include "services/MergeService.h"
+#include "services/MergeToolService.h"
 #include "services/RebaseService.h"
 #include "services/repositoryservice.h"
 #include "services/settingsservice.h"
@@ -66,6 +72,8 @@ void AppContext::shutdown()
         && !m_syncService
         && !m_mergeService
         && !m_rebaseService
+        && !m_conflictService
+        && !m_mergeToolService
         && !m_repositoryListModel
         && !m_fileChangeModel
         && !m_diffLineModel
@@ -95,9 +103,13 @@ void AppContext::shutdown()
     m_repositoryController.reset();
     m_mergeController.reset();
     m_rebaseController.reset();
+    m_conflictCtrl.reset();
+    m_mergeToolController.reset();
 
     m_branchListModel.reset();
     m_commitHistoryModel.reset();
+    m_conflictFileModel.reset();
+    m_mergeLineModel.reset();
     m_diffLineModel.reset();
     m_fileChangeModel.reset();
     m_repositoryListModel.reset();
@@ -106,6 +118,8 @@ void AppContext::shutdown()
     m_branchService.reset();
     m_mergeService.reset();
     m_rebaseService.reset();
+    m_conflictService.reset();
+    m_mergeToolService.reset();
     m_repositoryService.reset();
     m_gitTaskRunner.reset();
     m_gitService.reset();
@@ -223,6 +237,36 @@ MergeService* AppContext::mergeService() const
 RebaseService* AppContext::rebaseService() const
 {
     return m_rebaseService.get();
+}
+
+ConflictService* AppContext::conflictService() const
+{
+    return m_conflictService.get();
+}
+
+MergeToolService* AppContext::mergeToolService() const
+{
+    return m_mergeToolService.get();
+}
+
+ConflictController* AppContext::conflictController() const
+{
+    return m_conflictCtrl.get();
+}
+
+MergeToolController* AppContext::mergeToolController() const
+{
+    return m_mergeToolController.get();
+}
+
+ConflictFileModel* AppContext::conflictFileModel() const
+{
+    return m_conflictFileModel.get();
+}
+
+MergeLineModel* AppContext::mergeLineModel() const
+{
+    return m_mergeLineModel.get();
 }
 
 MainWindow* AppContext::mainWindow() const
@@ -475,6 +519,43 @@ void AppContext::createDefaultObjects()
         m_branchController->setGitTaskRunner(m_gitTaskRunner.get());
     }
 
+    // 冲突检测服务（Phase 3）
+    if (!m_conflictService) {
+        m_conflictService = std::make_unique<ConflictService>(m_gitService.get());
+    }
+
+    // 三方合并工具服务（Phase 4）
+    if (!m_mergeToolService) {
+        m_mergeToolService = std::make_unique<MergeToolService>(m_gitService.get());
+    }
+
+    // 冲突文件模型
+    if (!m_conflictFileModel) {
+        m_conflictFileModel = std::make_unique<ConflictFileModel>(this);
+    }
+
+    // 合并行模型
+    if (!m_mergeLineModel) {
+        m_mergeLineModel = std::make_unique<MergeLineModel>(this);
+    }
+
+    // 冲突控制器
+    if (!m_conflictCtrl) {
+        m_conflictCtrl = std::make_unique<ConflictController>(
+            m_conflictService.get(),
+            m_conflictFileModel.get(),
+            m_gitTaskRunner.get(),
+            this);
+    }
+
+    // 合并工具控制器
+    if (!m_mergeToolController) {
+        m_mergeToolController = std::make_unique<MergeToolController>(
+            m_mergeToolService.get(),
+            m_mergeLineModel.get(),
+            this);
+    }
+
     if (!m_syncController) {
         m_syncController = std::make_unique<SyncController>(
             m_syncService.get(),
@@ -490,6 +571,7 @@ void AppContext::createDefaultObjects()
     m_mainController->setHistoryController(m_historyController.get());
     m_mainController->setBranchController(m_branchController.get());
     m_mainController->setSyncController(m_syncController.get());
+    m_mainController->setConflictController(m_conflictCtrl.get());
     m_mainController->setGitService(m_gitService.get());
     m_mainController->setSettingsService(m_settingsService.get());
 }

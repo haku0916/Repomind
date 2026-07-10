@@ -22,6 +22,7 @@ qt_add_executable(RepoMind
     src/ui/toastmanager.h src/ui/toastmanager.cpp
     src/ui/MergeDialog.h src/ui/MergeDialog.cpp
     src/ui/RebaseDialog.h src/ui/RebaseDialog.cpp
+    src/ui/ConflictResolver.h src/ui/ConflictResolver.cpp
     src/domain/repository.h src/domain/repository.cpp
     src/domain/commit.h src/domain/commit.cpp
     src/domain/branch.h src/domain/branch.cpp
