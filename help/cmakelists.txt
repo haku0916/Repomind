@@ -23,12 +23,17 @@ qt_add_executable(RepoMind
     src/ui/MergeDialog.h src/ui/MergeDialog.cpp
     src/ui/RebaseDialog.h src/ui/RebaseDialog.cpp
     src/ui/ConflictResolver.h src/ui/ConflictResolver.cpp
+    src/ui/ConflictPage.h src/ui/ConflictPage.cpp
+    src/ui/ThreeWayMergeViewer.h src/ui/ThreeWayMergeViewer.cpp
+    src/ui/MergeEditor.h src/ui/MergeEditor.cpp
     src/domain/repository.h src/domain/repository.cpp
     src/domain/commit.h src/domain/commit.cpp
     src/domain/branch.h src/domain/branch.cpp
     src/domain/filechange.h src/domain/filechange.cpp
     src/domain/diff.h src/domain/diff.cpp
     src/domain/GitOperationResult.h src/domain/GitOperationResult.cpp
+    src/domain/ConflictFile.h src/domain/ConflictFile.cpp
+    src/domain/MergeFileContent.h src/domain/MergeFileContent.cpp
     src/infrastructure/result.h
     src/infrastructure/gitcommandexecutor.h src/infrastructure/gitcommandexecutor.cpp
     src/infrastructure/logger.h src/infrastructure/logger.cpp
@@ -40,11 +45,15 @@ qt_add_executable(RepoMind
     src/services/repositoryservice.h src/services/repositoryservice.cpp
     src/services/MergeService.h src/services/MergeService.cpp
     src/services/RebaseService.h src/services/RebaseService.cpp
+    src/services/ConflictService.h src/services/ConflictService.cpp
+    src/services/MergeToolService.h src/services/MergeToolService.cpp
     src/models/repositorylistmodel.h src/models/repositorylistmodel.cpp
     src/models/filechangemodel.h src/models/filechangemodel.cpp
     src/models/commithistorymodel.h src/models/commithistorymodel.cpp
     src/models/difflinemodel.h src/models/difflinemodel.cpp
     src/models/branchlistmodel.h src/models/branchlistmodel.cpp
+    src/models/ConflictFileModel.h src/models/ConflictFileModel.cpp
+    src/models/MergeLineModel.h src/models/MergeLineModel.cpp
     src/app/application.h src/app/application.cpp
     src/app/appcontext.h src/app/appcontext.cpp
     src/ui/repositorysidebar.h src/ui/repositorysidebar.cpp
@@ -58,6 +67,8 @@ qt_add_executable(RepoMind
     src/controllers/synccontroller.h src/controllers/synccontroller.cpp
     src/controllers/MergeController.h src/controllers/MergeController.cpp
     src/controllers/RebaseController.h src/controllers/RebaseController.cpp
+    src/controllers/ConflictController.h src/controllers/ConflictController.cpp
+    src/controllers/MergeToolController.h src/controllers/MergeToolController.cpp
     src/test/gitcommandexecutortest.h src/test/gitcommandexecutortest.cpp
     src/test/diffparsetest.h src/test/diffparsetest.cpp
     src/test/BranchServiceTest.h src/test/BranchServiceTest.cpp
