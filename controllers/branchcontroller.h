@@ -112,6 +112,9 @@ private:
     MergeController* m_mergeController = nullptr;
     RebaseController* m_rebaseController = nullptr;
     GitTaskRunner* m_taskRunner = nullptr;
+
+    // 当前操作的仓库路径（用于 merge/rebase 完成后刷新）
+    QString m_currentRepoPath;
 };
 
 #endif // BRANCHCONTROLLER_H

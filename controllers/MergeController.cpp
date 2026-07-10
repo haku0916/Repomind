@@ -3,6 +3,8 @@
 #include "services/MergeService.h"
 #include "services/GitTaskRunner.h"
 
+#include <QtConcurrent/QtConcurrentRun>
+
 MergeController::MergeController(MergeService* mergeService,
                                    GitTaskRunner* taskRunner,
                                    QObject* parent)
@@ -54,9 +56,19 @@ void MergeController::performMerge(const QString& repoPath,
         return;
     }
 
-    if (!taskRunner_) {
-        // 无 taskRunner 时同步执行
-        const Result<GitOperationResult> result = mergeService_->merge(repoPath, branchName);
+    // 异步执行：使用 QtConcurrent::run 将合并操作放入后台线程
+    emit operationStarted(QStringLiteral("merge"));
+
+    // 捕获 repoPath 和 branchName 副本用于后台线程
+    MergeService* service = mergeService_;
+    const QString repo = repoPath;
+    const QString branch = branchName;
+
+    QtConcurrent::run([service, repo, branch]() {
+        return service->merge(repo, branch);
+    }).then([this, repo, branch](const Result<GitOperationResult>& result) {
+        emit operationFinished(QStringLiteral("merge"));
+
         if (result.isFailure()) {
             emit mergeFailed(result.errorMessage());
             emit errorOccurred(QStringLiteral("merge"), result.errorMessage());
@@ -71,33 +83,7 @@ void MergeController::performMerge(const QString& repoPath,
         } else {
             emit mergeFailed(opResult.message);
         }
-        return;
-    }
-
-    // 异步执行
-    const QString taskName = QStringLiteral("Merge ") + branchName;
-    emit errorOccurred(QString(), QString()); // 不发，用 taskRunner 的信号
-
-    // 通过 GitTaskRunner 异步执行合并
-    // 注意：GitTaskRunner 是固定槽函数模式的，这里直接使用 mergeService 的同步方法
-    // 但通过 QMetaObject::invokeMethod 放入后台执行
-    // 作为简化方案，这里直接同步调用（GitTaskRunner 不支持泛型回调）
-    // TODO: 后续可扩展 GitTaskRunner 支持泛型任务
-    const Result<GitOperationResult> result = mergeService_->merge(repoPath, branchName);
-    if (result.isFailure()) {
-        emit mergeFailed(result.errorMessage());
-        emit errorOccurred(QStringLiteral("merge"), result.errorMessage());
-        return;
-    }
-
-    const GitOperationResult& opResult = result.value();
-    if (opResult.hasConflicts) {
-        emit mergeConflict(opResult);
-    } else if (opResult.success) {
-        emit mergeCompleted(opResult);
-    } else {
-        emit mergeFailed(opResult.message);
-    }
+    });
 }
 
 void MergeController::abortMerge(const QString& repoPath)
@@ -108,16 +94,26 @@ void MergeController::abortMerge(const QString& repoPath)
         return;
     }
 
-    const Result<void> result = mergeService_->abort(repoPath);
-    if (result.isFailure()) {
-        emit mergeFailed(result.errorMessage());
-        emit errorOccurred(QStringLiteral("abortMerge"), result.errorMessage());
-        return;
-    }
+    emit operationStarted(QStringLiteral("abortMerge"));
 
-    GitOperationResult opResult;
-    opResult.operationType = QStringLiteral("merge");
-    opResult.success = true;
-    opResult.message = QStringLiteral("合并已中止");
-    emit mergeCompleted(opResult);
+    MergeService* service = mergeService_;
+    const QString repo = repoPath;
+
+    QtConcurrent::run([service, repo]() {
+        return service->abort(repo);
+    }).then([this](const Result<void>& result) {
+        emit operationFinished(QStringLiteral("abortMerge"));
+
+        if (result.isFailure()) {
+            emit mergeFailed(result.errorMessage());
+            emit errorOccurred(QStringLiteral("abortMerge"), result.errorMessage());
+            return;
+        }
+
+        GitOperationResult opResult;
+        opResult.operationType = QStringLiteral("merge");
+        opResult.success = true;
+        opResult.message = QStringLiteral("合并已中止");
+        emit mergeCompleted(opResult);
+    });
 }

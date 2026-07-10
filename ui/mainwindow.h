@@ -103,6 +103,7 @@ signals:
     void deleteBranchRequested(const QString& name);
     void checkoutRequested(const QString& name);
     void mergeRequested(const QString& name);
+    void rebaseRequested(const QString& name);
 
     // 暂存操作（从 ChangesPage 转发）
     void stageRequested(const QModelIndex& index);

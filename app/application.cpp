@@ -5,6 +5,8 @@
 #include "controllers/changescontroller.h"
 #include "controllers/historycontroller.h"
 #include "controllers/maincontroller.h"
+#include "controllers/MergeController.h"
+#include "controllers/RebaseController.h"
 #include "controllers/repositorycontroller.h"
 #include "controllers/synccontroller.h"
 #include "domain/commit.h"
@@ -518,9 +520,21 @@ void Application::connectMainWindowSignals()
         }
     });
 
-    QObject::connect(window, &MainWindow::mergeRequested, window, [this](const QString& name) {
+    QObject::connect(window, &MainWindow::mergeRequested, window, [this](const QString& /*name*/) {
         if (ensureCurrentRepository(QStringLiteral("Merge branch"))) {
-            m_appContext->branchController()->mergeBranch(currentRepositoryPath(), name);
+            // 使用增强版 Merge 流程：弹出 MergeDialog 让用户选择目标分支
+            m_appContext->branchController()->showMergeDialog(
+                currentRepositoryPath(),
+                currentBranchNameForPath(currentRepositoryPath()));
+        }
+    });
+
+    QObject::connect(window, &MainWindow::rebaseRequested, window, [this](const QString& /*name*/) {
+        if (ensureCurrentRepository(QStringLiteral("Rebase branch"))) {
+            // 使用增强版 Rebase 流程：弹出 RebaseDialog 让用户选择基准分支
+            m_appContext->branchController()->showRebaseDialog(
+                currentRepositoryPath(),
+                currentBranchNameForPath(currentRepositoryPath()));
         }
     });
 }
@@ -602,6 +616,44 @@ void Application::connectControllerSignals()
         showInfo(QStringLiteral("Branch operation completed."));
         refreshCurrentRepositoryHeader();
         m_appContext->mainController()->refreshAll();
+    });
+
+    // Merge / Rebase 操作完成回调
+    QObject::connect(m_appContext->branchController(),
+                     &BranchController::mergeRebaseCompleted,
+                     window,
+                     [this](const QString& operation, const QString& message) {
+        showInfo(operation + QStringLiteral(": ") + message);
+        refreshCurrentRepositoryHeader();
+        m_appContext->mainController()->refreshAll();
+    });
+
+    // Merge / Rebase 操作的 busy 状态管理
+    QObject::connect(m_appContext->mergeController(),
+                     &MergeController::operationStarted,
+                     window,
+                     [this](const QString& operation) {
+        m_mainWindow->setBusy(true);
+        m_mainWindow->setStatusMessage(QStringLiteral("正在执行 %1...").arg(operation));
+    });
+    QObject::connect(m_appContext->mergeController(),
+                     &MergeController::operationFinished,
+                     window,
+                     [this](const QString&) {
+        m_mainWindow->setBusy(false);
+    });
+    QObject::connect(m_appContext->rebaseController(),
+                     &RebaseController::operationStarted,
+                     window,
+                     [this](const QString& operation) {
+        m_mainWindow->setBusy(true);
+        m_mainWindow->setStatusMessage(QStringLiteral("正在执行 %1...").arg(operation));
+    });
+    QObject::connect(m_appContext->rebaseController(),
+                     &RebaseController::operationFinished,
+                     window,
+                     [this](const QString&) {
+        m_mainWindow->setBusy(false);
     });
 
     QObject::connect(m_appContext->syncController(), &SyncController::fetchFinished,

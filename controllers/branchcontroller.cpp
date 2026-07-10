@@ -219,6 +219,8 @@ RebaseController* BranchController::rebaseController() const
 void BranchController::showMergeDialog(const QString& repoPath,
                                          const QString& currentBranch)
 {
+    m_currentRepoPath = repoPath;  // 保存路径供后续刷新使用
+
     if (!m_mergeController) {
         // 回退到简单合并流程
         emit errorOccurred(QStringLiteral("merge"),
@@ -267,6 +269,8 @@ void BranchController::showMergeDialog(const QString& repoPath,
 void BranchController::showRebaseDialog(const QString& repoPath,
                                           const QString& currentBranch)
 {
+    m_currentRepoPath = repoPath;  // 保存路径供后续刷新使用
+
     if (!m_rebaseController) {
         emit errorOccurred(QStringLiteral("rebase"),
                            QStringLiteral("Rebase controller is not available."));
@@ -315,13 +319,13 @@ void BranchController::showRebaseDialog(const QString& repoPath,
 
 void BranchController::onMergeCompleted(const GitOperationResult& result)
 {
-    // 合并成功后刷新分支列表
-    loadBranches(QString()); // repoPath 需要从上下文获取
+    loadBranches(m_currentRepoPath);
     emit mergeRebaseCompleted(QStringLiteral("merge"), result.summary());
 }
 
 void BranchController::onMergeConflict(const GitOperationResult& result)
 {
+    loadBranches(m_currentRepoPath);
     emit mergeRebaseCompleted(QStringLiteral("merge"),
                               result.summary() + QStringLiteral("\n冲突文件: ")
                               + result.conflictFiles.join(QStringLiteral(", ")));
@@ -336,12 +340,13 @@ void BranchController::onMergeFailed(const QString& errorMessage)
 
 void BranchController::onRebaseCompleted(const GitOperationResult& result)
 {
-    loadBranches(QString());
+    loadBranches(m_currentRepoPath);
     emit mergeRebaseCompleted(QStringLiteral("rebase"), result.summary());
 }
 
 void BranchController::onRebaseConflict(const GitOperationResult& result)
 {
+    loadBranches(m_currentRepoPath);
     emit mergeRebaseCompleted(QStringLiteral("rebase"),
                               result.summary() + QStringLiteral("\n冲突文件: ")
                               + result.conflictFiles.join(QStringLiteral(", ")));

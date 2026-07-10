@@ -3,6 +3,8 @@
 #include "services/RebaseService.h"
 #include "services/GitTaskRunner.h"
 
+#include <QtConcurrent/QtConcurrentRun>
+
 RebaseController::RebaseController(RebaseService* rebaseService,
                                      GitTaskRunner* taskRunner,
                                      QObject* parent)
@@ -54,21 +56,33 @@ void RebaseController::performRebase(const QString& repoPath,
         return;
     }
 
-    const Result<GitOperationResult> result = rebaseService_->rebase(repoPath, branchName);
-    if (result.isFailure()) {
-        emit rebaseFailed(result.errorMessage());
-        emit errorOccurred(QStringLiteral("rebase"), result.errorMessage());
-        return;
-    }
+    // 异步执行：使用 QtConcurrent::run 将变基操作放入后台线程
+    emit operationStarted(QStringLiteral("rebase"));
 
-    const GitOperationResult& opResult = result.value();
-    if (opResult.hasConflicts) {
-        emit rebaseConflict(opResult);
-    } else if (opResult.success) {
-        emit rebaseCompleted(opResult);
-    } else {
-        emit rebaseFailed(opResult.message);
-    }
+    RebaseService* service = rebaseService_;
+    const QString repo = repoPath;
+    const QString branch = branchName;
+
+    QtConcurrent::run([service, repo, branch]() {
+        return service->rebase(repo, branch);
+    }).then([this, repo, branch](const Result<GitOperationResult>& result) {
+        emit operationFinished(QStringLiteral("rebase"));
+
+        if (result.isFailure()) {
+            emit rebaseFailed(result.errorMessage());
+            emit errorOccurred(QStringLiteral("rebase"), result.errorMessage());
+            return;
+        }
+
+        const GitOperationResult& opResult = result.value();
+        if (opResult.hasConflicts) {
+            emit rebaseConflict(opResult);
+        } else if (opResult.success) {
+            emit rebaseCompleted(opResult);
+        } else {
+            emit rebaseFailed(opResult.message);
+        }
+    });
 }
 
 void RebaseController::continueRebase(const QString& repoPath)
@@ -79,18 +93,28 @@ void RebaseController::continueRebase(const QString& repoPath)
         return;
     }
 
-    const Result<void> result = rebaseService_->continueRebase(repoPath);
-    if (result.isFailure()) {
-        emit rebaseFailed(result.errorMessage());
-        emit errorOccurred(QStringLiteral("continueRebase"), result.errorMessage());
-        return;
-    }
+    emit operationStarted(QStringLiteral("continueRebase"));
 
-    GitOperationResult opResult;
-    opResult.operationType = QStringLiteral("rebase");
-    opResult.success = true;
-    opResult.message = QStringLiteral("变基已继续");
-    emit rebaseCompleted(opResult);
+    RebaseService* service = rebaseService_;
+    const QString repo = repoPath;
+
+    QtConcurrent::run([service, repo]() {
+        return service->continueRebase(repo);
+    }).then([this](const Result<void>& result) {
+        emit operationFinished(QStringLiteral("continueRebase"));
+
+        if (result.isFailure()) {
+            emit rebaseFailed(result.errorMessage());
+            emit errorOccurred(QStringLiteral("continueRebase"), result.errorMessage());
+            return;
+        }
+
+        GitOperationResult opResult;
+        opResult.operationType = QStringLiteral("rebase");
+        opResult.success = true;
+        opResult.message = QStringLiteral("变基已继续");
+        emit rebaseCompleted(opResult);
+    });
 }
 
 void RebaseController::abortRebase(const QString& repoPath)
@@ -101,16 +125,26 @@ void RebaseController::abortRebase(const QString& repoPath)
         return;
     }
 
-    const Result<void> result = rebaseService_->abortRebase(repoPath);
-    if (result.isFailure()) {
-        emit rebaseFailed(result.errorMessage());
-        emit errorOccurred(QStringLiteral("abortRebase"), result.errorMessage());
-        return;
-    }
+    emit operationStarted(QStringLiteral("abortRebase"));
 
-    GitOperationResult opResult;
-    opResult.operationType = QStringLiteral("rebase");
-    opResult.success = true;
-    opResult.message = QStringLiteral("变基已中止");
-    emit rebaseCompleted(opResult);
+    RebaseService* service = rebaseService_;
+    const QString repo = repoPath;
+
+    QtConcurrent::run([service, repo]() {
+        return service->abortRebase(repo);
+    }).then([this](const Result<void>& result) {
+        emit operationFinished(QStringLiteral("abortRebase"));
+
+        if (result.isFailure()) {
+            emit rebaseFailed(result.errorMessage());
+            emit errorOccurred(QStringLiteral("abortRebase"), result.errorMessage());
+            return;
+        }
+
+        GitOperationResult opResult;
+        opResult.operationType = QStringLiteral("rebase");
+        opResult.success = true;
+        opResult.message = QStringLiteral("变基已中止");
+        emit rebaseCompleted(opResult);
+    });
 }

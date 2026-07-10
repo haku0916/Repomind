@@ -38,6 +38,10 @@ signals:
     // 操作出错
     void errorOccurred(const QString& operation, const QString& errorMessage);
 
+    // 操作状态（用于上层设置 busy / loading 状态）
+    void operationStarted(const QString& operation);
+    void operationFinished(const QString& operation);
+
 public slots:
     // 执行变基
     void performRebase(const QString& repoPath, const QString& branchName);

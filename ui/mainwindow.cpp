@@ -440,6 +440,8 @@ void MainWindow::setupCentralArea()
             this, &MainWindow::checkoutRequested);
     connect(m_branchesPage, &BranchesPage::mergeRequested,
             this, &MainWindow::mergeRequested);
+    connect(m_branchesPage, &BranchesPage::rebaseRequested,
+            this, &MainWindow::rebaseRequested);
 }
 
 void MainWindow::setupStatusBar()
