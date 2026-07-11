@@ -130,6 +130,9 @@ signals:
     void stageAllRequested();
     void unstageAllRequested();
 
+    // 用户请求打开偏好设置对话框
+    void preferencesRequested();
+
     void pageChanged(int pageIndex);
 
 private slots:
@@ -157,6 +160,7 @@ private:
     QAction* m_fetchAction;
     QAction* m_pullAction;
     QAction* m_pushAction;
+    QAction* m_preferencesAction;
 
     // 标题区
     QLabel* m_repositoryNameLabel;

@@ -62,6 +62,7 @@ MainWindow::MainWindow(QWidget* parent)
     m_fetchAction(nullptr),
     m_pullAction(nullptr),
     m_pushAction(nullptr),
+    m_preferencesAction(nullptr),
     m_repositoryNameLabel(nullptr),
     m_repositoryPathLabel(nullptr),
     m_repositoryBranchLabel(nullptr),
@@ -311,6 +312,9 @@ void MainWindow::setupActions()
     m_pushAction = new QAction(
         style()->standardIcon(QStyle::SP_ArrowUp), tr("Push"), this);
 
+    m_preferencesAction = new QAction(
+        style()->standardIcon(QStyle::SP_FileDialogDetailedView), tr("Preferences"), this);
+
     connect(m_openRepositoryAction, &QAction::triggered,
             this, &MainWindow::openRepositoryRequested);
     connect(m_cloneRepositoryAction, &QAction::triggered,
@@ -323,11 +327,14 @@ void MainWindow::setupActions()
             this, &MainWindow::pullRequested);
     connect(m_pushAction, &QAction::triggered,
             this, &MainWindow::pushRequested);
+    connect(m_preferencesAction, &QAction::triggered,
+            this, &MainWindow::preferencesRequested);
 
     QMenu* fileMenu = menuBar()->addMenu(tr("File"));
     fileMenu->addAction(m_openRepositoryAction);
     fileMenu->addAction(m_cloneRepositoryAction);
     fileMenu->addSeparator();
+    fileMenu->addAction(m_preferencesAction);
 
     QMenu* repositoryMenu = menuBar()->addMenu(tr("Repository"));
     repositoryMenu->addAction(m_refreshAction);
@@ -536,7 +543,7 @@ QWidget* MainWindow::createSettingsPage()
 
     auto* label = createSectionLabel(tr("Settings"));
     auto* infoLabel = new QLabel(
-        tr("Use File → Preferences to configure Git identity and default paths."), page);
+        tr("Use File → Preferences to configure Git identity, default paths, and AI settings."), page);
     infoLabel->setWordWrap(true);
 
     layout->addWidget(label);
