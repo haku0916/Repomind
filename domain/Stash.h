@@ -5,7 +5,9 @@
 #include <QMetaType>
 #include <QString>
 
-class Stash
+#include "Operators.h"
+
+class Stash : public EqualityOperators<Stash>
 {
 public:
     Stash();
@@ -35,7 +37,6 @@ public:
     QString displayBranch() const;
 
     bool operator==(const Stash& other) const;
-    bool operator!=(const Stash& other) const;
 
 private:
     int m_index;

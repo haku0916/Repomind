@@ -1,5 +1,7 @@
+#include "uiutils.h"
 #include "changespage.h"
 #include "commitpanel.h"
+#include "ConflictResolver.h"
 #include "diffviewer.h"
 #include "models/filechangemodel.h"
 
@@ -12,6 +14,7 @@
 #include <QSizePolicy>
 #include <QSplitter>
 #include <QSortFilterProxyModel>
+#include <QStackedWidget>
 #include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -63,16 +66,6 @@ private:
     Section m_section;
 };
 
-QListView* createChangeListView(QWidget* parent, const QString& objectName)
-{
-    auto* listView = new QListView(parent);
-    listView->setObjectName(objectName);
-    listView->setAlternatingRowColors(true);
-    listView->setEditTriggers(QListView::NoEditTriggers);
-    listView->setContextMenuPolicy(Qt::CustomContextMenu);
-    return listView;
-}
-
 } // namespace
 
 ChangesPage::ChangesPage(QWidget* parent)
@@ -84,7 +77,9 @@ ChangesPage::ChangesPage(QWidget* parent)
     m_stageAllButton(nullptr),
     m_unstageAllButton(nullptr),
     m_workArea(nullptr),
+    m_rightPanelStack(nullptr),
     m_diffViewer(nullptr),
+    m_conflictResolver(nullptr),
     m_commitPanel(nullptr)
 {
     setupUi();
@@ -111,6 +106,11 @@ DiffViewer* ChangesPage::diffViewer() const
     return m_diffViewer;
 }
 
+ConflictResolver* ChangesPage::conflictResolver() const
+{
+    return m_conflictResolver;
+}
+
 CommitPanel* ChangesPage::commitPanel() const
 {
     return m_commitPanel;
@@ -119,6 +119,19 @@ CommitPanel* ChangesPage::commitPanel() const
 QListView* ChangesPage::listView() const
 {
     return m_unstagedListView;
+}
+
+void ChangesPage::showConflictFile(const QString& repoPath, const QString& filePath)
+{
+    if (m_conflictResolver) {
+        m_conflictResolver->loadFile(repoPath, filePath);
+        m_rightPanelStack->setCurrentIndex(1); // ConflictResolver
+    }
+}
+
+void ChangesPage::showDiffView()
+{
+    m_rightPanelStack->setCurrentIndex(0); // DiffViewer
 }
 
 void ChangesPage::setupUi()
@@ -150,7 +163,7 @@ void ChangesPage::setupUi()
 
     m_stagedProxyModel = new ChangeSectionProxyModel(
         ChangeSectionProxyModel::Section::Staged, this);
-    m_stagedListView = createChangeListView(changesPanel,
+    m_stagedListView = createListView(changesPanel,
                                             QStringLiteral("stagedFileChangeListView"));
     m_stagedListView->setModel(m_stagedProxyModel);
 
@@ -167,7 +180,7 @@ void ChangesPage::setupUi()
 
     m_unstagedProxyModel = new ChangeSectionProxyModel(
         ChangeSectionProxyModel::Section::Unstaged, this);
-    m_unstagedListView = createChangeListView(changesPanel,
+    m_unstagedListView = createListView(changesPanel,
                                               QStringLiteral("unstagedFileChangeListView"));
     m_unstagedListView->setModel(m_unstagedProxyModel);
 
@@ -176,12 +189,21 @@ void ChangesPage::setupUi()
     changesLayout->addLayout(unstagedHeader);
     changesLayout->addWidget(m_unstagedListView, 1);
 
-    // 右侧：Diff 查看器
-    m_diffViewer = new DiffViewer(m_workArea);
+    // 右侧：Diff 查看器 + 冲突编辑器（QStackedWidget 切换）
+    m_rightPanelStack = new QStackedWidget(m_workArea);
+
+    m_diffViewer = new DiffViewer(m_rightPanelStack);
     m_diffViewer->setPlaceholderText(tr("Select a changed file to view diff"));
+    m_rightPanelStack->addWidget(m_diffViewer); // index 0
+
+    m_conflictResolver = new ConflictResolver(m_rightPanelStack);
+    m_conflictResolver->setPlaceholderText(tr("Select a conflicted file to resolve"));
+    m_rightPanelStack->addWidget(m_conflictResolver); // index 1
+
+    m_rightPanelStack->setCurrentIndex(0); // 默认显示 DiffViewer
 
     m_workArea->addWidget(changesPanel);
-    m_workArea->addWidget(m_diffViewer);
+    m_workArea->addWidget(m_rightPanelStack);
     m_workArea->setStretchFactor(0, 0);
     m_workArea->setStretchFactor(1, 1);
     m_workArea->setSizes({320, 650});
@@ -194,17 +216,13 @@ void ChangesPage::setupUi()
 
     // ---- 信号连接 ----
     connect(m_stagedListView, &QListView::activated,
-            this, &ChangesPage::emitFileActivated);
+            this, [this](const QModelIndex& idx) { emitFileActivated(idx, true); });
     connect(m_unstagedListView, &QListView::activated,
-            this, &ChangesPage::emitFileActivated);
+            this, [this](const QModelIndex& idx) { emitFileActivated(idx, false); });
     connect(m_stagedListView->selectionModel(), &QItemSelectionModel::currentChanged,
-            this, [this](const QModelIndex& current) {
-        emitFileActivated(current);
-    });
+            this, [this](const QModelIndex& current) { emitFileActivated(current, true); });
     connect(m_unstagedListView->selectionModel(), &QItemSelectionModel::currentChanged,
-            this, [this](const QModelIndex& current) {
-        emitFileActivated(current);
-    });
+            this, [this](const QModelIndex& current) { emitFileActivated(current, false); });
 
     connect(m_stagedListView, &QListView::customContextMenuRequested,
             this, &ChangesPage::handleStagedContextMenu);
@@ -234,11 +252,11 @@ QModelIndex ChangesPage::toSourceIndex(const QModelIndex& index) const
     return index;
 }
 
-void ChangesPage::emitFileActivated(const QModelIndex& index)
+void ChangesPage::emitFileActivated(const QModelIndex& index, bool staged)
 {
     const QModelIndex sourceIndex = toSourceIndex(index);
     if (sourceIndex.isValid()) {
-        emit fileActivated(sourceIndex);
+        emit fileActivated(sourceIndex, staged);
     }
 }
 

@@ -12,7 +12,7 @@ HistoryController::HistoryController(GitService* gitService,
                                      CommitHistoryModel* commitHistoryModel,
                                      DiffLineModel* diffLineModel,
                                      QObject* parent)
-    : QObject(parent),
+    : BaseController(parent),
     m_gitService(gitService),
     m_commitHistoryModel(commitHistoryModel),
     m_diffLineModel(diffLineModel)

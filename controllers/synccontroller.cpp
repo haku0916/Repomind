@@ -3,7 +3,7 @@
 #include "services/syncservice.h"
 
 SyncController::SyncController(SyncService* syncService, QObject* parent)
-    : QObject(parent),
+    : BaseController(parent),
     m_syncService(syncService)
 {
 }

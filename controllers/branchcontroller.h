@@ -1,15 +1,19 @@
 #ifndef BRANCHCONTROLLER_H
 #define BRANCHCONTROLLER_H
 
+#include "domain/GitOperationResult.h"
 #include "infrastructure/result.h"
 
-#include <QObject>
+#include "BaseController.h"
 #include <QString>
 
 class BranchListModel;
 class BranchService;
+class GitTaskRunner;
+class MergeController;
+class RebaseController;
 
-class BranchController : public QObject
+class BranchController : public BaseController
 {
     Q_OBJECT
 
@@ -43,6 +47,21 @@ public:
     // 返回分支列表模型
     BranchListModel* branchListModel() const;
 
+    // 注入 Merge / Rebase 控制器（可选，用于增强版合并/变基流程）
+    void setMergeController(MergeController* controller);
+    void setRebaseController(RebaseController* controller);
+    void setGitTaskRunner(GitTaskRunner* taskRunner);
+
+    // 返回注入的控制器
+    MergeController* mergeController() const;
+    RebaseController* rebaseController() const;
+
+    // 打开 Merge 对话框（使用 MergeController 的增强流程）
+    void showMergeDialog(const QString& repoPath, const QString& currentBranch);
+
+    // 打开 Rebase 对话框（使用 RebaseController 的增强流程）
+    void showRebaseDialog(const QString& repoPath, const QString& currentBranch);
+
     // 清空模型数据
     void clear();
 
@@ -50,11 +69,22 @@ signals:
     // 分支列表加载完成
     void branchesLoaded(bool success, const QString& errorMessage);
 
-    // 分支操作完成
-    void operationFinished(const QString& operation, bool success, const QString& errorMessage);
+    // Merge/Rebase 流程完成（需要 UI 刷新）
+    void mergeRebaseCompleted(const QString& operation, const QString& message);
 
-    // 操作发生错误
-    void errorOccurred(const QString& operation, const QString& errorMessage);
+private slots:
+    // 处理 MergeController 的合并完成信号
+    void onMergeCompleted(const GitOperationResult& result);
+
+    void onMergeConflict(const GitOperationResult& result);
+    void onMergeFailed(const QString& errorMessage);
+    void onRebaseCompleted(const GitOperationResult& result);
+    void onRebaseConflict(const GitOperationResult& result);
+    void onRebaseFailed(const QString& errorMessage);
+
+private:
+    // 连接 MergeController / RebaseController 信号
+    void connectMergeRebaseSignals();
 
 private:
     // 分支业务服务
@@ -62,6 +92,14 @@ private:
 
     // 分支列表模型
     BranchListModel* m_branchListModel;
+
+    // 可选注入的 Merge/Rebase 控制器
+    MergeController* m_mergeController = nullptr;
+    RebaseController* m_rebaseController = nullptr;
+    GitTaskRunner* m_taskRunner = nullptr;
+
+    // 当前操作的仓库路径（用于 merge/rebase 完成后刷新）
+    QString m_currentRepoPath;
 };
 
 #endif // BRANCHCONTROLLER_H

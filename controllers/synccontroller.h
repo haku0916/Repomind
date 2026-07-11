@@ -3,13 +3,13 @@
 
 #include "infrastructure/result.h"
 
-#include <QObject>
+#include "BaseController.h"
 #include <QString>
 #include <QStringList>
 
 class SyncService;
 
-class SyncController : public QObject
+class SyncController : public BaseController
 {
     Q_OBJECT
 
@@ -52,7 +52,6 @@ signals:
     void remoteOperationFinished(const QString& operation, bool success, const QString& errorMessage);
 
     // 操作发生错误
-    void errorOccurred(const QString& operation, const QString& errorMessage);
 
 private:
     // 同步业务服务

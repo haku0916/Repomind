@@ -7,7 +7,7 @@ class QAbstractItemModel;
 class QLineEdit;
 class QListView;
 class QPushButton;
-class QToolButton;
+class PageHeaderWidget;
 
 class StashPage : public QWidget
 {
@@ -35,10 +35,10 @@ private slots:
 private:
     void setupUi();
 
+    PageHeaderWidget* m_headerWidget;
     QListView* m_stashListView;
     QLineEdit* m_messageEdit;
     QPushButton* m_saveButton;
-    QToolButton* m_refreshButton;
 };
 
 #endif // STASHPAGE_H

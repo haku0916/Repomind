@@ -56,13 +56,13 @@ public:
 
 private:
     // Git 核心服务
-    GitService* gitService_;
+    GitService* m_gitService;
 
     // 用户设置服务
-    SettingsService* settingsService_;
+    SettingsService* m_settingsService;
 
     // 当前打开的仓库，没有打开仓库时值为 nullopt
-    std::optional<Repository> currentRepository_;
+    std::optional<Repository> m_currentRepository;
 };
 
 #endif // REPOSITORYSERVICE_H

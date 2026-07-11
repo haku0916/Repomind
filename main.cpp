@@ -38,7 +38,7 @@ const char* HelpArgument                  = "--help";
 // 测试模式：不需要完整 GUI 支持
 enum class RunMode {
     Normal,              // 正常运行图形界面
-    GitCommandTest,      // 运行 Git 命令执行器测试
+    GitCommandExecutorTest,  // 运行 Git 命令执行器测试
     DiffParseTest,       // 运行 Diff 解析测试
     RepositoryServiceTest, // 运行 RepositoryService 测试
     BranchServiceTest,   // 运行 BranchService 测试
@@ -64,48 +64,28 @@ RunMode detectRunMode(const QStringList& arguments)
         return RunMode::AllTests;
     }
 
-    if (arguments.contains(QString::fromLatin1(GitCommandExecutorTestArgument))) {
-        return RunMode::GitCommandTest;
-    }
+    struct ArgEntry {
+        const char* argument;
+        RunMode mode;
+    };
+    static const ArgEntry entries[] = {
+        {GitCommandExecutorTestArgument,  RunMode::GitCommandExecutorTest},
+        {DiffParseTestArgument,           RunMode::DiffParseTest},
+        {RepositoryServiceTestArgument,   RunMode::RepositoryServiceTest},
+        {BranchServiceTestArgument,       RunMode::BranchServiceTest},
+        {SyncServiceTestArgument,         RunMode::SyncServiceTest},
+        {SettingServiceTestArgument,      RunMode::SettingServiceTest},
+        {FileChangeModelTestArgument,     RunMode::FileChangeModelTest},
+        {CommitHistoryModelTestArgument,  RunMode::CommitHistoryModelTest},
+        {BranchListModelTestArgument,     RunMode::BranchListModelTest},
+        {StashServiceTestArgument,        RunMode::StashServiceTest},
+        {StashListModelTestArgument,      RunMode::StashListModelTest},
+    };
 
-    if (arguments.contains(QString::fromLatin1(DiffParseTestArgument))) {
-        return RunMode::DiffParseTest;
-    }
-
-    if (arguments.contains(QString::fromLatin1(RepositoryServiceTestArgument))) {
-        return RunMode::RepositoryServiceTest;
-    }
-
-    if (arguments.contains(QString::fromLatin1(BranchServiceTestArgument))) {
-        return RunMode::BranchServiceTest;
-    }
-
-    if (arguments.contains(QString::fromLatin1(SyncServiceTestArgument))) {
-        return RunMode::SyncServiceTest;
-    }
-
-    if (arguments.contains(QString::fromLatin1(SettingServiceTestArgument))) {
-        return RunMode::SettingServiceTest;
-    }
-
-    if (arguments.contains(QString::fromLatin1(FileChangeModelTestArgument))) {
-        return RunMode::FileChangeModelTest;
-    }
-
-    if (arguments.contains(QString::fromLatin1(CommitHistoryModelTestArgument))) {
-        return RunMode::CommitHistoryModelTest;
-    }
-
-    if (arguments.contains(QString::fromLatin1(BranchListModelTestArgument))) {
-        return RunMode::BranchListModelTest;
-    }
-
-    if (arguments.contains(QString::fromLatin1(StashServiceTestArgument))) {
-        return RunMode::StashServiceTest;
-    }
-
-    if (arguments.contains(QString::fromLatin1(StashListModelTestArgument))) {
-        return RunMode::StashListModelTest;
+    for (const auto& entry : entries) {
+        if (arguments.contains(QString::fromLatin1(entry.argument))) {
+            return entry.mode;
+        }
     }
 
     if (arguments.contains(QString::fromLatin1(RemoteServiceTestArgument))) {
@@ -239,73 +219,40 @@ int main(int argc, char* argv[])
         return 0;
     }
 
-    case RunMode::DiffParseTest: {
-        QCoreApplication coreApp(argc, argv);
-        return runSingleTest<DiffParseTest>("DiffParseTest");
-    }
-
-    case RunMode::GitCommandTest: {
-        QCoreApplication coreApp(argc, argv);
-        return runSingleTest<GitCommandExecutorTest>("GitCommandExecutorTest");
-    }
-
-    case RunMode::RepositoryServiceTest: {
-        QCoreApplication coreApp(argc, argv);
-        return runSingleTest<RepositoryServiceTest>("RepositoryServiceTest");
-    }
-
-    case RunMode::BranchServiceTest: {
-        QCoreApplication coreApp(argc, argv);
-        return runSingleTest<BranchServiceTest>("BranchServiceTest");
-    }
-
-    case RunMode::SyncServiceTest: {
-        QCoreApplication coreApp(argc, argv);
-        return runSingleTest<SyncServiceTest>("SyncServiceTest");
-    }
-
-    case RunMode::SettingServiceTest: {
-        QCoreApplication coreApp(argc, argv);
-        return runSingleTest<SettingServiceTest>("SettingServiceTest");
-    }
-
-    case RunMode::FileChangeModelTest: {
-        QCoreApplication coreApp(argc, argv);
-        return runSingleTest<FileChangeModelTest>("FileChangeModelTest");
-    }
-
-    case RunMode::CommitHistoryModelTest: {
-        QCoreApplication coreApp(argc, argv);
-        return runSingleTest<CommitHistoryModelTest>("CommitHistoryModelTest");
-    }
-
-    case RunMode::BranchListModelTest: {
-        QCoreApplication coreApp(argc, argv);
-        return runSingleTest<BranchListModelTest>("BranchListModelTest");
-    }
-
-    case RunMode::StashServiceTest: {
-        QCoreApplication coreApp(argc, argv);
-        return runSingleTest<StashServiceTest>("StashServiceTest");
-    }
-
-    case RunMode::StashListModelTest: {
-        QCoreApplication coreApp(argc, argv);
-        return runSingleTest<StashListModelTest>("StashListModelTest");
-    }
-
-    case RunMode::RemoteServiceTest: {
-        QCoreApplication coreApp(argc, argv);
-        return runSingleTest<RemoteServiceTest>("RemoteServiceTest");
-    }
-
     case RunMode::AllTests: {
         QCoreApplication coreApp(argc, argv);
         return runAllTests();
     }
 
+    // 测试模式统一通过模板宏展开
+#define REPOMIND_RUN_TEST(TestClass, TestName) \
+    case RunMode::TestClass: { \
+        QCoreApplication coreApp(argc, argv); \
+        return runSingleTest<TestClass>(TestName); \
+    }
+
+    REPOMIND_RUN_TEST(DiffParseTest,           "DiffParseTest")
+    REPOMIND_RUN_TEST(GitCommandExecutorTest,   "GitCommandExecutorTest")
+    REPOMIND_RUN_TEST(RepositoryServiceTest,    "RepositoryServiceTest")
+    REPOMIND_RUN_TEST(BranchServiceTest,        "BranchServiceTest")
+    REPOMIND_RUN_TEST(SyncServiceTest,          "SyncServiceTest")
+    REPOMIND_RUN_TEST(SettingServiceTest,       "SettingServiceTest")
+    REPOMIND_RUN_TEST(FileChangeModelTest,      "FileChangeModelTest")
+    REPOMIND_RUN_TEST(CommitHistoryModelTest,   "CommitHistoryModelTest")
+    REPOMIND_RUN_TEST(BranchListModelTest,      "BranchListModelTest")
+    REPOMIND_RUN_TEST(StashServiceTest,         "StashServiceTest")
+    REPOMIND_RUN_TEST(StashListModelTest,       "StashListModelTest")
+    REPOMIND_RUN_TEST(RemoteServiceTest,        "RemoteServiceTest")
+
+#undef REPOMIND_RUN_TEST
+
     case RunMode::Normal:
-    default: {
+    default:
+        break; // 在 switch 之后处理
+    }
+
+    // Normal 模式：启动图形界面
+    {
         QApplication qtApplication(argc, argv);
 
         // 运行正常的图形界面应用
@@ -318,6 +265,5 @@ int main(int argc, char* argv[])
         }
 
         return exitCode;
-    }
     }
 }

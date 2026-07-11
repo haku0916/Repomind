@@ -6,8 +6,9 @@
 #include <QString>
 
 #include "gittypes.h"
+#include "Operators.h"
 
-class Repository
+class Repository : public EqualityOperators<Repository>
 {
 public:
     Repository();
@@ -54,11 +55,10 @@ public:
 
     QString displayName() const;
 
-    static QString normalizePath(const QString& path);
+    static QString resolveAbsolutePath(const QString& path);
     static QString nameFromPath(const QString& path);
 
     bool operator==(const Repository& other) const;
-    bool operator!=(const Repository& other) const;
 
 private:
     QString m_id;

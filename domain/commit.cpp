@@ -1,3 +1,4 @@
+#include "DomainUtils.h"
 #include "commit.h"
 
 #include "gittypes.h"
@@ -24,7 +25,7 @@ QString Commit::hash() const
 
 void Commit::setHash(const QString& hash)
 {
-    m_hash = hash.trimmed();
+    assignTrimmed(m_hash, hash);
 }
 
 QString Commit::shortHash(int length) const
@@ -39,7 +40,7 @@ QString Commit::summary() const
 
 void Commit::setSummary(const QString& summary)
 {
-    m_summary = summary.trimmed();
+    assignTrimmed(m_summary, summary);
 }
 
 QString Commit::body() const
@@ -49,7 +50,7 @@ QString Commit::body() const
 
 void Commit::setBody(const QString& body)
 {
-    m_body = body.trimmed();
+    assignTrimmed(m_body, body);
 }
 
 QString Commit::message() const
@@ -78,7 +79,7 @@ QString Commit::authorName() const
 
 void Commit::setAuthorName(const QString& authorName)
 {
-    m_authorName = authorName.trimmed();
+    assignTrimmed(m_authorName, authorName);
 }
 
 QString Commit::authorEmail() const
@@ -88,7 +89,7 @@ QString Commit::authorEmail() const
 
 void Commit::setAuthorEmail(const QString& authorEmail)
 {
-    m_authorEmail = authorEmail.trimmed();
+    assignTrimmed(m_authorEmail, authorEmail);
 }
 
 QDateTime Commit::authorDate() const
@@ -108,7 +109,7 @@ QString Commit::committerName() const
 
 void Commit::setCommitterName(const QString& committerName)
 {
-    m_committerName = committerName.trimmed();
+    assignTrimmed(m_committerName, committerName);
 }
 
 QString Commit::committerEmail() const
@@ -118,7 +119,7 @@ QString Commit::committerEmail() const
 
 void Commit::setCommitterEmail(const QString& committerEmail)
 {
-    m_committerEmail = committerEmail.trimmed();
+    assignTrimmed(m_committerEmail, committerEmail);
 }
 
 QDateTime Commit::committerDate() const
@@ -147,11 +148,7 @@ void Commit::setParentHashes(const QStringList& parentHashes)
 
 void Commit::addParentHash(const QString& parentHash)
 {
-    const QString cleanHash = parentHash.trimmed();
-
-    if (!cleanHash.isEmpty() && !m_parentHashes.contains(cleanHash)) {
-        m_parentHashes.append(cleanHash);
-    }
+    addUniqueTrimmed(m_parentHashes, parentHash);
 }
 
 QStringList Commit::changedFiles() const
@@ -170,11 +167,7 @@ void Commit::setChangedFiles(const QStringList& changedFiles)
 
 void Commit::addChangedFile(const QString& filePath)
 {
-    const QString cleanPath = filePath.trimmed();
-
-    if (!cleanPath.isEmpty() && !m_changedFiles.contains(cleanPath)) {
-        m_changedFiles.append(cleanPath);
-    }
+    addUniqueTrimmed(m_changedFiles, filePath);
 }
 
 bool Commit::isValid() const
@@ -259,9 +252,4 @@ QString Commit::bodyFromMessage(const QString& message)
 bool Commit::operator==(const Commit& other) const
 {
     return m_hash == other.m_hash;
-}
-
-bool Commit::operator!=(const Commit& other) const
-{
-    return !(*this == other);
 }

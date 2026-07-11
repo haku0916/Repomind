@@ -1,3 +1,4 @@
+#include "DomainUtils.h"
 #include "diff.h"
 
 #include <QRegularExpression>
@@ -124,7 +125,7 @@ QString DiffHunk::header() const
 
 void DiffHunk::setHeader(const QString& header)
 {
-    m_header = header.trimmed();
+    assignTrimmed(m_header, header);
 }
 
 int DiffHunk::oldStart() const

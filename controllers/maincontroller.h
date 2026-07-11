@@ -6,6 +6,7 @@
 
 class BranchController;
 class ChangesController;
+class ConflictController;
 class GitService;
 class HistoryController;
 class RemoteController;
@@ -30,6 +31,7 @@ public:
     void setStashController(StashController* controller);
     void setRemoteController(RemoteController* controller);
     void setSyncController(SyncController* controller);
+    void setConflictController(ConflictController* controller);
     void setGitService(GitService* gitService);
     void setSettingsService(SettingsService* settingsService);
 
@@ -55,6 +57,7 @@ public:
     StashController* stashController() const;
     RemoteController* remoteController() const;
     SyncController* syncController() const;
+    ConflictController* conflictController() const;
 
 signals:
     // 仓库切换完成
@@ -97,6 +100,9 @@ private:
 
     // 远程同步控制器
     SyncController* m_syncController;
+
+    // 冲突管理控制器
+    ConflictController* m_conflictController;
 
     // Git 核心服务
     GitService* m_gitService;

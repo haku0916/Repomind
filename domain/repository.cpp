@@ -1,3 +1,4 @@
+#include "DomainUtils.h"
 #include "repository.h"
 
 #include <QDir>
@@ -31,7 +32,7 @@ QString Repository::id() const
 
 void Repository::setId(const QString& id)
 {
-    m_id = id.trimmed();
+    assignTrimmed(m_id, id);
 }
 
 QString Repository::name() const
@@ -41,7 +42,7 @@ QString Repository::name() const
 
 void Repository::setName(const QString& name)
 {
-    m_name = name.trimmed();
+    assignTrimmed(m_name, name);
 }
 
 QString Repository::localPath() const
@@ -51,7 +52,7 @@ QString Repository::localPath() const
 
 void Repository::setLocalPath(const QString& localPath)
 {
-    m_localPath = normalizePath(localPath);
+    m_localPath = resolveAbsolutePath(localPath);
 
     if (m_id.isEmpty()) {
         m_id = m_localPath;
@@ -69,7 +70,7 @@ QString Repository::currentBranch() const
 
 void Repository::setCurrentBranch(const QString& currentBranch)
 {
-    m_currentBranch = currentBranch.trimmed();
+    assignTrimmed(m_currentBranch, currentBranch);
 }
 
 QString Repository::defaultBranch() const
@@ -79,7 +80,7 @@ QString Repository::defaultBranch() const
 
 void Repository::setDefaultBranch(const QString& defaultBranch)
 {
-    m_defaultBranch = defaultBranch.trimmed();
+    assignTrimmed(m_defaultBranch, defaultBranch);
 }
 
 QString Repository::remoteName() const
@@ -89,7 +90,7 @@ QString Repository::remoteName() const
 
 void Repository::setRemoteName(const QString& remoteName)
 {
-    m_remoteName = remoteName.trimmed();
+    assignTrimmed(m_remoteName, remoteName);
 }
 
 QString Repository::remoteUrl() const
@@ -99,7 +100,7 @@ QString Repository::remoteUrl() const
 
 void Repository::setRemoteUrl(const QString& remoteUrl)
 {
-    m_remoteUrl = remoteUrl.trimmed();
+    assignTrimmed(m_remoteUrl, remoteUrl);
     m_provider = GitTypes::remoteProviderFromUrl(m_remoteUrl);
 }
 
@@ -172,7 +173,7 @@ QString Repository::displayName() const
     return nameFromPath(m_localPath);
 }
 
-QString Repository::normalizePath(const QString& path)
+QString Repository::resolveAbsolutePath(const QString& path)
 {
     if (path.trimmed().isEmpty()) {
         return QString();
@@ -188,16 +189,11 @@ QString Repository::nameFromPath(const QString& path)
         return QString();
     }
 
-    QFileInfo info(normalizePath(path));
+    QFileInfo info(resolveAbsolutePath(path));
     return info.fileName();
 }
 
 bool Repository::operator==(const Repository& other) const
 {
     return m_id == other.m_id;
-}
-
-bool Repository::operator!=(const Repository& other) const
-{
-    return !(*this == other);
 }

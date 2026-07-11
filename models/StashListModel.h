@@ -1,15 +1,13 @@
 #ifndef STASHLISTMODEL_H
 #define STASHLISTMODEL_H
 
+#include "BaseListModel.h"
 #include "domain/Stash.h"
 
-#include <QAbstractListModel>
 #include <QHash>
-#include <QModelIndex>
-#include <QVariant>
 #include <vector>
 
-class StashListModel : public QAbstractListModel
+class StashListModel : public BaseListModel<Stash>
 {
     Q_OBJECT
 
@@ -21,19 +19,45 @@ public:
         BranchRole
     };
 
-    explicit StashListModel(QObject* parent = nullptr);
+    explicit StashListModel(QObject* parent = nullptr)
+        : BaseListModel(parent) {}
 
-    int rowCount(const QModelIndex& parent = QModelIndex()) const override;
-    QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
-    QHash<int, QByteArray> roleNames() const override;
+    // ---- BaseListModel 接口实现 ----
 
-    void setStashes(const std::vector<Stash>& stashes);
-    Stash stashAt(int row) const;
-    int stashIndexAt(int row) const;
-    void clear();
+    QHash<int, QByteArray> roleNames() const override
+    {
+        QHash<int, QByteArray> roles = QAbstractListModel::roleNames();
+        roles.insert(IndexRole, "stashIndex");
+        roles.insert(NameRole, "name");
+        roles.insert(MessageRole, "message");
+        roles.insert(BranchRole, "branch");
+        return roles;
+    }
 
-private:
-    std::vector<Stash> stashes_;
+    QVariant dataForRole(const Stash& stash, int role) const override
+    {
+        switch (role) {
+        case Qt::DisplayRole:
+        case NameRole:
+            return stash.displayName();
+        case IndexRole:
+            return stash.index();
+        case MessageRole:
+            return stash.message();
+        case BranchRole:
+            return stash.displayBranch();
+        case Qt::ToolTipRole:
+            return stash.message();
+        default:
+            return {};
+        }
+    }
+
+    // ---- 类型安全的便捷访问器 ----
+
+    void setStashes(const std::vector<Stash>& stashes) { setItems(stashes); }
+    Stash stashAt(int row) const { return itemAt(row); }
+    int stashIndexAt(int row) const { return stashAt(row).index(); }
 };
 
 #endif // STASHLISTMODEL_H

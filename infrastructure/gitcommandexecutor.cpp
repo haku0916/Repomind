@@ -1,4 +1,5 @@
 #include "gitcommandexecutor.h"
+#include "infrastructure/PathUtils.h"
 
 #include <QDir>
 #include <QProcess>
@@ -29,17 +30,6 @@ QProcessEnvironment utf8ProcessEnvironment()
     environment.insert(QStringLiteral("LANG"), QStringLiteral("C.UTF-8"));
     environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C.UTF-8"));
     return environment;
-}
-
-QString cleanWorkingDirectory(const QString& workingDirectory)
-{
-    const QString trimmedDirectory = workingDirectory.trimmed();
-
-    if (trimmedDirectory.isEmpty()) {
-        return QString();
-    }
-
-    return QDir::cleanPath(trimmedDirectory);
 }
 
 Error processError(Error::Code code,
@@ -165,6 +155,46 @@ Result<GitCommandExecutor::CommandResult> GitCommandExecutor::run(
     return Result<CommandResult>::success(commandResult);
 }
 
+// --- 私有辅助方法：消除每个方法中 run → check failure → check exit code 的样板 ---
+
+Result<QString> GitCommandExecutor::executeAndCheck(
+    const QStringList& arguments,
+    const QString& repositoryPath,
+    const QString& operationName) const
+{
+    const Result<CommandResult> result = run(arguments, repositoryPath);
+
+    if (result.isFailure()) {
+        return Result<QString>::failure(result.error());
+    }
+
+    if (!result.value().isSuccess()) {
+        return Result<QString>::failure(
+            gitCommandError(result.value(), operationName, repositoryPath, arguments));
+    }
+
+    return Result<QString>::success(result.value().standardOutput);
+}
+
+Result<void> GitCommandExecutor::executeAndCheckVoid(
+    const QStringList& arguments,
+    const QString& repositoryPath,
+    const QString& operationName) const
+{
+    const Result<CommandResult> result = run(arguments, repositoryPath);
+
+    if (result.isFailure()) {
+        return Result<void>::failure(result.error());
+    }
+
+    if (!result.value().isSuccess()) {
+        return Result<void>::failure(
+            gitCommandError(result.value(), operationName, repositoryPath, arguments));
+    }
+
+    return Result<void>::success();
+}
+
 Result<bool> GitCommandExecutor::isRepository(const QString& repositoryPath) const
 {
     const QStringList arguments =
@@ -188,46 +218,20 @@ Result<QString> GitCommandExecutor::currentBranch(const QString& repositoryPath)
 {
     const QStringList arguments =
         QStringList() << QStringLiteral("branch") << QStringLiteral("--show-current");
-    const Result<CommandResult> result = run(
-        arguments,
-        repositoryPath);
-
-    if (result.isFailure()) {
-        return Result<QString>::failure(result.error());
-    }
-
-    if (!result.value().isSuccess()) {
-        return Result<QString>::failure(
-            gitCommandError(result.value(),
-                            QStringLiteral("currentBranch"),
-                            repositoryPath,
-                            arguments));
-    }
-
-    return Result<QString>::success(result.value().standardOutput.trimmed());
+    const Result<QString> result = executeAndCheck(
+        arguments, repositoryPath, QStringLiteral("currentBranch"));
+    if (result.isFailure()) return result;
+    return Result<QString>::success(result.value().trimmed());
 }
 
 Result<QString> GitCommandExecutor::repositoryRoot(const QString& repositoryPath) const
 {
     const QStringList arguments =
         QStringList() << QStringLiteral("rev-parse") << QStringLiteral("--show-toplevel");
-    const Result<CommandResult> result = run(
-        arguments,
-        repositoryPath);
-
-    if (result.isFailure()) {
-        return Result<QString>::failure(result.error());
-    }
-
-    if (!result.value().isSuccess()) {
-        return Result<QString>::failure(
-            gitCommandError(result.value(),
-                            QStringLiteral("repositoryRoot"),
-                            repositoryPath,
-                            arguments));
-    }
-
-    return Result<QString>::success(QDir::cleanPath(result.value().standardOutput.trimmed()));
+    const Result<QString> result = executeAndCheck(
+        arguments, repositoryPath, QStringLiteral("repositoryRoot"));
+    if (result.isFailure()) return result;
+    return Result<QString>::success(QDir::cleanPath(result.value().trimmed()));
 }
 
 Result<QString> GitCommandExecutor::remoteUrl(const QString& repositoryPath,
@@ -237,75 +241,40 @@ Result<QString> GitCommandExecutor::remoteUrl(const QString& repositoryPath,
         QStringList() << QStringLiteral("remote")
                       << QStringLiteral("get-url")
                       << remoteName;
-    const Result<CommandResult> result = run(
-        arguments,
-        repositoryPath);
-
-    if (result.isFailure()) {
-        return Result<QString>::failure(result.error());
-    }
-
-    if (!result.value().isSuccess()) {
+    const Result<QString> result = executeAndCheck(
+        arguments, repositoryPath, QStringLiteral("remoteUrl"));
+    if (result.isFailure())
         return Result<QString>::failure(
-            gitCommandError(result.value(),
-                            QStringLiteral("remoteUrl"),
-                            repositoryPath,
-                            arguments)
-                .withContextValue(QStringLiteral("remoteName"), remoteName));
-    }
-
-    return Result<QString>::success(result.value().standardOutput.trimmed());
+            result.error().withContextValue(QStringLiteral("remoteName"), remoteName));
+    return Result<QString>::success(result.value().trimmed());
 }
 
 Result<QString> GitCommandExecutor::statusPorcelain(const QString& repositoryPath) const
 {
     const QStringList arguments =
         QStringList() << QStringLiteral("status") << QStringLiteral("--porcelain");
-    const Result<CommandResult> result = run(
-        arguments,
-        repositoryPath);
-
-    if (result.isFailure()) {
-        return Result<QString>::failure(result.error());
-    }
-
-    if (!result.value().isSuccess()) {
-        return Result<QString>::failure(
-            gitCommandError(result.value(),
-                            QStringLiteral("statusPorcelain"),
-                            repositoryPath,
-                            arguments));
-    }
-
-    return Result<QString>::success(result.value().standardOutput);
+    return executeAndCheck(arguments, repositoryPath, QStringLiteral("statusPorcelain"));
 }
 
 Result<QString> GitCommandExecutor::diff(const QString& repositoryPath,
-                                         const QString& filePath) const
+                                         const QString& filePath,
+                                         bool cached) const
 {
     QStringList arguments;
     arguments << QStringLiteral("diff");
-
+    if (cached) {
+        arguments << QStringLiteral("--cached");
+    }
     if (!filePath.trimmed().isEmpty()) {
         arguments << QStringLiteral("--") << filePath;
     }
 
-    const Result<CommandResult> result = run(arguments, repositoryPath);
-
-    if (result.isFailure()) {
-        return Result<QString>::failure(result.error());
-    }
-
-    if (!result.value().isSuccess()) {
+    const Result<QString> result = executeAndCheck(
+        arguments, repositoryPath, QStringLiteral("diff"));
+    if (result.isFailure())
         return Result<QString>::failure(
-            gitCommandError(result.value(),
-                            QStringLiteral("diff"),
-                            repositoryPath,
-                            arguments)
-                .withContextValue(QStringLiteral("filePath"), filePath));
-    }
-
-    return Result<QString>::success(result.value().standardOutput);
+            result.error().withContextValue(QStringLiteral("filePath"), filePath));
+    return result;
 }
 
 Result<QString> GitCommandExecutor::commitDiff(const QString& repositoryPath,
@@ -323,22 +292,12 @@ Result<QString> GitCommandExecutor::commitDiff(const QString& repositoryPath,
         QStringList() << QStringLiteral("show")
                       << QStringLiteral("--format=")
                       << cleanHash;
-    const Result<CommandResult> result = run(arguments, repositoryPath);
-
-    if (result.isFailure()) {
-        return Result<QString>::failure(result.error());
-    }
-
-    if (!result.value().isSuccess()) {
+    const Result<QString> result = executeAndCheck(
+        arguments, repositoryPath, QStringLiteral("commitDiff"));
+    if (result.isFailure())
         return Result<QString>::failure(
-            gitCommandError(result.value(),
-                            QStringLiteral("commitDiff"),
-                            repositoryPath,
-                            arguments)
-                .withContextValue(QStringLiteral("commitHash"), cleanHash));
-    }
-
-    return Result<QString>::success(result.value().standardOutput);
+            result.error().withContextValue(QStringLiteral("commitHash"), cleanHash));
+    return result;
 }
 
 Result<QString> GitCommandExecutor::log(const QString& repositoryPath, int maxCount) const
@@ -357,22 +316,12 @@ Result<QString> GitCommandExecutor::log(const QString& repositoryPath, int maxCo
                       << QStringLiteral("--name-only")
                       << QStringLiteral("-n")
                       << QString::number(maxCount);
-    const Result<CommandResult> result = run(arguments, repositoryPath);
-
-    if (result.isFailure()) {
-        return Result<QString>::failure(result.error());
-    }
-
-    if (!result.value().isSuccess()) {
+    const Result<QString> result = executeAndCheck(
+        arguments, repositoryPath, QStringLiteral("log"));
+    if (result.isFailure())
         return Result<QString>::failure(
-            gitCommandError(result.value(),
-                            QStringLiteral("log"),
-                            repositoryPath,
-                            arguments)
-                .withContextValue(QStringLiteral("maxCount"), QString::number(maxCount)));
-    }
-
-    return Result<QString>::success(result.value().standardOutput);
+            result.error().withContextValue(QStringLiteral("maxCount"), QString::number(maxCount)));
+    return result;
 }
 
 Result<void> GitCommandExecutor::stageFile(const QString& repositoryPath,
@@ -380,23 +329,11 @@ Result<void> GitCommandExecutor::stageFile(const QString& repositoryPath,
 {
     const QStringList arguments =
         QStringList() << QStringLiteral("add") << QStringLiteral("--") << filePath;
-    const Result<CommandResult> result = run(
-        arguments,
-        repositoryPath);
-
-    if (result.isFailure()) {
-        return Result<void>::failure(result.error());
-    }
-
-    if (!result.value().isSuccess()) {
+    const Result<void> result = executeAndCheckVoid(
+        arguments, repositoryPath, QStringLiteral("stageFile"));
+    if (result.isFailure())
         return Result<void>::failure(
-            gitCommandError(result.value(),
-                            QStringLiteral("stageFile"),
-                            repositoryPath,
-                            arguments)
-                .withContextValue(QStringLiteral("filePath"), filePath));
-    }
-
+            result.error().withContextValue(QStringLiteral("filePath"), filePath));
     return Result<void>::success();
 }
 
@@ -408,23 +345,11 @@ Result<void> GitCommandExecutor::unstageFile(const QString& repositoryPath,
                       << QStringLiteral("--staged")
                       << QStringLiteral("--")
                       << filePath;
-    const Result<CommandResult> result = run(
-        arguments,
-        repositoryPath);
-
-    if (result.isFailure()) {
-        return Result<void>::failure(result.error());
-    }
-
-    if (!result.value().isSuccess()) {
+    const Result<void> result = executeAndCheckVoid(
+        arguments, repositoryPath, QStringLiteral("unstageFile"));
+    if (result.isFailure())
         return Result<void>::failure(
-            gitCommandError(result.value(),
-                            QStringLiteral("unstageFile"),
-                            repositoryPath,
-                            arguments)
-                .withContextValue(QStringLiteral("filePath"), filePath));
-    }
-
+            result.error().withContextValue(QStringLiteral("filePath"), filePath));
     return Result<void>::success();
 }
 
@@ -444,44 +369,14 @@ Result<void> GitCommandExecutor::commit(const QString& repositoryPath,
         QStringList() << QStringLiteral("commit")
                       << QStringLiteral("-m")
                       << cleanMessage;
-    const Result<CommandResult> result = run(
-        arguments,
-        repositoryPath);
-
-    if (result.isFailure()) {
-        return Result<void>::failure(result.error());
-    }
-
-    if (!result.value().isSuccess()) {
-        return Result<void>::failure(
-            gitCommandError(result.value(),
-                            QStringLiteral("commit"),
-                            repositoryPath,
-                            arguments));
-    }
-
-    return Result<void>::success();
+    return executeAndCheckVoid(arguments, repositoryPath, QStringLiteral("commit"));
 }
 
 Result<QString> GitCommandExecutor::stashList(const QString& repositoryPath) const
 {
     const QStringList arguments =
         QStringList() << QStringLiteral("stash") << QStringLiteral("list");
-    const Result<CommandResult> result = run(arguments, repositoryPath);
-
-    if (result.isFailure()) {
-        return Result<QString>::failure(result.error());
-    }
-
-    if (!result.value().isSuccess()) {
-        return Result<QString>::failure(
-            gitCommandError(result.value(),
-                            QStringLiteral("stashList"),
-                            repositoryPath,
-                            arguments));
-    }
-
-    return Result<QString>::success(result.value().standardOutput);
+    return executeAndCheck(arguments, repositoryPath, QStringLiteral("stashList"));
 }
 
 Result<void> GitCommandExecutor::stashPush(const QString& repositoryPath,
@@ -490,26 +385,11 @@ Result<void> GitCommandExecutor::stashPush(const QString& repositoryPath,
     const QString cleanMessage = message.trimmed();
     QStringList arguments;
     arguments << QStringLiteral("stash") << QStringLiteral("push");
-
     if (!cleanMessage.isEmpty()) {
         arguments << QStringLiteral("-m") << cleanMessage;
     }
 
-    const Result<CommandResult> result = run(arguments, repositoryPath);
-
-    if (result.isFailure()) {
-        return Result<void>::failure(result.error());
-    }
-
-    if (!result.value().isSuccess()) {
-        return Result<void>::failure(
-            gitCommandError(result.value(),
-                            QStringLiteral("stashPush"),
-                            repositoryPath,
-                            arguments));
-    }
-
-    return Result<void>::success();
+    return executeAndCheckVoid(arguments, repositoryPath, QStringLiteral("stashPush"));
 }
 
 Result<void> GitCommandExecutor::stashApply(const QString& repositoryPath, int index) const
@@ -517,21 +397,11 @@ Result<void> GitCommandExecutor::stashApply(const QString& repositoryPath, int i
     const QString stashRef = QStringLiteral("stash@{%1}").arg(index);
     const QStringList arguments =
         QStringList() << QStringLiteral("stash") << QStringLiteral("apply") << stashRef;
-    const Result<CommandResult> result = run(arguments, repositoryPath);
-
-    if (result.isFailure()) {
-        return Result<void>::failure(result.error());
-    }
-
-    if (!result.value().isSuccess()) {
+    const Result<void> result = executeAndCheckVoid(
+        arguments, repositoryPath, QStringLiteral("stashApply"));
+    if (result.isFailure())
         return Result<void>::failure(
-            gitCommandError(result.value(),
-                            QStringLiteral("stashApply"),
-                            repositoryPath,
-                            arguments)
-                .withContextValue(QStringLiteral("stashIndex"), QString::number(index)));
-    }
-
+            result.error().withContextValue(QStringLiteral("stashIndex"), QString::number(index)));
     return Result<void>::success();
 }
 
@@ -540,21 +410,11 @@ Result<void> GitCommandExecutor::stashDrop(const QString& repositoryPath, int in
     const QString stashRef = QStringLiteral("stash@{%1}").arg(index);
     const QStringList arguments =
         QStringList() << QStringLiteral("stash") << QStringLiteral("drop") << stashRef;
-    const Result<CommandResult> result = run(arguments, repositoryPath);
-
-    if (result.isFailure()) {
-        return Result<void>::failure(result.error());
-    }
-
-    if (!result.value().isSuccess()) {
+    const Result<void> result = executeAndCheckVoid(
+        arguments, repositoryPath, QStringLiteral("stashDrop"));
+    if (result.isFailure())
         return Result<void>::failure(
-            gitCommandError(result.value(),
-                            QStringLiteral("stashDrop"),
-                            repositoryPath,
-                            arguments)
-                .withContextValue(QStringLiteral("stashIndex"), QString::number(index)));
-    }
-
+            result.error().withContextValue(QStringLiteral("stashIndex"), QString::number(index)));
     return Result<void>::success();
 }
 
@@ -564,22 +424,12 @@ Result<QString> GitCommandExecutor::stashDiff(const QString& repositoryPath, int
     const QStringList arguments =
         QStringList() << QStringLiteral("stash") << QStringLiteral("show")
                       << QStringLiteral("-p") << stashRef;
-    const Result<CommandResult> result = run(arguments, repositoryPath);
-
-    if (result.isFailure()) {
-        return Result<QString>::failure(result.error());
-    }
-
-    if (!result.value().isSuccess()) {
+    const Result<QString> result = executeAndCheck(
+        arguments, repositoryPath, QStringLiteral("stashDiff"));
+    if (result.isFailure())
         return Result<QString>::failure(
-            gitCommandError(result.value(),
-                            QStringLiteral("stashDiff"),
-                            repositoryPath,
-                            arguments)
-                .withContextValue(QStringLiteral("stashIndex"), QString::number(index)));
-    }
-
-    return Result<QString>::success(result.value().standardOutput);
+            result.error().withContextValue(QStringLiteral("stashIndex"), QString::number(index)));
+    return result;
 }
 
 Result<QString> GitCommandExecutor::remoteVerbose(const QString& repositoryPath) const

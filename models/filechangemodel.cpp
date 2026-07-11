@@ -121,7 +121,7 @@ bool FileChangeModel::setData(const QModelIndex& index, const QVariant& value, i
     switch (role) {
     case Qt::EditRole:
     case FilePathRole: {
-        const QString path = GitTypes::normalizePath(value.toString());
+        const QString path = GitTypes::cleanPathSeparators(value.toString());
         if (fileChange.path() != path) {
             fileChange.setPath(path);
             changed = true;
@@ -129,7 +129,7 @@ bool FileChangeModel::setData(const QModelIndex& index, const QVariant& value, i
         break;
     }
     case OldPathRole: {
-        const QString oldPath = GitTypes::normalizePath(value.toString());
+        const QString oldPath = GitTypes::cleanPathSeparators(value.toString());
         if (fileChange.oldPath() != oldPath) {
             fileChange.setOldPath(oldPath);
             changed = true;

@@ -77,8 +77,10 @@ public:
     Result<QString> statusPorcelain(const QString& repositoryPath) const;
 
     // 获取指定文件或整个仓库的 diff 文本
+    // cached=true 时使用 --cached（比对暂存区与 HEAD，适用于 staged 文件）
     Result<QString> diff(const QString& repositoryPath,
-                         const QString& filePath = QString()) const;
+                         const QString& filePath = QString(),
+                         bool cached = false) const;
 
     Result<QString> commitDiff(const QString& repositoryPath,
                                const QString& commitHash) const;
@@ -129,6 +131,17 @@ public:
                               const QString& url) const;
 
 private:
+    // 执行 git 命令并统一处理 run() → 检查失败 → 检查退出码 的样板流程。
+    // 返回 Result<QString>，包含 stdout；失败时包含 gitCommandError。
+    Result<QString> executeAndCheck(const QStringList& arguments,
+                                     const QString& repositoryPath,
+                                     const QString& operationName) const;
+
+    // 同上，但返回 Result<void>（适用于不关心 stdout 的操作）。
+    Result<void> executeAndCheckVoid(const QStringList& arguments,
+                                      const QString& repositoryPath,
+                                      const QString& operationName) const;
+
     // git 可执行文件路径
     QString m_gitExecutablePath;
 

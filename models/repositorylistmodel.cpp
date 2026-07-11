@@ -8,7 +8,7 @@
 // ---- 静态路径规范化 ----
 QString RepositoryListModel::normalizedPath(const QString& localPath)
 {
-    return Repository::normalizePath(localPath);
+    return Repository::resolveAbsolutePath(localPath);
 }
 
 // ---- 构造 ----

@@ -1,3 +1,4 @@
+#include "DomainUtils.h"
 #include "fileChange.h"
 
 FileChange::FileChange()
@@ -31,7 +32,7 @@ QString FileChange::path() const
 
 void FileChange::setPath(const QString& path)
 {
-    m_path = GitTypes::normalizePath(path);
+    m_path = GitTypes::cleanPathSeparators(path);
 }
 
 QString FileChange::oldPath() const
@@ -41,7 +42,7 @@ QString FileChange::oldPath() const
 
 void FileChange::setOldPath(const QString& oldPath)
 {
-    m_oldPath = GitTypes::normalizePath(oldPath);
+    m_oldPath = GitTypes::cleanPathSeparators(oldPath);
 }
 
 FileChange::Status FileChange::status() const
@@ -162,9 +163,4 @@ bool FileChange::operator==(const FileChange& other) const
            && m_oldPath == other.m_oldPath
            && m_status == other.m_status
            && m_stageState == other.m_stageState;
-}
-
-bool FileChange::operator!=(const FileChange& other) const
-{
-    return !(*this == other);
 }

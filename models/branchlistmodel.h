@@ -1,17 +1,15 @@
 #ifndef BRANCHLISTMODEL_H
 #define BRANCHLISTMODEL_H
 
+#include "BaseListModel.h"
 #include "domain/branch.h"
 
-#include <QAbstractListModel>
 #include <QHash>
-#include <QModelIndex>
-#include <QVariant>
 #include <vector>
 
 // 分支列表模型——将 std::vector<Branch> 包装为 QAbstractListModel，
 // 供 BranchesPage / BranchController 直接绑定显示。
-class BranchListModel : public QAbstractListModel
+class BranchListModel : public BaseListModel<Branch>
 {
     Q_OBJECT
 
@@ -23,27 +21,42 @@ public:
         IsRemoteRole                 // 是否为远程分支 (bool)
     };
 
-    explicit BranchListModel(QObject* parent = nullptr);
+    explicit BranchListModel(QObject* parent = nullptr)
+        : BaseListModel(parent) {}
 
-    // QAbstractListModel 接口
-    int rowCount(const QModelIndex& parent = QModelIndex()) const override;
-    QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
-    QHash<int, QByteArray> roleNames() const override;
+    // ---- BaseListModel 接口实现 ----
 
-    // 整体替换分支列表
-    void setBranches(const std::vector<Branch>& branches);
+    QHash<int, QByteArray> roleNames() const override
+    {
+        QHash<int, QByteArray> roles = QAbstractListModel::roleNames();
+        roles.insert(NameRole, "name");
+        roles.insert(IsCurrentRole, "isCurrent");
+        roles.insert(IsRemoteRole, "isRemote");
+        return roles;
+    }
 
-    // 获取指定行的分支对象；行无效时返回空 Branch
-    Branch branchAt(int row) const;
+    QVariant dataForRole(const Branch& branch, int role) const override
+    {
+        switch (role) {
+        case Qt::DisplayRole:
+        case NameRole:
+            return branch.displayName();
+        case Qt::ToolTipRole:
+            return branch.fullName().isEmpty() ? branch.name() : branch.fullName();
+        case IsCurrentRole:
+            return branch.isCurrent();
+        case IsRemoteRole:
+            return branch.isRemote();
+        default:
+            return {};
+        }
+    }
 
-    // 获取指定行的分支名称（短名）
-    QString branchNameAt(int row) const;
+    // ---- 类型安全的便捷访问器 ----
 
-    // 清空分支列表
-    void clear();
-
-private:
-    std::vector<Branch> branches_; // 当前持有的分支列表
+    void setBranches(const std::vector<Branch>& branches) { setItems(branches); }
+    Branch branchAt(int row) const { return itemAt(row); }
+    QString branchNameAt(int row) const { return branchAt(row).name(); }
 };
 
 #endif // BRANCHLISTMODEL_H

@@ -6,8 +6,9 @@
 #include <QString>
 
 #include "gittypes.h"
+#include "Operators.h"
 
-class Branch
+class Branch : public EqualityOperators<Branch>
 {
 public:
     Branch();
@@ -65,7 +66,6 @@ public:
     QString syncStatusText() const;
 
     bool operator==(const Branch& other) const;
-    bool operator!=(const Branch& other) const;
 
 private:
     QString m_name;

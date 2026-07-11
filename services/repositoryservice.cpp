@@ -8,30 +8,30 @@
 
 RepositoryService::RepositoryService(GitService* gitService,
                                      SettingsService* settingsService)
-    : gitService_(gitService)
-    , settingsService_(settingsService)
-    , currentRepository_(std::nullopt)
+    : m_gitService(gitService)
+    , m_settingsService(settingsService)
+    , m_currentRepository(std::nullopt)
 {
 }
 
 Result<Repository> RepositoryService::openRepository(const QString& path)
 {
-    if (gitService_ == nullptr) {
+    if (m_gitService == nullptr) {
         return Result<Repository>::failure(QStringLiteral("GitService is not initialized."));
     }
 
-    const Result<Repository> result = gitService_->openRepository(path);
+    const Result<Repository> result = m_gitService->openRepository(path);
 
     if (result.isFailure()) {
         return result;
     }
 
     Repository repository = result.value();
-    currentRepository_ = repository;
+    m_currentRepository = repository;
 
     // 将仓库添加到最近使用列表
-    if (settingsService_ != nullptr) {
-        settingsService_->addRecentRepository(repository);
+    if (m_settingsService != nullptr) {
+        m_settingsService->addRecentRepository(repository);
     }
 
     return Result<Repository>::success(repository);
@@ -39,11 +39,11 @@ Result<Repository> RepositoryService::openRepository(const QString& path)
 
 Result<Repository> RepositoryService::initRepository(const QString& path)
 {
-    if (gitService_ == nullptr) {
+    if (m_gitService == nullptr) {
         return Result<Repository>::failure(QStringLiteral("GitService is not initialized."));
     }
 
-    const Result<void> initResult = gitService_->init(path);
+    const Result<void> initResult = m_gitService->init(path);
 
     if (initResult.isFailure()) {
         return Result<Repository>::failure(initResult.errorMessage());
@@ -56,11 +56,11 @@ Result<Repository> RepositoryService::initRepository(const QString& path)
 Result<Repository> RepositoryService::cloneRepository(const QString& url,
                                                       const QString& targetPath)
 {
-    if (gitService_ == nullptr) {
+    if (m_gitService == nullptr) {
         return Result<Repository>::failure(QStringLiteral("GitService is not initialized."));
     }
 
-    const Result<void> cloneResult = gitService_->clone(url, targetPath);
+    const Result<void> cloneResult = m_gitService->clone(url, targetPath);
 
     if (cloneResult.isFailure()) {
         return Result<Repository>::failure(cloneResult.errorMessage());
@@ -72,10 +72,10 @@ Result<Repository> RepositoryService::cloneRepository(const QString& url,
 
 Result<void> RepositoryService::closeRepository(const QString& path)
 {
-    if (currentRepository_.has_value()
-        && Repository::normalizePath(currentRepository_->localPath())
-           == Repository::normalizePath(path)) {
-        currentRepository_.reset();
+    if (m_currentRepository.has_value()
+        && Repository::resolveAbsolutePath(m_currentRepository->localPath())
+           == Repository::resolveAbsolutePath(path)) {
+        m_currentRepository.reset();
     }
 
     return Result<void>::success();
@@ -83,39 +83,39 @@ Result<void> RepositoryService::closeRepository(const QString& path)
 
 Result<Repository> RepositoryService::currentRepository() const
 {
-    if (!currentRepository_.has_value()) {
+    if (!m_currentRepository.has_value()) {
         return Result<Repository>::failure(QStringLiteral("No repository is currently open."));
     }
 
-    return Result<Repository>::success(currentRepository_.value());
+    return Result<Repository>::success(m_currentRepository.value());
 }
 
 Result<QString> RepositoryService::currentBranch(const QString& repoPath) const
 {
-    if (gitService_ == nullptr) {
+    if (m_gitService == nullptr) {
         return Result<QString>::failure(QStringLiteral("GitService is not initialized."));
     }
 
-    return gitService_->currentBranch(repoPath);
+    return m_gitService->currentBranch(repoPath);
 }
 
 Result<bool> RepositoryService::isGitRepository(const QString& path) const
 {
-    if (gitService_ == nullptr) {
+    if (m_gitService == nullptr) {
         return Result<bool>::failure(QStringLiteral("GitService is not initialized."));
     }
 
-    return gitService_->isGitRepository(path);
+    return m_gitService->isGitRepository(path);
 }
 
 QStringList RepositoryService::recentRepositoryPaths() const
 {
-    if (settingsService_ == nullptr) {
+    if (m_settingsService == nullptr) {
         return QStringList();
     }
 
     QStringList paths;
-    const QList<Repository> recent = settingsService_->recentRepositories();
+    const QList<Repository> recent = m_settingsService->recentRepositories();
 
     for (const Repository& repo : recent) {
         paths.append(repo.localPath());
@@ -126,23 +126,23 @@ QStringList RepositoryService::recentRepositoryPaths() const
 
 QList<Repository> RepositoryService::recentRepositories() const
 {
-    if (settingsService_ == nullptr) {
+    if (m_settingsService == nullptr) {
         return QList<Repository>();
     }
 
-    return settingsService_->recentRepositories();
+    return m_settingsService->recentRepositories();
 }
 
 void RepositoryService::addRecentRepository(const Repository& repository)
 {
-    if (settingsService_ != nullptr) {
-        settingsService_->addRecentRepository(repository);
+    if (m_settingsService != nullptr) {
+        m_settingsService->addRecentRepository(repository);
     }
 }
 
 void RepositoryService::removeRecentRepository(const QString& path)
 {
-    if (settingsService_ != nullptr) {
-        settingsService_->removeRecentRepository(path);
+    if (m_settingsService != nullptr) {
+        m_settingsService->removeRecentRepository(path);
     }
 }

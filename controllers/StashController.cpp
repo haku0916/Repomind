@@ -10,7 +10,7 @@ StashController::StashController(StashService* stashService,
                                  StashListModel* stashListModel,
                                  DiffLineModel* diffLineModel,
                                  QObject* parent)
-    : QObject(parent),
+    : BaseController(parent),
     m_stashService(stashService),
     m_stashListModel(stashListModel),
     m_diffLineModel(diffLineModel)
@@ -103,6 +103,10 @@ Result<void> StashController::dropStash(const QString& repoPath, int index)
     }
 
     loadStashes(repoPath);
+
+    if (m_diffLineModel) {
+        m_diffLineModel->clear();
+    }
 
     emit operationFinished(QStringLiteral("dropStash"), true, QString());
     return Result<void>::success();

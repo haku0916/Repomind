@@ -5,14 +5,14 @@
 #include "infrastructure/result.h"
 
 #include <QList>
-#include <QObject>
+#include "BaseController.h"
 #include <QString>
 
 class CommitHistoryModel;
 class DiffLineModel;
 class GitService;
 
-class HistoryController : public QObject
+class HistoryController : public BaseController
 {
     Q_OBJECT
 
@@ -53,9 +53,6 @@ signals:
 
     // 提交 diff 加载完成
     void commitDiffLoaded(bool success, const QString& commitHash, const QString& errorMessage);
-
-    // 操作发生错误
-    void errorOccurred(const QString& operation, const QString& errorMessage);
 
 private:
     // Git 核心服务

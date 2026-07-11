@@ -3,76 +3,69 @@
 #include "services/gitservice.h"
 
 BranchService::BranchService(GitService* gitService)
-    : gitService_(gitService)
+    : BaseService(gitService)
 {
 }
 
 Result<QList<Branch>> BranchService::listBranches(const QString& repoPath) const
 {
-    if (gitService_ == nullptr) {
-        return Result<QList<Branch>>::failure(QStringLiteral("GitService is not initialized."));
-    }
+    if (!isInitialized())
+        return serviceNotInitialized<QList<Branch>>();
 
-    return gitService_->branches(repoPath);
+    return m_gitService->branches(repoPath);
 }
 
 Result<QString> BranchService::currentBranch(const QString& repoPath) const
 {
-    if (gitService_ == nullptr) {
-        return Result<QString>::failure(QStringLiteral("GitService is not initialized."));
-    }
+    if (!isInitialized())
+        return serviceNotInitialized<QString>();
 
-    return gitService_->currentBranch(repoPath);
+    return m_gitService->currentBranch(repoPath);
 }
 
 Result<void> BranchService::createBranch(const QString& repoPath,
                                          const QString& branchName) const
 {
-    if (gitService_ == nullptr) {
-        return Result<void>::failure(QStringLiteral("GitService is not initialized."));
-    }
+    if (!isInitialized())
+        return serviceNotInitialized<void>();
 
-    return gitService_->createBranch(repoPath, branchName);
+    return m_gitService->createBranch(repoPath, branchName);
 }
 
 Result<void> BranchService::checkoutBranch(const QString& repoPath,
                                            const QString& branchName) const
 {
-    if (gitService_ == nullptr) {
-        return Result<void>::failure(QStringLiteral("GitService is not initialized."));
-    }
+    if (!isInitialized())
+        return serviceNotInitialized<void>();
 
-    return gitService_->checkoutBranch(repoPath, branchName);
+    return m_gitService->checkoutBranch(repoPath, branchName);
 }
 
 Result<void> BranchService::deleteBranch(const QString& repoPath,
                                          const QString& branchName,
                                          bool force) const
 {
-    if (gitService_ == nullptr) {
-        return Result<void>::failure(QStringLiteral("GitService is not initialized."));
-    }
+    if (!isInitialized())
+        return serviceNotInitialized<void>();
 
-    return gitService_->deleteBranch(repoPath, branchName, force);
+    return m_gitService->deleteBranch(repoPath, branchName, force);
 }
 
 Result<void> BranchService::mergeBranch(const QString& repoPath,
                                         const QString& branchName) const
 {
-    if (gitService_ == nullptr) {
-        return Result<void>::failure(QStringLiteral("GitService is not initialized."));
-    }
+    if (!isInitialized())
+        return serviceNotInitialized<void>();
 
-    return gitService_->merge(repoPath, branchName);
+    return m_gitService->merge(repoPath, branchName);
 }
 
 Result<void> BranchService::renameBranch(const QString& repoPath,
                                          const QString& oldName,
                                          const QString& newName) const
 {
-    if (gitService_ == nullptr) {
-        return Result<void>::failure(QStringLiteral("GitService is not initialized."));
-    }
+    if (!isInitialized())
+        return serviceNotInitialized<void>();
 
-    return gitService_->renameBranch(repoPath, oldName, newName);
+    return m_gitService->renameBranch(repoPath, oldName, newName);
 }

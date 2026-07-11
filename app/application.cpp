@@ -5,6 +5,8 @@
 #include "controllers/changescontroller.h"
 #include "controllers/historycontroller.h"
 #include "controllers/maincontroller.h"
+#include "controllers/MergeController.h"
+#include "controllers/RebaseController.h"
 #include "controllers/repositorycontroller.h"
 #include "controllers/RemoteController.h"
 #include "controllers/StashController.h"
@@ -15,13 +17,18 @@
 #include "infrastructure/logger.h"
 #include "models/branchlistmodel.h"
 #include "models/commithistorymodel.h"
+#include "models/ConflictFileModel.h"
 #include "models/difflinemodel.h"
 #include "models/filechangemodel.h"
 #include "models/repositorylistmodel.h"
 #include "models/RemoteListModel.h"
 #include "models/StashListModel.h"
+#include "services/gitservice.h"
 #include "services/settingsservice.h"
+#include "ui/changespage.h"
 #include "ui/clonedialog.h"
+#include "ui/ConflictPage.h"
+#include "ui/ConflictResolver.h"
 #include "ui/mainwindow.h"
 #include "ui/toastmanager.h"
 
@@ -30,6 +37,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QModelIndex>
+#include <QPushButton>
 #include <QStandardPaths>
 #include <QStringList>
 
@@ -280,6 +288,10 @@ void Application::bindMainWindowModels()
     m_mainWindow->setBranchListModel(m_appContext->branchListModel());
     m_mainWindow->setStashListModel(m_appContext->stashListModel());
     m_mainWindow->setRemoteListModel(m_appContext->remoteListModel());
+
+    if (m_mainWindow->conflictPage()) {
+        m_mainWindow->conflictPage()->setModel(m_appContext->conflictFileModel());
+    }
 }
 
 void Application::connectMainWindowSignals()
@@ -408,7 +420,7 @@ void Application::connectMainWindowSignals()
         }
     });
 
-    QObject::connect(window, &MainWindow::fileChangeActivated, window, [this](const QModelIndex& index) {
+    QObject::connect(window, &MainWindow::fileChangeActivated, window, [this](const QModelIndex& index, bool staged) {
         if (!ensureCurrentRepository(QStringLiteral("Load diff"))) {
             return;
         }
@@ -420,7 +432,19 @@ void Application::connectMainWindowSignals()
 
         const FileChange change = model->fileChangeAt(index.row());
         if (!change.path().isEmpty()) {
-            m_appContext->changesController()->loadDiff(currentRepositoryPath(), change.path());
+            // 冲突文件切换到 ConflictPage 处理
+            if (change.isConflict()) {
+                m_mainWindow->setCurrentPage(MainWindow::ConflictPageIdx);
+                if (m_mainWindow->conflictPage()) {
+                    m_mainWindow->conflictPage()->showConflictFile(
+                        currentRepositoryPath(), change.path());
+                }
+            } else {
+                m_mainWindow->setCurrentPage(MainWindow::ChangesPageIdx);
+                m_mainWindow->changesPage()->showDiffView();
+                m_appContext->changesController()->loadDiff(
+                    currentRepositoryPath(), change.path(), staged);
+            }
         }
     });
 
@@ -524,9 +548,12 @@ void Application::connectMainWindowSignals()
         }
     });
 
-    QObject::connect(window, &MainWindow::mergeRequested, window, [this](const QString& name) {
+    QObject::connect(window, &MainWindow::mergeRequested, window, [this](const QString& /*name*/) {
         if (ensureCurrentRepository(QStringLiteral("Merge branch"))) {
-            m_appContext->branchController()->mergeBranch(currentRepositoryPath(), name);
+            // 使用增强版 Merge 流程：弹出 MergeDialog 让用户选择目标分支
+            m_appContext->branchController()->showMergeDialog(
+                currentRepositoryPath(),
+                currentBranchNameForPath(currentRepositoryPath()));
         }
     });
 
@@ -624,6 +651,38 @@ void Application::connectMainWindowSignals()
             showError(QStringLiteral("Set remote URL"), result.errorMessage());
         }
     });
+
+    // ---- Rebase 操作 ----
+    QObject::connect(window, &MainWindow::rebaseRequested, window, [this](const QString& /*name*/) {
+        if (ensureCurrentRepository(QStringLiteral("Rebase branch"))) {
+            m_appContext->branchController()->showRebaseDialog(
+                currentRepositoryPath(),
+                currentBranchNameForPath(currentRepositoryPath()));
+        }
+    });
+
+    // ---- Conflict 操作 ----
+    if (window->conflictPage()) {
+        QObject::connect(window->conflictPage(),
+                         &ConflictPage::conflictFileSelected,
+                         window,
+                         [this](const QString& filePath) {
+            if (!ensureCurrentRepository(QStringLiteral("Resolve conflict"))) return;
+            if (m_mainWindow->conflictPage()) {
+                m_mainWindow->conflictPage()->showConflictFile(
+                    currentRepositoryPath(), filePath);
+            }
+        });
+
+        QObject::connect(window->conflictPage()->refreshButton(),
+                         &QPushButton::clicked,
+                         window,
+                         [this]() {
+            if (ensureCurrentRepository(QStringLiteral("Refresh conflicts"))) {
+                m_appContext->mainController()->refreshAll();
+            }
+        });
+    }
 }
 
 void Application::connectControllerSignals()
@@ -705,6 +764,44 @@ void Application::connectControllerSignals()
         m_appContext->mainController()->refreshAll();
     });
 
+    // Merge / Rebase 操作完成回调
+    QObject::connect(m_appContext->branchController(),
+                     &BranchController::mergeRebaseCompleted,
+                     window,
+                     [this](const QString& operation, const QString& message) {
+        showInfo(operation + QStringLiteral(": ") + message);
+        refreshCurrentRepositoryHeader();
+        m_appContext->mainController()->refreshAll();
+    });
+
+    // Merge / Rebase 操作的 busy 状态管理
+    QObject::connect(m_appContext->mergeController(),
+                     &MergeController::operationStarted,
+                     window,
+                     [this](const QString& operation) {
+        m_mainWindow->setBusy(true);
+        m_mainWindow->setStatusMessage(QStringLiteral("正在执行 %1...").arg(operation));
+    });
+    QObject::connect(m_appContext->mergeController(),
+                     &MergeController::operationFinished,
+                     window,
+                     [this](const QString&) {
+        m_mainWindow->setBusy(false);
+    });
+    QObject::connect(m_appContext->rebaseController(),
+                     &RebaseController::operationStarted,
+                     window,
+                     [this](const QString& operation) {
+        m_mainWindow->setBusy(true);
+        m_mainWindow->setStatusMessage(QStringLiteral("正在执行 %1...").arg(operation));
+    });
+    QObject::connect(m_appContext->rebaseController(),
+                     &RebaseController::operationFinished,
+                     window,
+                     [this](const QString&) {
+        m_mainWindow->setBusy(false);
+    });
+
     QObject::connect(m_appContext->syncController(), &SyncController::fetchFinished,
                      window, [this](bool success, const QString& errorMessage) {
         if (success) {
@@ -781,6 +878,26 @@ void Application::connectControllerSignals()
             showError(operation, errorMessage);
         }
     });
+
+    // ---- Conflict 控制器信号 ----
+    if (m_mainWindow && m_mainWindow->conflictPage()
+        && m_mainWindow->conflictPage()->conflictResolver()) {
+        QObject::connect(m_mainWindow->conflictPage()->conflictResolver(),
+                         &ConflictResolver::markResolvedRequested,
+                         window,
+                         [this](const QString& repoPath, const QString& filePath) {
+            GitService* gitService = m_appContext ? m_appContext->gitService() : nullptr;
+            if (gitService) {
+                const Result<void> stageResult = gitService->stageFile(repoPath, filePath);
+                if (stageResult.isSuccess()) {
+                    showInfo(QStringLiteral("文件已标记为已解决: %1").arg(filePath));
+                    m_appContext->mainController()->refreshAll();
+                } else {
+                    showError(QStringLiteral("Mark Resolved"), stageResult.errorMessage());
+                }
+            }
+        });
+    }
 }
 
 QString Application::currentRepositoryPath() const
@@ -798,10 +915,26 @@ void Application::activateRepository(const Repository& repository)
     activeRepository.setCurrentBranch(
         currentBranchNameForPath(repository.localPath(), repository.currentBranch()));
 
+    // 检测 merge/rebase 状态
+    QString stateHint;
+    GitService* gitService = m_appContext->gitService();
+    if (gitService) {
+        const Result<bool> mergingResult = gitService->isMerging(repository.localPath());
+        if (mergingResult.isSuccess() && mergingResult.value()) {
+            stateHint = QStringLiteral("merging");
+        } else {
+            const Result<bool> rebasingResult = gitService->isRebasing(repository.localPath());
+            if (rebasingResult.isSuccess() && rebasingResult.value()) {
+                stateHint = QStringLiteral("rebasing");
+            }
+        }
+    }
+
     m_appContext->setCurrentRepository(activeRepository);
     m_mainWindow->setCurrentRepository(activeRepository.displayName(),
                                        activeRepository.localPath(),
-                                       activeRepository.currentBranch());
+                                       activeRepository.currentBranch(),
+                                       stateHint);
 
     SettingsService* settings = m_appContext->settingsService();
     if (settings) {
@@ -846,10 +979,26 @@ void Application::refreshCurrentRepositoryHeader()
     repository.setCurrentBranch(
         currentBranchNameForPath(repository.localPath(), repository.currentBranch()));
 
+    // 检测 merge/rebase 状态并生成提示
+    QString stateHint;
+    GitService* gitService = m_appContext->gitService();
+    if (gitService) {
+        const Result<bool> mergingResult = gitService->isMerging(repository.localPath());
+        if (mergingResult.isSuccess() && mergingResult.value()) {
+            stateHint = QStringLiteral("merging");
+        } else {
+            const Result<bool> rebasingResult = gitService->isRebasing(repository.localPath());
+            if (rebasingResult.isSuccess() && rebasingResult.value()) {
+                stateHint = QStringLiteral("rebasing");
+            }
+        }
+    }
+
     m_appContext->setCurrentRepository(repository);
     m_mainWindow->setCurrentRepository(repository.displayName(),
                                        repository.localPath(),
-                                       repository.currentBranch());
+                                       repository.currentBranch(),
+                                       stateHint);
 }
 
 bool Application::ensureCurrentRepository(const QString& operation) const

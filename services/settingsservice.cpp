@@ -77,10 +77,10 @@ void SettingsService::addRecentRepository(const Repository& repository)
     }
 
     QList<Repository> repositories = recentRepositories();
-    const QString normalizedPath = Repository::normalizePath(repository.localPath());
+    const QString normalizedPath = Repository::resolveAbsolutePath(repository.localPath());
 
     for (int i = repositories.size() - 1; i >= 0; --i) {
-        if (Repository::normalizePath(repositories.at(i).localPath()) == normalizedPath) {
+        if (Repository::resolveAbsolutePath(repositories.at(i).localPath()) == normalizedPath) {
             repositories.removeAt(i);
         }
     }
@@ -98,10 +98,10 @@ void SettingsService::addRecentRepository(const Repository& repository)
 void SettingsService::removeRecentRepository(const QString& localPath)
 {
     QList<Repository> repositories = recentRepositories();
-    const QString normalizedPath = Repository::normalizePath(localPath);
+    const QString normalizedPath = Repository::resolveAbsolutePath(localPath);
 
     for (int i = repositories.size() - 1; i >= 0; --i) {
-        if (Repository::normalizePath(repositories.at(i).localPath()) == normalizedPath) {
+        if (Repository::resolveAbsolutePath(repositories.at(i).localPath()) == normalizedPath) {
             repositories.removeAt(i);
         }
     }
@@ -139,7 +139,7 @@ QString SettingsService::lastOpenedRepositoryPath() const
 void SettingsService::setLastOpenedRepositoryPath(const QString& path)
 {
     m_settings.setValue(QString::fromLatin1(KeyLastOpenedRepositoryPath),
-                        Repository::normalizePath(path));
+                        Repository::resolveAbsolutePath(path));
     m_settings.sync();
 }
 
