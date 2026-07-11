@@ -36,8 +36,8 @@ public:
         HistoryPageIdx,
         BranchesPageIdx,
         StashesPageIdx,
-        RemotesPageIdx,
         ConflictPageIdx,
+        RemotesPageIdx,
         SettingsPageIdx
     };
     Q_ENUM(Page)

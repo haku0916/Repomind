@@ -414,8 +414,8 @@ void MainWindow::setupCentralArea()
     m_pageTabs->addTab(tr("History"));
     m_pageTabs->addTab(tr("Branches"));
     m_pageTabs->addTab(tr("Stashes"));
-    m_pageTabs->addTab(tr("Remotes"));
     m_pageTabs->addTab(tr("Conflicts"));
+    m_pageTabs->addTab(tr("Remotes"));
     m_pageTabs->addTab(tr("Settings"));
 
     // ---- 使用独立页面组件 ----
