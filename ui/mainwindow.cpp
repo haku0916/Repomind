@@ -7,6 +7,7 @@
 #include "historypage.h"
 #include "repositorysidebar.h"
 #include "RemoteSettingsPage.h"
+#include "PullRequestsPage.h"
 #include "StashPage.h"
 
 #include <QAbstractItemModel>
@@ -78,6 +79,7 @@ MainWindow::MainWindow(QWidget* parent)
     m_branchesPage(nullptr),
     m_stashPage(nullptr),
     m_remoteSettingsPage(nullptr),
+    m_pullRequestsPage(nullptr),
     m_fileChangeListView(nullptr),
     m_commitHistoryListView(nullptr),
     m_diffPreview(nullptr),
@@ -181,6 +183,23 @@ ChangesPage* MainWindow::changesPage() const
 ConflictPage* MainWindow::conflictPage() const
 {
     return m_conflictPage;
+}
+
+void MainWindow::setPullRequestModel(QAbstractItemModel* model)
+{
+    if (m_pullRequestsPage) {
+        m_pullRequestsPage->setModel(model);
+    }
+}
+
+QAbstractItemModel* MainWindow::pullRequestModel() const
+{
+    return m_pullRequestsPage ? m_pullRequestsPage->model() : nullptr;
+}
+
+PullRequestsPage* MainWindow::pullRequestsPage() const
+{
+    return m_pullRequestsPage;
 }
 
 // ========== 仓库信息 ==========
@@ -416,6 +435,7 @@ void MainWindow::setupCentralArea()
     m_pageTabs->addTab(tr("Stashes"));
     m_pageTabs->addTab(tr("Conflicts"));
     m_pageTabs->addTab(tr("Remotes"));
+    m_pageTabs->addTab(tr("Pull Requests"));
     m_pageTabs->addTab(tr("Settings"));
 
     // ---- 使用独立页面组件 ----
@@ -437,6 +457,9 @@ void MainWindow::setupCentralArea()
 
     m_remoteSettingsPage = new RemoteSettingsPage(m_pageStack);
     m_pageStack->addWidget(m_remoteSettingsPage);
+
+    m_pullRequestsPage = new PullRequestsPage(m_pageStack);
+    m_pageStack->addWidget(m_pullRequestsPage);
 
     m_pageStack->addWidget(createSettingsPage());
 
@@ -523,6 +546,12 @@ void MainWindow::setupCentralArea()
     // BranchesPage → MainWindow (Rebase)
     connect(m_branchesPage, &BranchesPage::rebaseRequested,
             this, &MainWindow::rebaseRequested);
+
+    // PullRequestsPage → MainWindow
+    connect(m_pullRequestsPage, &PullRequestsPage::createPullRequestRequested,
+            this, &MainWindow::createPullRequestRequested);
+    connect(m_pullRequestsPage, &PullRequestsPage::mergeRequested,
+            this, &MainWindow::mergePullRequestRequested);
 }
 
 void MainWindow::setupStatusBar()

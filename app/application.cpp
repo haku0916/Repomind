@@ -21,13 +21,17 @@
 #include "models/difflinemodel.h"
 #include "models/filechangemodel.h"
 #include "models/repositorylistmodel.h"
+#include "models/PullRequestModel.h"
 #include "models/RemoteListModel.h"
 #include "models/StashListModel.h"
+#include "controllers/AuthController.h"
+#include "controllers/PullRequestController.h"
 #include "services/gitservice.h"
 #include "services/settingsservice.h"
 #include "ui/changespage.h"
 #include "ui/clonedialog.h"
 #include "ui/ConflictPage.h"
+#include "ui/LoginDialog.h"
 #include "ui/ConflictResolver.h"
 #include "ui/mainwindow.h"
 #include "ui/toastmanager.h"
@@ -288,6 +292,7 @@ void Application::bindMainWindowModels()
     m_mainWindow->setBranchListModel(m_appContext->branchListModel());
     m_mainWindow->setStashListModel(m_appContext->stashListModel());
     m_mainWindow->setRemoteListModel(m_appContext->remoteListModel());
+    m_mainWindow->setPullRequestModel(m_appContext->pullRequestModel());
 
     if (m_mainWindow->conflictPage()) {
         m_mainWindow->conflictPage()->setModel(m_appContext->conflictFileModel());
@@ -683,6 +688,99 @@ void Application::connectMainWindowSignals()
             }
         });
     }
+
+    // ---- 登录操作 ----
+    QObject::connect(window, &MainWindow::loginRequested, window, [this]() {
+        LoginDialog dialog(m_mainWindow.get());
+        QObject::connect(&dialog, &LoginDialog::loginRequested, &dialog,
+                         [this, &dialog](const QString& token) {
+            const auto result = m_appContext->authController()->login(token);
+            if (result.isSuccess()) {
+                showInfo(QStringLiteral("Logged in as %1.").arg(result.value().login()));
+                dialog.accept();
+            } else {
+                showError(QStringLiteral("Login failed"), result.errorMessage());
+            }
+        });
+        dialog.exec();
+    });
+
+    // ---- Pull Request 操作 ----
+    QObject::connect(window, &MainWindow::createPullRequestRequested, window,
+                     [this](const QString& title, const QString& body,
+                             const QString& head, const QString& base) {
+        if (!ensureCurrentRepository(QStringLiteral("Create PR"))) {
+            return;
+        }
+
+        // 从当前仓库 URL 提取 owner/repo
+        const Repository repo = m_appContext->currentRepository();
+        const QString remoteUrl = repo.remoteUrl();
+        // 简单解析: https://github.com/owner/repo.git → owner/repo
+        QString ownerRepo;
+        if (remoteUrl.contains(QStringLiteral("github.com"))) {
+            const int startIdx = remoteUrl.indexOf(QStringLiteral("github.com/")) + 11;
+            QString path = remoteUrl.mid(startIdx);
+            if (path.endsWith(QStringLiteral(".git"))) {
+                path.chop(4);
+            }
+            ownerRepo = path;
+        }
+
+        if (ownerRepo.isEmpty()) {
+            showError(QStringLiteral("Create PR"),
+                      QStringLiteral("Could not determine GitHub repository from remote URL."));
+            return;
+        }
+
+        const int slash = ownerRepo.indexOf(QLatin1Char('/'));
+        if (slash < 0) {
+            return;
+        }
+
+        const QString owner = ownerRepo.left(slash);
+        const QString repoName = ownerRepo.mid(slash + 1);
+
+        showInfo(QStringLiteral("Creating pull request..."));
+        const auto result = m_appContext->pullRequestController()->createPullRequest(
+            owner, repoName, title, body, head, base);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Create PR"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::mergePullRequestRequested, window,
+                     [this](int prNumber) {
+        if (!ensureCurrentRepository(QStringLiteral("Merge PR"))) {
+            return;
+        }
+
+        const Repository repository = m_appContext->currentRepository();
+        QString ownerRepo;
+        const QString remoteUrl = repository.remoteUrl();
+        if (remoteUrl.contains(QStringLiteral("github.com"))) {
+            const int startIdx = remoteUrl.indexOf(QStringLiteral("github.com/")) + 11;
+            QString path = remoteUrl.mid(startIdx);
+            if (path.endsWith(QStringLiteral(".git"))) {
+                path.chop(4);
+            }
+            ownerRepo = path;
+        }
+
+        if (ownerRepo.isEmpty()) {
+            return;
+        }
+
+        const int slashIdx = ownerRepo.indexOf(QLatin1Char('/'));
+        if (slashIdx < 0) return;
+
+        showInfo(QStringLiteral("Merging pull request..."));
+        const auto result = m_appContext->pullRequestController()->mergePullRequest(
+            ownerRepo.left(slashIdx), ownerRepo.mid(slashIdx + 1), prNumber);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Merge PR"), result.errorMessage());
+        }
+    });
 }
 
 void Application::connectControllerSignals()

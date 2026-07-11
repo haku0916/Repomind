@@ -24,6 +24,7 @@ class HistoryPage;
 class BranchesPage;
 class StashPage;
 class RemoteSettingsPage;
+class PullRequestsPage;
 
 class MainWindow : public QMainWindow
 {
@@ -78,6 +79,13 @@ public:
     // 设置 remote 列表模型
     void setRemoteListModel(QAbstractItemModel* model);
     QAbstractItemModel* remoteListModel() const;
+
+    // 设置 Pull Request 列表模型
+    void setPullRequestModel(QAbstractItemModel* model);
+    QAbstractItemModel* pullRequestModel() const;
+
+    // 返回 PullRequestsPage 供 Application 层使用
+    PullRequestsPage* pullRequestsPage() const;
 
     // -- 仓库信息 --
 
@@ -135,6 +143,14 @@ signals:
     void removeRemoteRequested(const QString& name);
     void renameRemoteRequested(const QString& oldName, const QString& newName);
     void setRemoteUrlRequested(const QString& name, const QString& url);
+
+    // 登录操作
+    void loginRequested();
+
+    // PR 操作（从 PullRequestsPage 转发）
+    void createPullRequestRequested(const QString& title, const QString& body,
+                                    const QString& head, const QString& base);
+    void mergePullRequestRequested(int prNumber);
 
     // 暂存操作（从 ChangesPage 转发）
     void stageRequested(const QModelIndex& index);
@@ -196,6 +212,7 @@ private:
     BranchesPage* m_branchesPage;
     StashPage* m_stashPage;
     RemoteSettingsPage* m_remoteSettingsPage;
+    PullRequestsPage* m_pullRequestsPage;
 
     // 兼容引用（旧代码使用的成员）
     QListView* m_fileChangeListView;
