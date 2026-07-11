@@ -4,13 +4,13 @@
 #include "domain/MergeFileContent.h"
 #include "infrastructure/result.h"
 
-#include <QObject>
+#include "BaseController.h"
 #include <QString>
 
 class MergeLineModel;
 class MergeToolService;
 
-class MergeToolController : public QObject
+class MergeToolController : public BaseController
 {
     Q_OBJECT
 
@@ -34,9 +34,6 @@ signals:
     void contentLoaded(const MergeFileContent& content);
     void contentLoadFailed(const QString& errorMessage);
     void contentSaved(const QString& filePath);
-    void operationFinished(const QString& operation, bool success,
-                           const QString& errorMessage);
-    void errorOccurred(const QString& operation, const QString& errorMessage);
 
 private:
     MergeToolService* m_mergeToolService;

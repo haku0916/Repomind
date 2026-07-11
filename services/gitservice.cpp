@@ -1,6 +1,7 @@
 #include "gitservice.h"
 
 #include "domain/Stash.h"
+#include "infrastructure/ResultUtils.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -17,19 +18,6 @@ const QChar RecordSeparator(0x1e);
 // for-each-ref --format 不支持 %xNN hex 编码，用 tab 作为字段分隔符
 // （refname、objectname、subject 等 git 输出字段不会包含 tab）
 const QChar RefFieldSeparator = QLatin1Char('\t');
-
-Result<void> toVoidResult(const Result<GitCommandExecutor::CommandResult>& result)
-{
-    if (result.isFailure()) {
-        return Result<void>::failure(result.errorMessage());
-    }
-
-    if (!result.value().isSuccess()) {
-        return Result<void>::failure(result.value().message());
-    }
-
-    return Result<void>::success();
-}
 
 // 解析 merge/rebase 命令输出，构造 GitOperationResult
 GitOperationResult parseMergeRebaseOutput(
@@ -355,7 +343,7 @@ Result<void> GitService::checkGitAvailable() const
 
 Result<Repository> GitService::openRepository(const QString& repositoryPath) const
 {
-    const QString cleanPath = Repository::normalizePath(repositoryPath);
+    const QString cleanPath = Repository::resolveAbsolutePath(repositoryPath);
 
     if (cleanPath.isEmpty()) {
         return Result<Repository>::failure(QStringLiteral("Repository path cannot be empty."));
@@ -413,9 +401,9 @@ Result<QList<FileChange>> GitService::status(const QString& repositoryPath) cons
     return Result<QList<FileChange>>::success(parseStatusOutput(result.value()));
 }
 
-Result<QString> GitService::rawDiff(const QString& repositoryPath, const QString& filePath) const
+Result<QString> GitService::rawDiff(const QString& repositoryPath, const QString& filePath, bool staged) const
 {
-    return m_executor.diff(repositoryPath, filePath);
+    return m_executor.diff(repositoryPath, filePath, staged);
 }
 
 Result<QString> GitService::rawCommitDiff(const QString& repositoryPath, const QString& commitHash) const
@@ -423,9 +411,9 @@ Result<QString> GitService::rawCommitDiff(const QString& repositoryPath, const Q
     return m_executor.commitDiff(repositoryPath, commitHash);
 }
 
-Result<Diff> GitService::diff(const QString& repositoryPath, const QString& filePath) const
+Result<Diff> GitService::diff(const QString& repositoryPath, const QString& filePath, bool staged) const
 {
-    const Result<QString> result = rawDiff(repositoryPath, filePath);
+    const Result<QString> result = rawDiff(repositoryPath, filePath, staged);
 
     if (result.isFailure()) {
         return Result<Diff>::failure(result.errorMessage());
@@ -557,7 +545,7 @@ Result<void> GitService::push(const QString& repositoryPath,
 
 Result<void> GitService::init(const QString& path) const
 {
-    const QString cleanPath = Repository::normalizePath(path);
+    const QString cleanPath = Repository::resolveAbsolutePath(path);
 
     if (cleanPath.isEmpty()) {
         return Result<void>::failure(QStringLiteral("Repository path cannot be empty."));

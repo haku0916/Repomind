@@ -49,8 +49,8 @@ public:
     void showDiffView();
 
 signals:
-    // 文件变更列表项被激活（点击/回车）
-    void fileActivated(const QModelIndex& index);
+    // 文件变更列表项被激活（点击/回车）；staged 标识来自暂存区还是未暂存区
+    void fileActivated(const QModelIndex& index, bool staged);
 
     // 请求暂存指定文件
     void stageRequested(const QModelIndex& index);
@@ -71,7 +71,7 @@ private slots:
 private:
     void setupUi();
     QModelIndex toSourceIndex(const QModelIndex& index) const;
-    void emitFileActivated(const QModelIndex& index);
+    void emitFileActivated(const QModelIndex& index, bool staged);
 
     QListView* m_stagedListView;
     QListView* m_unstagedListView;

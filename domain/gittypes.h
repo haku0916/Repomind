@@ -92,7 +92,7 @@ inline constexpr const char* LocalBranchRefPrefix = "refs/heads/";
 inline constexpr const char* RemoteBranchRefPrefix = "refs/remotes/";
 inline constexpr const char* TagRefPrefix = "refs/tags/";
 
-inline QString normalizePath(const QString& path)
+inline QString cleanPathSeparators(const QString& path)
 {
     QString cleanPath = path.trimmed();
     cleanPath.replace(QLatin1Char('\\'), QLatin1Char('/'));
@@ -101,7 +101,7 @@ inline QString normalizePath(const QString& path)
 
 inline QString cleanDiffPath(const QString& path)
 {
-    QString cleanPath = normalizePath(path);
+    QString cleanPath = cleanPathSeparators(path);
 
     if (cleanPath.startsWith(QStringLiteral("a/")) || cleanPath.startsWith(QStringLiteral("b/"))) {
         cleanPath.remove(0, 2);

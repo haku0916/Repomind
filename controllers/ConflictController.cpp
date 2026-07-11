@@ -7,7 +7,7 @@ ConflictController::ConflictController(ConflictService* conflictService,
                                          ConflictFileModel* conflictFileModel,
                                          GitTaskRunner* taskRunner,
                                          QObject* parent)
-    : QObject(parent),
+    : BaseController(parent),
       m_conflictService(conflictService),
       m_conflictFileModel(conflictFileModel),
       m_taskRunner(taskRunner)

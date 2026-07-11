@@ -3,14 +3,14 @@
 
 #include "infrastructure/result.h"
 
-#include <QObject>
+#include "BaseController.h"
 #include <QString>
 
 class DiffLineModel;
 class FileChangeModel;
 class GitService;
 
-class ChangesController : public QObject
+class ChangesController : public BaseController
 {
     Q_OBJECT
 
@@ -24,8 +24,9 @@ public:
     // 刷新工作区文件变更列表
     void refreshChanges(const QString& repoPath);
 
-    // 加载指定文件的 diff
-    void loadDiff(const QString& repoPath, const QString& filePath);
+    // 加载指定文件的 diff；staged=true 时使用 git diff --cached
+    void loadDiff(const QString& repoPath, const QString& filePath,
+                  bool staged = false);
 
     // 暂存指定文件
     Result<void> stageFile(const QString& repoPath, const QString& filePath);
@@ -71,7 +72,6 @@ signals:
     void commitFinished(bool success, const QString& errorMessage);
 
     // 操作发生错误
-    void errorOccurred(const QString& operation, const QString& errorMessage);
 
 private:
     // Git 核心服务

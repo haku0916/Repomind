@@ -11,7 +11,7 @@ int DiffLineModel::rowCount(const QModelIndex& parent) const
         return 0;
     }
 
-    return static_cast<int>(lines_.size());
+    return static_cast<int>(m_lines.size());
 }
 
 int DiffLineModel::columnCount(const QModelIndex& parent) const
@@ -30,11 +30,11 @@ QVariant DiffLineModel::data(const QModelIndex& index, int role) const
     }
 
     const int row = index.row();
-    if (row < 0 || row >= static_cast<int>(lines_.size())) {
+    if (row < 0 || row >= static_cast<int>(m_lines.size())) {
         return QVariant();
     }
 
-    const DiffLine& line = lines_.at(row);
+    const DiffLine& line = m_lines.at(row);
 
     if (role == LineTypeRole) {
         return static_cast<int>(line.type());
@@ -151,26 +151,26 @@ void DiffLineModel::setDiff(const Diff& diff)
 void DiffLineModel::setLines(const std::vector<DiffLine>& lines)
 {
     beginResetModel();
-    lines_ = lines;
+    m_lines = lines;
     endResetModel();
 }
 
 DiffLine DiffLineModel::lineAt(int row) const
 {
-    if (row < 0 || row >= static_cast<int>(lines_.size())) {
+    if (row < 0 || row >= static_cast<int>(m_lines.size())) {
         return DiffLine();
     }
 
-    return lines_.at(row);
+    return m_lines.at(row);
 }
 
 void DiffLineModel::clear()
 {
-    if (lines_.empty()) {
+    if (m_lines.empty()) {
         return;
     }
 
     beginResetModel();
-    lines_.clear();
+    m_lines.clear();
     endResetModel();
 }

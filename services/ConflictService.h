@@ -1,6 +1,7 @@
 #ifndef CONFLICTSERVICE_H
 #define CONFLICTSERVICE_H
 
+#include "BaseService.h"
 #include "domain/ConflictFile.h"
 #include "infrastructure/result.h"
 
@@ -9,7 +10,7 @@
 
 class GitService;
 
-class ConflictService
+class ConflictService : public BaseService
 {
 public:
     explicit ConflictService(GitService* gitService);
@@ -26,9 +27,6 @@ public:
 
     Result<void> markResolved(const QString& repoPath,
                               const QString& filePath) const;
-
-private:
-    GitService* gitService_;
 };
 
 #endif // CONFLICTSERVICE_H

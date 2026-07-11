@@ -5,10 +5,10 @@
 
 class QAbstractItemModel;
 class QListView;
+class QPushButton;
 class QSplitter;
 class ConflictResolver;
-class QLabel;
-class QPushButton;
+class PageHeaderWidget;
 
 // 冲突管理页面——左侧冲突文件列表 + 右侧冲突编辑器
 class ConflictPage : public QWidget
@@ -28,8 +28,11 @@ public:
     // 返回内部 ConflictResolver（供外部连接 markResolvedRequested 等信号）
     ConflictResolver* conflictResolver() const;
 
-    // 返回刷新按钮
+    // 返回刷新按钮（通过 PageHeaderWidget）
     QPushButton* refreshButton() const;
+
+    // 设置冲突状态信息
+    void setConflictStatus(const QString& text);
 
 signals:
     void conflictFileSelected(const QString& filePath);
@@ -40,11 +43,10 @@ private slots:
 private:
     void setupUi();
 
+    PageHeaderWidget* m_headerWidget;
     QListView* m_conflictListView;
     ConflictResolver* m_conflictResolver;
     QSplitter* m_splitter;
-    QLabel* m_statusLabel;
-    QPushButton* m_refreshButton;
 };
 
 #endif // CONFLICTPAGE_H

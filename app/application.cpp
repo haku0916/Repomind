@@ -417,7 +417,7 @@ void Application::connectMainWindowSignals()
         }
     });
 
-    QObject::connect(window, &MainWindow::fileChangeActivated, window, [this](const QModelIndex& index) {
+    QObject::connect(window, &MainWindow::fileChangeActivated, window, [this](const QModelIndex& index, bool staged) {
         if (!ensureCurrentRepository(QStringLiteral("Load diff"))) {
             return;
         }
@@ -440,7 +440,7 @@ void Application::connectMainWindowSignals()
                 m_mainWindow->setCurrentPage(MainWindow::ChangesPageIdx);
                 m_mainWindow->changesPage()->showDiffView();
                 m_appContext->changesController()->loadDiff(
-                    currentRepositoryPath(), change.path());
+                    currentRepositoryPath(), change.path(), staged);
             }
         }
     });

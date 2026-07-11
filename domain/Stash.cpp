@@ -1,3 +1,4 @@
+#include "DomainUtils.h"
 #include "Stash.h"
 
 #include "gittypes.h"
@@ -35,7 +36,7 @@ QString Stash::message() const
 
 void Stash::setMessage(const QString& message)
 {
-    m_message = message.trimmed();
+    assignTrimmed(m_message, message);
 }
 
 QString Stash::branchName() const
@@ -55,7 +56,7 @@ QString Stash::commitHash() const
 
 void Stash::setCommitHash(const QString& commitHash)
 {
-    m_commitHash = commitHash.trimmed();
+    assignTrimmed(m_commitHash, commitHash);
 }
 
 QString Stash::shortCommitHash(int length) const
@@ -99,9 +100,4 @@ QString Stash::displayBranch() const
 bool Stash::operator==(const Stash& other) const
 {
     return m_index == other.m_index;
-}
-
-bool Stash::operator!=(const Stash& other) const
-{
-    return !(*this == other);
 }

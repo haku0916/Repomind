@@ -104,7 +104,7 @@ signals:
 
     // 列表激活
     void repositoryActivated(const QModelIndex& index);
-    void fileChangeActivated(const QModelIndex& index);
+    void fileChangeActivated(const QModelIndex& index, bool staged);
     void commitActivated(const QModelIndex& index);
 
     // 仓库列表右键

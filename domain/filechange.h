@@ -5,8 +5,9 @@
 #include <QString>
 
 #include "gittypes.h"
+#include "Operators.h"
 
-class FileChange
+class FileChange : public EqualityOperators<FileChange>
 {
 public:
     // 直接复用 GitTypes 命名空间中的统一类型定义，不再重复声明枚举
@@ -53,7 +54,6 @@ public:
     QString porcelainCode() const;
 
     bool operator==(const FileChange& other) const;
-    bool operator!=(const FileChange& other) const;
 
 private:
     QString m_path;

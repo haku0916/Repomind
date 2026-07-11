@@ -6,7 +6,7 @@
 RepositoryController::RepositoryController(RepositoryService* repositoryService,
                                            RepositoryListModel* repositoryListModel,
                                            QObject* parent)
-    : QObject(parent),
+    : BaseController(parent),
     m_repositoryService(repositoryService),
     m_repositoryListModel(repositoryListModel)
 {

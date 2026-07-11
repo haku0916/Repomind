@@ -4,13 +4,13 @@
 #include "domain/repository.h"
 #include "infrastructure/result.h"
 
-#include <QObject>
+#include "BaseController.h"
 #include <QString>
 
 class RepositoryListModel;
 class RepositoryService;
 
-class RepositoryController : public QObject
+class RepositoryController : public BaseController
 {
     Q_OBJECT
 
@@ -70,7 +70,6 @@ signals:
     void recentRepositoriesLoaded();
 
     // 操作发生错误
-    void errorOccurred(const QString& operation, const QString& errorMessage);
 
 private:
     // 仓库业务服务

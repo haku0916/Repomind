@@ -4,7 +4,7 @@
 #include "domain/ConflictFile.h"
 #include "infrastructure/result.h"
 
-#include <QObject>
+#include "BaseController.h"
 #include <QString>
 #include <vector>
 
@@ -12,7 +12,7 @@ class ConflictFileModel;
 class ConflictService;
 class GitTaskRunner;
 
-class ConflictController : public QObject
+class ConflictController : public BaseController
 {
     Q_OBJECT
 
@@ -42,9 +42,6 @@ public:
 signals:
     void conflictsLoaded(bool success, const QString& errorMessage);
     void conflictResolved(const QString& filePath);
-    void operationFinished(const QString& operation, bool success,
-                           const QString& errorMessage);
-    void errorOccurred(const QString& operation, const QString& errorMessage);
 
 private:
     ConflictService* m_conflictService;

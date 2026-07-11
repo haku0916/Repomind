@@ -16,7 +16,7 @@
 BranchController::BranchController(BranchService* branchService,
                                    BranchListModel* branchListModel,
                                    QObject* parent)
-    : QObject(parent),
+    : BaseController(parent),
     m_branchService(branchService),
     m_branchListModel(branchListModel)
 {

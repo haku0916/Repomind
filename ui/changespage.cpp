@@ -1,3 +1,4 @@
+#include "uiutils.h"
 #include "changespage.h"
 #include "commitpanel.h"
 #include "ConflictResolver.h"
@@ -64,16 +65,6 @@ protected:
 private:
     Section m_section;
 };
-
-QListView* createChangeListView(QWidget* parent, const QString& objectName)
-{
-    auto* listView = new QListView(parent);
-    listView->setObjectName(objectName);
-    listView->setAlternatingRowColors(true);
-    listView->setEditTriggers(QListView::NoEditTriggers);
-    listView->setContextMenuPolicy(Qt::CustomContextMenu);
-    return listView;
-}
 
 } // namespace
 
@@ -172,7 +163,7 @@ void ChangesPage::setupUi()
 
     m_stagedProxyModel = new ChangeSectionProxyModel(
         ChangeSectionProxyModel::Section::Staged, this);
-    m_stagedListView = createChangeListView(changesPanel,
+    m_stagedListView = createListView(changesPanel,
                                             QStringLiteral("stagedFileChangeListView"));
     m_stagedListView->setModel(m_stagedProxyModel);
 
@@ -189,7 +180,7 @@ void ChangesPage::setupUi()
 
     m_unstagedProxyModel = new ChangeSectionProxyModel(
         ChangeSectionProxyModel::Section::Unstaged, this);
-    m_unstagedListView = createChangeListView(changesPanel,
+    m_unstagedListView = createListView(changesPanel,
                                               QStringLiteral("unstagedFileChangeListView"));
     m_unstagedListView->setModel(m_unstagedProxyModel);
 
@@ -225,17 +216,13 @@ void ChangesPage::setupUi()
 
     // ---- 信号连接 ----
     connect(m_stagedListView, &QListView::activated,
-            this, &ChangesPage::emitFileActivated);
+            this, [this](const QModelIndex& idx) { emitFileActivated(idx, true); });
     connect(m_unstagedListView, &QListView::activated,
-            this, &ChangesPage::emitFileActivated);
+            this, [this](const QModelIndex& idx) { emitFileActivated(idx, false); });
     connect(m_stagedListView->selectionModel(), &QItemSelectionModel::currentChanged,
-            this, [this](const QModelIndex& current) {
-        emitFileActivated(current);
-    });
+            this, [this](const QModelIndex& current) { emitFileActivated(current, true); });
     connect(m_unstagedListView->selectionModel(), &QItemSelectionModel::currentChanged,
-            this, [this](const QModelIndex& current) {
-        emitFileActivated(current);
-    });
+            this, [this](const QModelIndex& current) { emitFileActivated(current, false); });
 
     connect(m_stagedListView, &QListView::customContextMenuRequested,
             this, &ChangesPage::handleStagedContextMenu);
@@ -265,11 +252,11 @@ QModelIndex ChangesPage::toSourceIndex(const QModelIndex& index) const
     return index;
 }
 
-void ChangesPage::emitFileActivated(const QModelIndex& index)
+void ChangesPage::emitFileActivated(const QModelIndex& index, bool staged)
 {
     const QModelIndex sourceIndex = toSourceIndex(index);
     if (sourceIndex.isValid()) {
-        emit fileActivated(sourceIndex);
+        emit fileActivated(sourceIndex, staged);
     }
 }
 

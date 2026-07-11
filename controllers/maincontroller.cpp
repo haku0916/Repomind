@@ -1,5 +1,6 @@
 #include "maincontroller.h"
 
+#include "BaseController.h"
 #include "branchcontroller.h"
 #include "changescontroller.h"
 #include "ConflictController.h"
@@ -29,7 +30,7 @@ MainController::MainController(QObject* parent)
 void MainController::setRepositoryController(RepositoryController* controller)
 {
     if (m_repositoryController) {
-        QObject::disconnect(m_repositoryController, &RepositoryController::errorOccurred,
+        QObject::disconnect(m_repositoryController, &BaseController::errorOccurred,
                             this, &MainController::onSubControllerError);
     }
 
@@ -40,7 +41,7 @@ void MainController::setRepositoryController(RepositoryController* controller)
 void MainController::setChangesController(ChangesController* controller)
 {
     if (m_changesController) {
-        QObject::disconnect(m_changesController, &ChangesController::errorOccurred,
+        QObject::disconnect(m_changesController, &BaseController::errorOccurred,
                             this, &MainController::onSubControllerError);
     }
 
@@ -51,7 +52,7 @@ void MainController::setChangesController(ChangesController* controller)
 void MainController::setHistoryController(HistoryController* controller)
 {
     if (m_historyController) {
-        QObject::disconnect(m_historyController, &HistoryController::errorOccurred,
+        QObject::disconnect(m_historyController, &BaseController::errorOccurred,
                             this, &MainController::onSubControllerError);
     }
 
@@ -62,7 +63,7 @@ void MainController::setHistoryController(HistoryController* controller)
 void MainController::setBranchController(BranchController* controller)
 {
     if (m_branchController) {
-        QObject::disconnect(m_branchController, &BranchController::errorOccurred,
+        QObject::disconnect(m_branchController, &BaseController::errorOccurred,
                             this, &MainController::onSubControllerError);
     }
 
@@ -73,7 +74,7 @@ void MainController::setBranchController(BranchController* controller)
 void MainController::setStashController(StashController* controller)
 {
     if (m_stashController) {
-        QObject::disconnect(m_stashController, &StashController::errorOccurred,
+        QObject::disconnect(m_stashController, &BaseController::errorOccurred,
                             this, &MainController::onSubControllerError);
     }
 
@@ -84,7 +85,7 @@ void MainController::setStashController(StashController* controller)
 void MainController::setSyncController(SyncController* controller)
 {
     if (m_syncController) {
-        QObject::disconnect(m_syncController, &SyncController::errorOccurred,
+        QObject::disconnect(m_syncController, &BaseController::errorOccurred,
                             this, &MainController::onSubControllerError);
     }
 
@@ -95,7 +96,7 @@ void MainController::setSyncController(SyncController* controller)
 void MainController::setConflictController(ConflictController* controller)
 {
     if (m_conflictController) {
-        QObject::disconnect(m_conflictController, &ConflictController::errorOccurred,
+        QObject::disconnect(m_conflictController, &BaseController::errorOccurred,
                             this, &MainController::onSubControllerError);
     }
     m_conflictController = controller;
@@ -255,54 +256,24 @@ void MainController::onSubControllerError(const QString& operation, const QStrin
 
 void MainController::connectErrorSignals()
 {
-    // 连接各子控制器的 errorOccurred 信号到全局错误转发槽
-    if (m_repositoryController) {
-        // 避免重复连接
-        QObject::disconnect(m_repositoryController, &RepositoryController::errorOccurred,
-                            this, &MainController::onSubControllerError);
-        QObject::connect(m_repositoryController, &RepositoryController::errorOccurred,
-                         this, &MainController::onSubControllerError);
-    }
+    // errorOccurred 信号已统一移至 BaseController，
+    // 所有子控制器通过基类指针统一连接即可。
+    BaseController* controllers[] = {
+        m_repositoryController,
+        m_changesController,
+        m_historyController,
+        m_branchController,
+        m_stashController,
+        m_syncController,
+        m_conflictController,
+    };
 
-    if (m_changesController) {
-        QObject::disconnect(m_changesController, &ChangesController::errorOccurred,
+    for (BaseController* ctrl : controllers) {
+        if (!ctrl)
+            continue;
+        QObject::disconnect(ctrl, &BaseController::errorOccurred,
                             this, &MainController::onSubControllerError);
-        QObject::connect(m_changesController, &ChangesController::errorOccurred,
-                         this, &MainController::onSubControllerError);
-    }
-
-    if (m_historyController) {
-        QObject::disconnect(m_historyController, &HistoryController::errorOccurred,
-                            this, &MainController::onSubControllerError);
-        QObject::connect(m_historyController, &HistoryController::errorOccurred,
-                         this, &MainController::onSubControllerError);
-    }
-
-    if (m_branchController) {
-        QObject::disconnect(m_branchController, &BranchController::errorOccurred,
-                            this, &MainController::onSubControllerError);
-        QObject::connect(m_branchController, &BranchController::errorOccurred,
-                         this, &MainController::onSubControllerError);
-    }
-
-    if (m_stashController) {
-        QObject::disconnect(m_stashController, &StashController::errorOccurred,
-                            this, &MainController::onSubControllerError);
-        QObject::connect(m_stashController, &StashController::errorOccurred,
-                         this, &MainController::onSubControllerError);
-    }
-
-    if (m_syncController) {
-        QObject::disconnect(m_syncController, &SyncController::errorOccurred,
-                            this, &MainController::onSubControllerError);
-        QObject::connect(m_syncController, &SyncController::errorOccurred,
-                         this, &MainController::onSubControllerError);
-    }
-
-    if (m_conflictController) {
-        QObject::disconnect(m_conflictController, &ConflictController::errorOccurred,
-                            this, &MainController::onSubControllerError);
-        QObject::connect(m_conflictController, &ConflictController::errorOccurred,
+        QObject::connect(ctrl, &BaseController::errorOccurred,
                          this, &MainController::onSubControllerError);
     }
 }

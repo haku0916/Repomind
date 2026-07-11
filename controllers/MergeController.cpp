@@ -8,22 +8,22 @@
 MergeController::MergeController(MergeService* mergeService,
                                    GitTaskRunner* taskRunner,
                                    QObject* parent)
-    : QObject(parent),
-      mergeService_(mergeService),
-      taskRunner_(taskRunner)
+    : GitOperationController(parent),
+      m_mergeService(mergeService),
+      m_taskRunner(taskRunner)
 {
 }
 
 void MergeController::checkPreconditions(const QString& repoPath)
 {
-    if (!mergeService_) {
+    if (!m_mergeService) {
         emit preconditionsChecked(false,
             QStringLiteral("Merge service is not available."));
         return;
     }
 
     // 检查工作区是否干净
-    const Result<bool> cleanResult = mergeService_->isWorkingTreeClean(repoPath);
+    const Result<bool> cleanResult = m_mergeService->isWorkingTreeClean(repoPath);
     if (cleanResult.isFailure()) {
         emit preconditionsChecked(false,
             QStringLiteral("无法检查工作区状态: ") + cleanResult.errorMessage());
@@ -37,7 +37,7 @@ void MergeController::checkPreconditions(const QString& repoPath)
     }
 
     // 检查是否已在合并状态
-    const Result<bool> mergingResult = mergeService_->isMerging(repoPath);
+    const Result<bool> mergingResult = m_mergeService->isMerging(repoPath);
     if (mergingResult.isSuccess() && mergingResult.value()) {
         emit preconditionsChecked(false,
             QStringLiteral("仓库当前处于合并冲突状态，请先解决冲突或中止合并。"));
@@ -50,7 +50,7 @@ void MergeController::checkPreconditions(const QString& repoPath)
 void MergeController::performMerge(const QString& repoPath,
                                      const QString& branchName)
 {
-    if (!mergeService_) {
+    if (!m_mergeService) {
         emit mergeFailed(QStringLiteral("Merge service is not available."));
         emit errorOccurred(QStringLiteral("merge"), QStringLiteral("Merge service is not available."));
         return;
@@ -60,7 +60,7 @@ void MergeController::performMerge(const QString& repoPath,
     emit operationStarted(QStringLiteral("merge"));
 
     // 捕获 repoPath 和 branchName 副本用于后台线程
-    MergeService* service = mergeService_;
+    MergeService* service = m_mergeService;
     const QString repo = repoPath;
     const QString branch = branchName;
 
@@ -88,7 +88,7 @@ void MergeController::performMerge(const QString& repoPath,
 
 void MergeController::abortMerge(const QString& repoPath)
 {
-    if (!mergeService_) {
+    if (!m_mergeService) {
         emit mergeFailed(QStringLiteral("Merge service is not available."));
         emit errorOccurred(QStringLiteral("abortMerge"), QStringLiteral("Merge service is not available."));
         return;
@@ -96,7 +96,7 @@ void MergeController::abortMerge(const QString& repoPath)
 
     emit operationStarted(QStringLiteral("abortMerge"));
 
-    MergeService* service = mergeService_;
+    MergeService* service = m_mergeService;
     const QString repo = repoPath;
 
     QtConcurrent::run([service, repo]() {

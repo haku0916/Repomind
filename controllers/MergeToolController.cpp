@@ -6,7 +6,7 @@
 MergeToolController::MergeToolController(MergeToolService* mergeToolService,
                                            MergeLineModel* mergeLineModel,
                                            QObject* parent)
-    : QObject(parent),
+    : BaseController(parent),
       m_mergeToolService(mergeToolService),
       m_mergeLineModel(mergeLineModel)
 {

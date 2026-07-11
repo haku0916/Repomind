@@ -6,7 +6,9 @@
 #include <QString>
 #include <QStringList>
 
-class Commit
+#include "Operators.h"
+
+class Commit : public EqualityOperators<Commit>
 {
 public:
     Commit();
@@ -65,7 +67,6 @@ public:
     static QString bodyFromMessage(const QString& message);
 
     bool operator==(const Commit& other) const;
-    bool operator!=(const Commit& other) const;
 
 private:
     QString m_hash;

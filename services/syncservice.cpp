@@ -3,74 +3,67 @@
 #include "services/gitservice.h"
 
 SyncService::SyncService(GitService* gitService)
-    : gitService_(gitService)
+    : BaseService(gitService)
 {
 }
 
 Result<void> SyncService::fetch(const QString& repoPath) const
 {
-    if (gitService_ == nullptr) {
-        return Result<void>::failure(QStringLiteral("GitService is not initialized."));
-    }
+    if (!isInitialized())
+        return serviceNotInitialized<void>();
 
-    return gitService_->fetch(repoPath);
+    return m_gitService->fetch(repoPath);
 }
 
 Result<void> SyncService::pull(const QString& repoPath) const
 {
-    if (gitService_ == nullptr) {
-        return Result<void>::failure(QStringLiteral("GitService is not initialized."));
-    }
+    if (!isInitialized())
+        return serviceNotInitialized<void>();
 
-    return gitService_->pull(repoPath);
+    return m_gitService->pull(repoPath);
 }
 
 Result<void> SyncService::push(const QString& repoPath) const
 {
-    if (gitService_ == nullptr) {
-        return Result<void>::failure(QStringLiteral("GitService is not initialized."));
-    }
+    if (!isInitialized())
+        return serviceNotInitialized<void>();
 
-    return gitService_->push(repoPath);
+    return m_gitService->push(repoPath);
 }
 
 Result<void> SyncService::push(const QString& repoPath,
                                const QString& remote,
                                const QString& branch) const
 {
-    if (gitService_ == nullptr) {
-        return Result<void>::failure(QStringLiteral("GitService is not initialized."));
-    }
+    if (!isInitialized())
+        return serviceNotInitialized<void>();
 
-    return gitService_->push(repoPath, remote, branch);
+    return m_gitService->push(repoPath, remote, branch);
 }
 
 Result<QStringList> SyncService::listRemotes(const QString& repoPath) const
 {
-    if (gitService_ == nullptr) {
-        return Result<QStringList>::failure(QStringLiteral("GitService is not initialized."));
-    }
+    if (!isInitialized())
+        return serviceNotInitialized<QStringList>();
 
-    return gitService_->listRemotes(repoPath);
+    return m_gitService->listRemotes(repoPath);
 }
 
 Result<void> SyncService::addRemote(const QString& repoPath,
                                     const QString& name,
                                     const QString& url) const
 {
-    if (gitService_ == nullptr) {
-        return Result<void>::failure(QStringLiteral("GitService is not initialized."));
-    }
+    if (!isInitialized())
+        return serviceNotInitialized<void>();
 
-    return gitService_->addRemote(repoPath, name, url);
+    return m_gitService->addRemote(repoPath, name, url);
 }
 
 Result<void> SyncService::removeRemote(const QString& repoPath,
                                        const QString& name) const
 {
-    if (gitService_ == nullptr) {
-        return Result<void>::failure(QStringLiteral("GitService is not initialized."));
-    }
+    if (!isInitialized())
+        return serviceNotInitialized<void>();
 
-    return gitService_->removeRemote(repoPath, name);
+    return m_gitService->removeRemote(repoPath, name);
 }

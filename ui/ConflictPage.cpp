@@ -1,22 +1,21 @@
 #include "ConflictPage.h"
 #include "ConflictResolver.h"
+#include "PageHeaderWidget.h"
+#include "uiutils.h"
 
 #include <QAbstractItemModel>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QListView>
 #include <QPushButton>
-#include <QSizePolicy>
 #include <QSplitter>
 #include <QVBoxLayout>
 
 ConflictPage::ConflictPage(QWidget* parent)
     : QWidget(parent),
+      m_headerWidget(nullptr),
       m_conflictListView(nullptr),
       m_conflictResolver(nullptr),
-      m_splitter(nullptr),
-      m_statusLabel(nullptr),
-      m_refreshButton(nullptr)
+      m_splitter(nullptr)
 {
     setupUi();
 }
@@ -50,7 +49,14 @@ ConflictResolver* ConflictPage::conflictResolver() const
 
 QPushButton* ConflictPage::refreshButton() const
 {
-    return m_refreshButton;
+    return m_headerWidget ? m_headerWidget->refreshButton() : nullptr;
+}
+
+void ConflictPage::setConflictStatus(const QString& text)
+{
+    if (m_headerWidget) {
+        m_headerWidget->setStatusText(text);
+    }
 }
 
 void ConflictPage::onFileActivated(const QModelIndex& index)
@@ -68,22 +74,9 @@ void ConflictPage::setupUi()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(8);
 
-    // 标题行
-    auto* headerLayout = new QHBoxLayout;
-    auto* titleLabel = new QLabel(tr("Conflicts"), this);
-    QFont titleFont = titleLabel->font();
-    titleFont.setBold(true);
-    titleFont.setPointSize(titleFont.pointSize() + 1);
-    titleLabel->setFont(titleFont);
-
-    m_statusLabel = new QLabel(this);
-    m_statusLabel->setStyleSheet(QStringLiteral("color: #D83B01; font-weight: bold;"));
-
-    m_refreshButton = new QPushButton(tr("Refresh"), this);
-
-    headerLayout->addWidget(titleLabel);
-    headerLayout->addWidget(m_statusLabel, 1);
-    headerLayout->addWidget(m_refreshButton);
+    // 标题行（含冲突状态标签）
+    m_headerWidget = new PageHeaderWidget(tr("Conflicts"), true, this);
+    layout->addWidget(m_headerWidget);
 
     // 左右分栏
     m_splitter = new QSplitter(Qt::Horizontal, this);
@@ -95,9 +88,7 @@ void ConflictPage::setupUi()
     leftLayout->setContentsMargins(0, 0, 0, 0);
 
     auto* listLabel = new QLabel(tr("Conflict Files"), leftPanel);
-    m_conflictListView = new QListView(leftPanel);
-    m_conflictListView->setAlternatingRowColors(true);
-    m_conflictListView->setEditTriggers(QListView::NoEditTriggers);
+    m_conflictListView = createListView(leftPanel, QStringLiteral("conflictListView"));
 
     leftLayout->addWidget(listLabel);
     leftLayout->addWidget(m_conflictListView, 1);
@@ -111,7 +102,6 @@ void ConflictPage::setupUi()
     m_splitter->setStretchFactor(1, 1);
     m_splitter->setSizes({260, 650});
 
-    layout->addLayout(headerLayout);
     layout->addWidget(m_splitter, 1);
 
     // 信号

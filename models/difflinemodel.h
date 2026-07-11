@@ -57,7 +57,7 @@ public:
     void clear();
 
 private:
-    std::vector<DiffLine> lines_; // 当前持有的 diff 行列表
+    std::vector<DiffLine> m_lines; // 当前持有的 diff 行列表
 };
 
 #endif // DIFFLINEMODEL_H

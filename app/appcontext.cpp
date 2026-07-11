@@ -387,8 +387,8 @@ void AppContext::removeRecentRepository(const QString& localPath)
         m_settingsService->removeRecentRepository(localPath);
     }
 
-    if (Repository::normalizePath(m_currentRepository.localPath())
-        == Repository::normalizePath(localPath)) {
+    if (Repository::resolveAbsolutePath(m_currentRepository.localPath())
+        == Repository::resolveAbsolutePath(localPath)) {
         clearCurrentRepository();
     }
 }

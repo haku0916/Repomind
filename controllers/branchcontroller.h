@@ -4,7 +4,7 @@
 #include "domain/GitOperationResult.h"
 #include "infrastructure/result.h"
 
-#include <QObject>
+#include "BaseController.h"
 #include <QString>
 
 class BranchListModel;
@@ -13,7 +13,7 @@ class GitTaskRunner;
 class MergeController;
 class RebaseController;
 
-class BranchController : public QObject
+class BranchController : public BaseController
 {
     Q_OBJECT
 
@@ -69,12 +69,6 @@ signals:
     // 分支列表加载完成
     void branchesLoaded(bool success, const QString& errorMessage);
 
-    // 分支操作完成
-    void operationFinished(const QString& operation, bool success, const QString& errorMessage);
-
-    // 操作发生错误
-    void errorOccurred(const QString& operation, const QString& errorMessage);
-
     // Merge/Rebase 流程完成（需要 UI 刷新）
     void mergeRebaseCompleted(const QString& operation, const QString& message);
 
@@ -82,19 +76,10 @@ private slots:
     // 处理 MergeController 的合并完成信号
     void onMergeCompleted(const GitOperationResult& result);
 
-    // 处理 MergeController 的合并冲突信号
     void onMergeConflict(const GitOperationResult& result);
-
-    // 处理 MergeController 的合并失败信号
     void onMergeFailed(const QString& errorMessage);
-
-    // 处理 RebaseController 的变基完成信号
     void onRebaseCompleted(const GitOperationResult& result);
-
-    // 处理 RebaseController 的变基冲突信号
     void onRebaseConflict(const GitOperationResult& result);
-
-    // 处理 RebaseController 的变基失败信号
     void onRebaseFailed(const QString& errorMessage);
 
 private:

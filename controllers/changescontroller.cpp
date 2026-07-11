@@ -13,7 +13,7 @@ ChangesController::ChangesController(GitService* gitService,
                                      FileChangeModel* fileChangeModel,
                                      DiffLineModel* diffLineModel,
                                      QObject* parent)
-    : QObject(parent),
+    : BaseController(parent),
     m_gitService(gitService),
     m_fileChangeModel(fileChangeModel),
     m_diffLineModel(diffLineModel)
@@ -44,14 +44,14 @@ void ChangesController::refreshChanges(const QString& repoPath)
     emit changesRefreshed(true, QString());
 }
 
-void ChangesController::loadDiff(const QString& repoPath, const QString& filePath)
+void ChangesController::loadDiff(const QString& repoPath, const QString& filePath, bool staged)
 {
     if (!m_gitService) {
         emit diffLoaded(false, filePath, QStringLiteral("Git service is not available."));
         return;
     }
 
-    const Result<Diff> result = m_gitService->diff(repoPath, filePath);
+    const Result<Diff> result = m_gitService->diff(repoPath, filePath, staged);
 
     if (result.isFailure()) {
         emit diffLoaded(false, filePath, result.errorMessage());

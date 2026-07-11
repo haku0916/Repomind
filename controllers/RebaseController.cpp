@@ -8,22 +8,22 @@
 RebaseController::RebaseController(RebaseService* rebaseService,
                                      GitTaskRunner* taskRunner,
                                      QObject* parent)
-    : QObject(parent),
-      rebaseService_(rebaseService),
-      taskRunner_(taskRunner)
+    : GitOperationController(parent),
+      m_rebaseService(rebaseService),
+      m_taskRunner(taskRunner)
 {
 }
 
 void RebaseController::checkPreconditions(const QString& repoPath)
 {
-    if (!rebaseService_) {
+    if (!m_rebaseService) {
         emit preconditionsChecked(false,
             QStringLiteral("Rebase service is not available."));
         return;
     }
 
     // 检查工作区是否干净
-    const Result<bool> cleanResult = rebaseService_->isWorkingTreeClean(repoPath);
+    const Result<bool> cleanResult = m_rebaseService->isWorkingTreeClean(repoPath);
     if (cleanResult.isFailure()) {
         emit preconditionsChecked(false,
             QStringLiteral("无法检查工作区状态: ") + cleanResult.errorMessage());
@@ -37,7 +37,7 @@ void RebaseController::checkPreconditions(const QString& repoPath)
     }
 
     // 检查是否已在变基状态
-    const Result<bool> rebasingResult = rebaseService_->isRebasing(repoPath);
+    const Result<bool> rebasingResult = m_rebaseService->isRebasing(repoPath);
     if (rebasingResult.isSuccess() && rebasingResult.value()) {
         emit preconditionsChecked(false,
             QStringLiteral("仓库当前处于变基冲突状态，请先解决冲突、继续或中止变基。"));
@@ -50,7 +50,7 @@ void RebaseController::checkPreconditions(const QString& repoPath)
 void RebaseController::performRebase(const QString& repoPath,
                                        const QString& branchName)
 {
-    if (!rebaseService_) {
+    if (!m_rebaseService) {
         emit rebaseFailed(QStringLiteral("Rebase service is not available."));
         emit errorOccurred(QStringLiteral("rebase"), QStringLiteral("Rebase service is not available."));
         return;
@@ -59,7 +59,7 @@ void RebaseController::performRebase(const QString& repoPath,
     // 异步执行：使用 QtConcurrent::run 将变基操作放入后台线程
     emit operationStarted(QStringLiteral("rebase"));
 
-    RebaseService* service = rebaseService_;
+    RebaseService* service = m_rebaseService;
     const QString repo = repoPath;
     const QString branch = branchName;
 
@@ -87,7 +87,7 @@ void RebaseController::performRebase(const QString& repoPath,
 
 void RebaseController::continueRebase(const QString& repoPath)
 {
-    if (!rebaseService_) {
+    if (!m_rebaseService) {
         emit rebaseFailed(QStringLiteral("Rebase service is not available."));
         emit errorOccurred(QStringLiteral("continueRebase"), QStringLiteral("Rebase service is not available."));
         return;
@@ -95,7 +95,7 @@ void RebaseController::continueRebase(const QString& repoPath)
 
     emit operationStarted(QStringLiteral("continueRebase"));
 
-    RebaseService* service = rebaseService_;
+    RebaseService* service = m_rebaseService;
     const QString repo = repoPath;
 
     QtConcurrent::run([service, repo]() {
@@ -119,7 +119,7 @@ void RebaseController::continueRebase(const QString& repoPath)
 
 void RebaseController::abortRebase(const QString& repoPath)
 {
-    if (!rebaseService_) {
+    if (!m_rebaseService) {
         emit rebaseFailed(QStringLiteral("Rebase service is not available."));
         emit errorOccurred(QStringLiteral("abortRebase"), QStringLiteral("Rebase service is not available."));
         return;
@@ -127,7 +127,7 @@ void RebaseController::abortRebase(const QString& repoPath)
 
     emit operationStarted(QStringLiteral("abortRebase"));
 
-    RebaseService* service = rebaseService_;
+    RebaseService* service = m_rebaseService;
     const QString repo = repoPath;
 
     QtConcurrent::run([service, repo]() {

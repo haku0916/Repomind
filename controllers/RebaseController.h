@@ -1,16 +1,16 @@
 #ifndef REBASECONTROLLER_H
 #define REBASECONTROLLER_H
 
+#include "GitOperationController.h"
 #include "domain/GitOperationResult.h"
 #include "infrastructure/result.h"
 
-#include <QObject>
 #include <QString>
 
 class GitTaskRunner;
 class RebaseService;
 
-class RebaseController : public QObject
+class RebaseController : public GitOperationController
 {
     Q_OBJECT
 
@@ -32,16 +32,6 @@ signals:
     // 变基失败
     void rebaseFailed(const QString& errorMessage);
 
-    // 前置条件检查完成
-    void preconditionsChecked(bool canProceed, const QString& warning);
-
-    // 操作出错
-    void errorOccurred(const QString& operation, const QString& errorMessage);
-
-    // 操作状态（用于上层设置 busy / loading 状态）
-    void operationStarted(const QString& operation);
-    void operationFinished(const QString& operation);
-
 public slots:
     // 执行变基
     void performRebase(const QString& repoPath, const QString& branchName);
@@ -53,8 +43,8 @@ public slots:
     void abortRebase(const QString& repoPath);
 
 private:
-    RebaseService* rebaseService_;
-    GitTaskRunner* taskRunner_;
+    RebaseService* m_rebaseService;
+    GitTaskRunner* m_taskRunner;
 };
 
 #endif // REBASECONTROLLER_H

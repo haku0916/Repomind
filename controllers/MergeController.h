@@ -1,16 +1,16 @@
 #ifndef MERGECONTROLLER_H
 #define MERGECONTROLLER_H
 
+#include "GitOperationController.h"
 #include "domain/GitOperationResult.h"
 #include "infrastructure/result.h"
 
-#include <QObject>
 #include <QString>
 
 class GitTaskRunner;
 class MergeService;
 
-class MergeController : public QObject
+class MergeController : public GitOperationController
 {
     Q_OBJECT
 
@@ -32,16 +32,6 @@ signals:
     // 合并失败
     void mergeFailed(const QString& errorMessage);
 
-    // 前置条件检查完成（干净 → 可以继续）
-    void preconditionsChecked(bool canProceed, const QString& warning);
-
-    // 操作出错
-    void errorOccurred(const QString& operation, const QString& errorMessage);
-
-    // 操作状态（用于上层设置 busy / loading 状态）
-    void operationStarted(const QString& operation);
-    void operationFinished(const QString& operation);
-
 public slots:
     // 执行合并（异步）
     void performMerge(const QString& repoPath, const QString& branchName);
@@ -50,8 +40,8 @@ public slots:
     void abortMerge(const QString& repoPath);
 
 private:
-    MergeService* mergeService_;
-    GitTaskRunner* taskRunner_;
+    MergeService* m_mergeService;
+    GitTaskRunner* m_taskRunner;
 };
 
 #endif // MERGECONTROLLER_H

@@ -3,14 +3,14 @@
 
 #include "infrastructure/result.h"
 
-#include <QObject>
+#include "BaseController.h"
 #include <QString>
 
 class DiffLineModel;
 class StashListModel;
 class StashService;
 
-class StashController : public QObject
+class StashController : public BaseController
 {
     Q_OBJECT
 
@@ -31,9 +31,7 @@ public:
 
 signals:
     void stashesLoaded(bool success, const QString& errorMessage);
-    void operationFinished(const QString& operation, bool success, const QString& errorMessage);
     void stashDiffLoaded(bool success, int stashIndex, const QString& errorMessage);
-    void errorOccurred(const QString& operation, const QString& errorMessage);
 
 private:
     StashService* m_stashService;

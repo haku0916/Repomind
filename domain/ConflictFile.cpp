@@ -1,3 +1,4 @@
+#include "DomainUtils.h"
 #include "ConflictFile.h"
 
 ConflictFile::ConflictFile() = default;
@@ -14,7 +15,7 @@ QString ConflictFile::path() const
 
 void ConflictFile::setPath(const QString& path)
 {
-    m_path = path.trimmed();
+    assignTrimmed(m_path, path);
 }
 
 QString ConflictFile::conflictType() const
@@ -24,7 +25,7 @@ QString ConflictFile::conflictType() const
 
 void ConflictFile::setConflictType(const QString& type)
 {
-    m_conflictType = type.trimmed();
+    assignTrimmed(m_conflictType, type);
 }
 
 bool ConflictFile::exists() const

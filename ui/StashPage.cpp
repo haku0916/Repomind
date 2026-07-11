@@ -1,24 +1,21 @@
 #include "StashPage.h"
+#include "PageHeaderWidget.h"
+#include "uiutils.h"
 
 #include "models/StashListModel.h"
 
-#include <QAbstractItemModel>
 #include <QHBoxLayout>
-#include <QLabel>
 #include <QLineEdit>
-#include <QListView>
 #include <QMenu>
 #include <QPushButton>
-#include <QStyle>
-#include <QToolButton>
 #include <QVBoxLayout>
 
 StashPage::StashPage(QWidget* parent)
     : QWidget(parent),
+    m_headerWidget(nullptr),
     m_stashListView(nullptr),
     m_messageEdit(nullptr),
-    m_saveButton(nullptr),
-    m_refreshButton(nullptr)
+    m_saveButton(nullptr)
 {
     setupUi();
 }
@@ -45,23 +42,11 @@ void StashPage::setupUi()
     layout->setSpacing(8);
 
     // 标题行
-    auto* headerLayout = new QHBoxLayout;
-    auto* titleLabel = new QLabel(tr("Stashes"), this);
-    titleLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-
-    m_refreshButton = new QToolButton(this);
-    m_refreshButton->setToolTip(tr("Refresh stashes"));
-    m_refreshButton->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
-
-    headerLayout->addWidget(titleLabel, 1);
-    headerLayout->addWidget(m_refreshButton);
+    m_headerWidget = new PageHeaderWidget(tr("Stashes"), false, this);
+    layout->addWidget(m_headerWidget);
 
     // Stash 列表
-    m_stashListView = new QListView(this);
-    m_stashListView->setObjectName(QStringLiteral("stashListView"));
-    m_stashListView->setAlternatingRowColors(true);
-    m_stashListView->setEditTriggers(QListView::NoEditTriggers);
-    m_stashListView->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_stashListView = createListView(this, QStringLiteral("stashListView"));
 
     // 创建 stash 区域
     auto* saveLayout = new QHBoxLayout;
@@ -76,7 +61,6 @@ void StashPage::setupUi()
     saveLayout->addWidget(m_messageEdit, 1);
     saveLayout->addWidget(m_saveButton);
 
-    layout->addLayout(headerLayout);
     layout->addWidget(m_stashListView, 1);
     layout->addLayout(saveLayout);
 
@@ -90,7 +74,7 @@ void StashPage::setupUi()
     connect(m_saveButton, &QPushButton::clicked,
             this, &StashPage::handleSaveClicked);
 
-    connect(m_refreshButton, &QToolButton::clicked,
+    connect(m_headerWidget, &PageHeaderWidget::refreshRequested,
             this, &StashPage::refreshRequested);
 }
 

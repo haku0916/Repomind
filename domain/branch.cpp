@@ -1,3 +1,4 @@
+#include "DomainUtils.h"
 #include "branch.h"
 
 Branch::Branch()
@@ -39,7 +40,7 @@ void Branch::setName(const QString& name)
     m_name = GitTypes::shortRefName(name.trimmed());
 
     if (m_fullName.isEmpty()) {
-        m_fullName = name.trimmed();
+        assignTrimmed(m_fullName, name);
     }
 
     if (m_type == GitTypes::BranchType::Remote && m_remoteName.isEmpty()) {
@@ -54,7 +55,7 @@ QString Branch::fullName() const
 
 void Branch::setFullName(const QString& fullName)
 {
-    m_fullName = fullName.trimmed();
+    assignTrimmed(m_fullName, fullName);
 
     if (m_name.isEmpty()) {
         m_name = GitTypes::shortRefName(m_fullName);
@@ -110,7 +111,7 @@ QString Branch::remoteName() const
 
 void Branch::setRemoteName(const QString& remoteName)
 {
-    m_remoteName = remoteName.trimmed();
+    assignTrimmed(m_remoteName, remoteName);
 }
 
 QString Branch::upstreamName() const
@@ -120,7 +121,7 @@ QString Branch::upstreamName() const
 
 void Branch::setUpstreamName(const QString& upstreamName)
 {
-    m_upstreamName = upstreamName.trimmed();
+    assignTrimmed(m_upstreamName, upstreamName);
 }
 
 bool Branch::hasUpstream() const
@@ -175,7 +176,7 @@ QString Branch::headCommitHash() const
 
 void Branch::setHeadCommitHash(const QString& headCommitHash)
 {
-    m_headCommitHash = headCommitHash.trimmed();
+    assignTrimmed(m_headCommitHash, headCommitHash);
 }
 
 QString Branch::shortHeadCommitHash(int length) const
@@ -190,7 +191,7 @@ QString Branch::lastCommitSummary() const
 
 void Branch::setLastCommitSummary(const QString& lastCommitSummary)
 {
-    m_lastCommitSummary = lastCommitSummary.trimmed();
+    assignTrimmed(m_lastCommitSummary, lastCommitSummary);
 }
 
 QDateTime Branch::lastCommitDate() const
@@ -254,7 +255,3 @@ bool Branch::operator==(const Branch& other) const
     return m_type == other.m_type && m_name == other.m_name;
 }
 
-bool Branch::operator!=(const Branch& other) const
-{
-    return !(*this == other);
-}

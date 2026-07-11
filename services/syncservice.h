@@ -2,13 +2,14 @@
 #define SYNCSERVICE_H
 
 #include "infrastructure/result.h"
+#include "BaseService.h"
 
 #include <QString>
 #include <QStringList>
 
 class GitService;
 
-class SyncService
+class SyncService : public BaseService
 {
 public:
     // 创建同步服务，依赖 GitService
@@ -40,9 +41,6 @@ public:
     Result<void> removeRemote(const QString& repoPath,
                               const QString& name) const;
 
-private:
-    // Git 核心服务
-    GitService* gitService_;
 };
 
 #endif // SYNCSERVICE_H

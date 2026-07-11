@@ -45,14 +45,16 @@ public:
 
     // 读取指定文件或整个仓库的原始 diff 文本
     Result<QString> rawDiff(const QString& repositoryPath,
-                            const QString& filePath = QString()) const;
+                            const QString& filePath = QString(),
+                            bool staged = false) const;
 
     Result<QString> rawCommitDiff(const QString& repositoryPath,
                                   const QString& commitHash) const;
 
     // 读取指定文件或整个仓库的结构化 diff 对象
     Result<Diff> diff(const QString& repositoryPath,
-                      const QString& filePath = QString()) const;
+                      const QString& filePath = QString(),
+                      bool staged = false) const;
 
     // 读取提交历史列表
     Result<QList<Commit>> commitHistory(const QString& repositoryPath,
