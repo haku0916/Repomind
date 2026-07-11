@@ -1,0 +1,65 @@
+RepoMind 项目架构
+六层分层
+
+UI 层 (19 组件)
+  ↓ 信号/槽
+Controllers (12 个)
+  ↓ 业务编排
+Services (11 个)
+  ↓ 命令执行
+Infrastructure (GitCommandExecutor, Result<T>, Error)
+  ↓
+Domain (10 个纯数据对象)
+各层核心类
+Domain 层（纯数据，无 Qt/Git 依赖）
+
+类	说明
+Branch	分支：name, type, isCurrent, headCommitHash, upstream, ahead/behind
+Commit	提交：hash, summary, body, author, committer, parentHashes, changedFiles
+FileChange	文件变更：path, oldPath, status(FileStatus), stageState
+Diff / DiffHunk / DiffLine	结构化 diff，fromUnifiedDiff() 从 git diff 文本解析
+Stash	Stash：index, message, branchName, commitHash, date
+ConflictFile	冲突文件：path, conflictType("merge"/"rebase")
+GitOperationResult	merge/rebase 结果：success, hasConflicts, conflictFiles, message
+MergeFileContent	三方合并内容：filePath, baseContent, oursContent, theirsContent
+Repository	仓库：localPath, name, currentBranch, remoteName/Url
+Infrastructure 层（底层能力）
+
+类	说明
+GitCommandExecutor	QProcess 封装，所有 git 命令的最终执行者。executeAndCheck/executeAndCheckVoid 消除样板
+Result<T>	函数式错误处理，success(value)/failure(error)，支持 T 和 void
+Error	结构化错误：错误码(Unknown/GitError/ProcessFailed...)+消息+详情+上下文键值对
+Services 层（业务编排，基类 BaseService）
+
+类	说明
+GitService	中心枢纽，80+ 方法，持有 GitCommandExecutor，解析命令输出为 Domain 对象
+MergeService	合并前检查 isMerging 状态，防止重复操作
+RebaseService	变基前检查 isRebasing，支持 continue/abort
+ConflictService	冲突检测、列表、acceptOurs/Theirs、markResolved
+MergeToolService	读取 base/ours/theirs 三份内容，保存合并结果
+GitTaskRunner	14 个 QtConcurrent 异步槽，封装耗时操作的后台执行与回调
+Controllers 层（信号调度，基类 BaseController/GitOperationController）
+
+类	说明
+MainController	全局调度中心，注入 7 个子 Controller，switchToRepository() 依次触发各模块刷新
+MergeController	异步合并：checkPreconditions → QtConcurrent::run → 检查冲突/成功/失败
+RebaseController	异步变基：同 MergeController 模式 + continueRebase
+BranchController	分支 CRUD + Merge/Rebase 对话框触发
+ChangesController	变更刷新、暂存/取消、提交（操作后自动刷新列表）
+BaseController	提供 errorOccurred、operationFinished 共享信号 + clear()
+GitOperationController	Merge/Rebase 专用基类：executeGitOperation 异步模板
+Models 层（Qt Model/View 适配，基类 BaseListModel/BaseTableModel/BaseKeyedTableModel）
+
+类	继承	说明
+FileChangeModel	BaseKeyedTableModel	文件变更（暂存/未暂存分栏，QSortFilterProxyModel）
+DiffLineModel	QAbstractTableModel	Diff 行（带着色）
+CommitHistoryModel	BaseKeyedTableModel	提交历史（5 列表格）
+BranchListModel	BaseListModel	分支列表
+UI 层（关键组件）
+
+类	说明
+MainWindow	QStackedWidget 切换 6 页面 + RepositorySidebar
+ChangesPage	左：文件列表分栏，右：QStackedWidget 切换 DiffViewer/ConflictResolver，底：CommitPanel
+ConflictPage	左：冲突列表，右：ConflictResolver 编辑器
+ConflictResolver	解析 <<<===>>> 标记 → 着色 → acceptOurs/Theirs → Save → markResolved
+DiffViewer	QTableView 绑定 DiffLineModel，modelReset 时 updateViewState() 切换占位/表格

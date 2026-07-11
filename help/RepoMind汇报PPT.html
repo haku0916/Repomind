@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RepoMind 项目汇报 — 实操第一周</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Microsoft YaHei','PingFang SC',sans-serif; background:#1a1a2e; color:#eee; }
+.slide { min-height:100vh; display:flex; flex-direction:column; justify-content:center; align-items:center; padding:50px 70px; page-break-after:always; border-bottom:1px solid #333; }
+.slide:nth-child(odd) { background:#1a1a2e; }
+.slide:nth-child(even) { background:#16213e; }
+.slide:first-child { background:linear-gradient(135deg,#0f0c29,#302b63,#24243e); }
+h1 { font-size:2.8em; margin-bottom:20px; color:#e94560; text-align:center; }
+h2 { font-size:2em; margin-bottom:30px; color:#e94560; border-bottom:3px solid #e94560; padding-bottom:10px; }
+h3 { font-size:1.3em; color:#f0a500; margin:15px 0 8px; }
+.subtitle { font-size:1.3em; color:#aaa; margin-bottom:30px; }
+.tagline { font-size:1.1em; color:#888; margin-top:25px; }
+.content { max-width:1100px; width:100%; line-height:1.7; font-size:0.95em; }
+.grid { display:grid; gap:20px; width:100%; max-width:1100px; }
+.grid-2 { grid-template-columns:1fr 1fr; }
+.grid-3 { grid-template-columns:1fr 1fr 1fr; }
+.grid-4 { grid-template-columns:1fr 1fr 1fr 1fr; }
+.card { background:rgba(255,255,255,0.06); border-radius:10px; padding:20px; border:1px solid rgba(255,255,255,0.1); }
+.card h3 { margin-top:0; color:#f0a500; font-size:1.1em; }
+.card ul { margin:8px 0 0 18px; color:#ccc; font-size:0.9em; }
+.card li { margin-bottom:4px; }
+.arch-layer { padding:12px 20px; margin:4px 0; border-radius:7px; font-size:1em; text-align:center; }
+.layer-ui { background:#e94560; color:#fff; }
+.layer-ctrl { background:#f0a500; color:#1a1a2e; }
+.layer-svc { background:#0f3460; color:#fff; }
+.layer-infra { background:#533483; color:#fff; }
+.layer-domain { background:#1a1a2e; color:#ccc; border:1px dashed #555; }
+.arrow { text-align:center; font-size:1.3em; color:#666; margin:1px 0; }
+.stat { text-align:center; }
+.stat-num { font-size:2.8em; font-weight:bold; color:#e94560; }
+.stat-desc { color:#aaa; margin-top:5px; }
+.flow-box { background:rgba(255,255,255,0.05); border-radius:7px; padding:12px 16px; margin:6px 0; font-family:'Consolas','Courier New',monospace; font-size:0.85em; color:#aaa; border-left:3px solid #e94560; }
+.flow-arrow { color:#e94560; margin:1px 0; text-align:center; }
+table { width:100%; border-collapse:collapse; margin:8px 0; font-size:0.9em; }
+th { background:rgba(233,69,96,0.2); padding:8px; text-align:left; border-bottom:2px solid #e94560; }
+td { padding:8px; border-bottom:1px solid #333; }
+.highlight { color:#e94560; font-weight:bold; }
+.warn { color:#f0a500; }
+.good { color:#4ecca3; }
+.class-name { color:#f0a500; font-weight:bold; }
+.page-num { position:fixed; bottom:15px; right:25px; color:#555; font-size:0.8em; }
+.small { font-size:0.85em; color:#999; }
+</style>
+</head>
+<body>
+
+<!-- ====== Slide 1: Cover ====== -->
+<div class="slide">
+<h1>RepoMind</h1>
+<div class="subtitle">AI 辅助 Git 图形客户端 — 实操第一周汇报</div>
+<div style="font-size:1.1em;color:#aaa;text-align:center;margin-top:15px;">
+团队：田广睿 &nbsp;|&nbsp; 任思成 &nbsp;|&nbsp; 胡杨 &nbsp;|&nbsp; 曾宣博
+</div>
+<div class="tagline">2026.07.06 – 2026.07.11 &nbsp;|&nbsp; 总工时约 192 小时</div>
+</div>
+
+<!-- ====== Slide 2: Overview ====== -->
+<div class="slide">
+<h2>项目概述</h2>
+<div class="content">
+<div class="grid grid-2">
+<div class="card"><h3>项目定位</h3><p>RepoMind 是一个基于 <span class="highlight">Qt6/C++</span> 的 Git 仓库可视化管理工具，提供图形化界面操作 Git，并集成 <span class="highlight">AI 辅助</span>的 Commit Message 生成与 Code Review 功能。</p></div>
+<div class="card"><h3>技术栈</h3><p>Qt6 (Widgets + Concurrent) &nbsp;|&nbsp; C++17 &nbsp;|&nbsp; CMake</p><p style="margin-top:8px;">Git CLI &nbsp;|&nbsp; DDD 六层分层架构 &nbsp;|&nbsp; Claude Code AI 辅助编程</p></div>
+</div>
+<div class="grid grid-4" style="margin-top:25px;">
+<div class="stat"><div class="stat-num">130+</div><div class="stat-desc">源文件</div></div>
+<div class="stat"><div class="stat-num">11</div><div class="stat-desc">测试套件</div></div>
+<div class="stat"><div class="stat-num">~2.3K</div><div class="stat-desc">消除冗余行</div></div>
+<div class="stat"><div class="stat-num">6</div><div class="stat-desc">架构层数</div></div>
+</div>
+</div>
+</div>
+
+<!-- ====== Slide 3: Architecture Diagram ====== -->
+<div class="slide">
+<h2>六层 DDD 分层架构</h2>
+<div class="content" style="max-width:750px;">
+<div class="arch-layer layer-ui"><b>UI 层</b> (19 组件) — MainWindow · ChangesPage · BranchesPage · StashPage · ConflictPage · DiffViewer · CommitPanel · MergeDialog · ConflictResolver · PageHeaderWidget ...</div>
+<div class="arrow">↓ 信号/槽连接</div>
+<div class="arch-layer layer-ctrl"><b>Controllers</b> (12 个) — MainController · BranchController · StashController · MergeController · RebaseController · ConflictController · AICommitController ...</div>
+<div class="arrow">↓ 业务逻辑编排</div>
+<div class="arch-layer layer-svc"><b>Services</b> (11 个) — GitService · BranchService · MergeService · StashService · SyncService · AIService · CommitMessageService ...</div>
+<div class="arrow">↓ 命令执行</div>
+<div class="arch-layer layer-infra"><b>Infrastructure</b> — GitCommandExecutor(QProcess) · Result&lt;T&gt; · Error · Logger · AIClient</div>
+<div class="arrow">↓</div>
+<div class="arch-layer layer-domain"><b>Domain</b> (10 对象) — Branch · Commit · FileChange · Diff · Stash · ConflictFile · GitOperationResult · MergeFileContent · Repository · CommitMessageSuggestion</div>
+</div>
+<p class="small" style="margin-top:18px;">自底向上开发：Domain → Infrastructure → Service → Controller → UI，每层稳定后支撑上层</p>
+</div>
+
+<!-- ====== Slide 4: Core Class — Domain ====== -->
+<div class="slide">
+<h2>核心类说明 — Domain 层（纯数据结构）</h2>
+<div class="content">
+<div class="grid grid-2">
+<div class="card">
+<h3><span class="class-name">Branch</span></h3>
+<p>分支实体：name, fullName, type(本地/远程), isCurrent, headCommitHash, upstreamName, aheadCount/behindCount, lastCommitDate</p>
+<p class="small">方法：displayName(), syncStatusText(), isValid()</p>
+</div>
+<div class="card">
+<h3><span class="class-name">Commit</span></h3>
+<p>提交实体：hash, summary, body, authorName/Email/Date, committer*, parentHashes, changedFiles</p>
+<p class="small">方法：shortHash(), displayTitle(), isMergeCommit(), summaryFromMessage()</p>
+</div>
+<div class="card">
+<h3><span class="class-name">FileChange</span></h3>
+<p>文件变更实体：path, oldPath, status(FileStatus), stageState(StageState), indexStatus, worktreeStatus</p>
+<p class="small">方法：isStaged(), isUnstaged(), isConflict(), isPartiallyStaged(), displayPath()</p>
+</div>
+<div class="card">
+<h3><span class="class-name">Diff / DiffHunk / DiffLine</span></h3>
+<p>结构化 Diff：Diff 含 FileDiff 列表 → FileDiff 含 DifHunk 列表 → DifHunk 含 DiffLine 列表</p>
+<p class="small">方法：fromUnifiedDiff() 从 git diff 文本解析，addedLineCount(), removedLineCount()</p>
+</div>
+<div class="card">
+<h3><span class="class-name">Stash</span></h3>
+<p>Stash 实体：index, message, branchName, commitHash, date</p>
+<p class="small">方法：displayName(), shortCommitHash(), isValid()</p>
+</div>
+<div class="card">
+<h3><span class="class-name">ConflictFile</span></h3>
+<p>冲突文件：path, conflictType("merge"/"rebase"), exists</p>
+<p class="small">配合 GitOperationResult（冲突列表）和 MergeFileContent（base/ours/theirs 三份内容）</p>
+</div>
+</div>
+</div>
+</div>
+
+<!-- ====== Slide 5: Core Class — Infrastructure ====== -->
+<div class="slide">
+<h2>核心类说明 — Infrastructure 层（基础能力）</h2>
+<div class="content">
+<div class="grid grid-2">
+<div class="card">
+<h3><span class="class-name">GitCommandExecutor</span></h3>
+<p><b>项目的 Git 操作底层入口</b>，通过 QProcess 启动 git 进程，封装编码设置(core.quotepath=false)、超时控制(timeoutMs)、错误处理。提供 <span class="highlight">executeAndCheck / executeAndCheckVoid</span> 私有辅助方法消除 15 个方法中的 run→check→return 样板。</p>
+<p class="small">关键方法：run(), currentBranch(), statusPorcelain(), diff()支持--cached, commitDiff(), log(), stageFile(), stashList/Push/Apply/Drop/Diff, commit()</p>
+</div>
+<div class="card">
+<h3><span class="class-name">Result&lt;T&gt;</span></h3>
+<p>函数式错误处理模板（Rust 风格）。成功：<span class="good">Result&lt;T&gt;::success(value)</span>，失败：<span class="warn">Result&lt;T&gt;::failure(error)</span>。支持 <b>T</b> 和 <b>void</b> 特化，提供 isSuccess()/isFailure()/value()/valueOr()/error()/errorMessage()。</p>
+<p class="small">全项目统一错误传播：GitCommandExecutor → Service → Controller → MainController::globalError</p>
+</div>
+<div class="card">
+<h3><span class="class-name">Error</span></h3>
+<p>结构化错误类。错误码枚举：None / Unknown / InvalidArgument / NotFound / GitError / ProcessFailed / Timeout / IOError。携带 message(面向用户)、detail(面向调试)、context(键值对附加上下文)。</p>
+<p class="small">链式调用：Error::gitError("msg").withContextValue("file","x.cpp").withContextValue("exitCode","128")</p>
+</div>
+<div class="card">
+<h3><span class="class-name">Logger</span> / 工具头文件</h3>
+<p><span class="class-name">Logger</span>：单例日志系统。 <span class="class-name">ResultUtils.h</span>：toVoidResult() + ServiceError 共享常量。 <span class="class-name">PathUtils.h</span>：cleanWorkingDirectory() 路径清洗。</p>
+</div>
+</div>
+</div>
+</div>
+
+<!-- ====== Slide 6: Core Class — Services ====== -->
+<div class="slide">
+<h2>核心类说明 — Services 层（业务编排）</h2>
+<div class="content">
+<div class="grid grid-2">
+<div class="card">
+<h3><span class="class-name">GitService</span> <span class="small">(继承 BaseService)</span></h3>
+<p><b>中心服务</b>，80+ 方法封装所有 Git 操作。持有 GitCommandExecutor 实例，负责将原始命令输出解析为 Domain 对象。解析函数包括 parseStatusOutput(), parseLogOutput(), parseBranchOutput(), parseMergeRebaseOutput() 等。</p>
+<p class="small">BaseService 提供 m_gitService 依赖注入 + serviceNotInitialized&lt;T&gt;() 标准化空指针守卫</p>
+</div>
+<div class="card">
+<h3><span class="class-name">MergeService</span> / RebaseService</h3>
+<p>合并/变基业务逻辑。在执行前检查 isMerging/isRebasing 状态防止重复操作，返回 GitOperationResult 含冲突信息。</p>
+<p class="small">RebaseService 额外提供 continueRebase / abortRebase</p>
+</div>
+<div class="card">
+<h3><span class="class-name">ConflictService</span> / MergeToolService</h3>
+<p>ConflictService：冲突检测(hasConflicts)、文件列表(listFiles)、整文件二选一(acceptOurs/Theirs)、标记已解决(markResolved)。</p>
+<p class="small">MergeToolService：读取三方内容 loadThreeWayContent(base/ours/theirs)，保存用户编辑后的合并结果 saveResolvedContent</p>
+</div>
+<div class="card">
+<h3><span class="class-name">GitTaskRunner</span> / AIService</h3>
+<p><span class="class-name">GitTaskRunner</span>：14 个 QtConcurrent::run 异步槽方法，封装耗时 Git 操作的后台执行与主线程回调。</p>
+<p class="small"><span class="class-name">AIService</span> + <span class="class-name">CommitMessageService</span>：AI Commit Message 生成（框架就绪），SettingsService 管理 aiProvider/apiKey/model 配置</p>
+</div>
+</div>
+</div>
+</div>
+
+<!-- ====== Slide 7: Core Class — Controllers ====== -->
+<div class="slide">
+<h2>核心类说明 — Controllers 层（信号调度）</h2>
+<div class="content">
+<div class="grid grid-2">
+<div class="card">
+<h3><span class="class-name">MainController</span> <span class="small">(继承 QObject)</span></h3>
+<p><b>全局调度中心</b>。注入所有子控制器(GitService* + 7 个 Controller*)，协调仓库切换/刷新/关闭流程。switchToRepository() 依次触发 Changes→History→Branch→Stash→Conflict 的数据加载。connectErrorSignals() 用 BaseController* 数组 + 循环统一连接错误信号。</p>
+</div>
+<div class="card">
+<h3><span class="class-name">MergeController</span> / RebaseController <span class="small">(继承 GitOperationController)</span></h3>
+<p>异步合并/变基执行器。checkPreconditions() 检查工作区干净度+是否已在操作中。performMerge/Rebase() 用 <span class="highlight">QtConcurrent::run</span> 后台执行，.then() 回调检查冲突/成功/失败并 emit 对应信号。</p>
+<p class="small">GitOperationController 提供 executeGitOperation / executeVoidOperation 异步模板 + operationStarted/preconditionsChecked 信号</p>
+</div>
+<div class="card">
+<h3><span class="class-name">BranchController</span> / ChangesController / HistoryController</h3>
+<p>分支管理(BranchController)：CRUD + Merge/Rebase 对话框触发。变更管理(ChangesController)：refreshChanges→GitService::status→FileChangeModel，stageFile/unstageFile/commit 操作后自动刷新。历史管理(HistoryController)：loadHistory→GitService::commitHistory→CommitHistoryModel。</p>
+</div>
+<div class="card">
+<h3><span class="class-name">BaseController</span> <span class="small">(所有子控制器基类)</span></h3>
+<p>提供 <span class="highlight">errorOccurred</span>(operation, errorMessage) / <span class="highlight">operationFinished</span>(operation, success, errorMessage) 共享信号 + virtual clear()。消除 10 个控制器中独立声明的重复信号。</p>
+</div>
+</div>
+</div>
+</div>
+
+<!-- ====== Slide 8: Core Class — Models & UI ====== -->
+<div class="slide">
+<h2>核心类说明 — Models 层 & UI 层</h2>
+<div class="content">
+<div class="grid grid-2">
+<div class="card">
+<h3>Models 层 — Qt Model/View 适配</h3>
+<p>将 std::vector&lt;T&gt; 包装为 QAbstractListModel / QAbstractTableModel：</p>
+<ul>
+<li><span class="class-name">FileChangeModel</span> — 文件变更（暂存/未暂存分栏，QSortFilterProxyModel 过滤）</li>
+<li><span class="class-name">CommitHistoryModel</span> — 提交历史（5 列表格）</li>
+<li><span class="class-name">DiffLineModel</span> — Diff 行（带增删行着色）</li>
+<li><span class="class-name">ConflictFileModel</span> / BranchListModel / StashListModel — 基于 BaseListModel 模板</li>
+</ul>
+<p class="small">BaseListModel/BaseTableModel/BaseKeyedTableModel 三模板消除 rowCount/clear/setItems/itemAt/isValidRow 样板</p>
+</div>
+<div class="card">
+<h3>UI 层 — 页面与组件</h3>
+<ul>
+<li><span class="class-name">MainWindow</span>：QStackedWidget 切换 6 个页面 + RepositorySidebar</li>
+<li><span class="class-name">ChangesPage</span>：左右分栏（文件列表 + QStackedWidget 切换 DiffViewer/ConflictResolver）+ 底部 CommitPanel</li>
+<li><span class="class-name">ConflictPage</span>：左右分栏（冲突列表 + ConflictResolver 编辑器）</li>
+<li><span class="class-name">DiffViewer</span>：基于 QTableView，绑定 DiffLineModel，modelReset 时 updateViewState() 切换占位/表格</li>
+<li><span class="class-name">ConflictResolver</span>：解析冲突标记(<<<===>>>)，applyConflictHighlighting() 着色，replaceAllWithOurs/Theirs()</li>
+<li><span class="class-name">PageHeaderWidget</span>：可复用标题栏(标题+状态标签+刷新按钮)，StashPage/ConflictPage 使用</li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+
+<!-- ====== Slide 9: Team ====== -->
+<div class="slide">
+<h2>团队成员与分工</h2>
+<div class="content">
+<table>
+<tr><th style="width:15%">姓名</th><th style="width:85%">主要职责</th></tr>
+<tr><td class="highlight">田广睿</td><td>项目架构设计，Domain / Service / Infrastructure / App 四层核心开发，全项目代码重构（消除约 2,300 行冗余），架构文档</td></tr>
+<tr><td>任思成</td><td>Merge / Rebase 分支合并与变基功能，冲突检测与三方合并工具，端到端功能测试</td></tr>
+<tr><td>胡杨</td><td>Domain / Models 层重构优化，8 个 UI 组件新建，AI Commit Message 模块（16 个文件），CMake 构建配置，技术文档</td></tr>
+<tr><td>曾宣博</td><td>Diff 模块重构，全模块单元/集成测试（11 个测试套件），Stash 模块与多 Remote 管理模块开发</td></tr>
+</table>
+</div>
+</div>
+
+<!-- ====== Slide 10: Feature Matrix ====== -->
+<div class="slide">
+<h2>核心功能矩阵</h2>
+<div class="content">
+<div class="grid grid-3">
+<div class="card"><h3>仓库管理</h3><ul><li>打开本地仓库</li><li>初始化新仓库</li><li>克隆远程仓库</li><li>最近仓库列表</li></ul></div>
+<div class="card"><h3>变更与提交</h3><ul><li>暂存/取消暂存</li><li>工作区 Diff</li><li>暂存区 Diff(--cached)</li><li>提交面板</li></ul></div>
+<div class="card"><h3>分支与合并</h3><ul><li>分支 CRUD</li><li>Merge(异步)</li><li>Rebase(异步)</li><li>冲突检测与解决</li></ul></div>
+<div class="card"><h3>Stash 管理</h3><ul><li>保存快照</li><li>应用/删除</li><li>Stash Diff</li></ul></div>
+<div class="card"><h3>远程同步</h3><ul><li>Fetch/Pull/Push</li><li>多 Remote 管理</li><li>重命名/改URL</li></ul></div>
+<div class="card"><h3>AI 辅助(框架就绪)</h3><ul><li>Commit Message 生成</li><li>Code Review</li><li>可配置 API</li></ul></div>
+</div>
+</div>
+</div>
+
+<!-- ====== Slide 11: Refactoring ====== -->
+<div class="slide">
+<h2>代码重构：消除约 2,300 行冗余</h2>
+<div class="content">
+<div class="grid grid-2">
+<div>
+<div class="card" style="margin-bottom:12px;"><h3>基类体系</h3><ul><li>BaseService — 35 处空指针守卫统一</li><li>BaseController / GitOperationController — 信号统一 + 异步模板</li><li>BaseListModel / BaseTableModel / BaseKeyedTableModel</li></ul></div>
+<div class="card"><h3>GitCommandExecutor</h3><ul><li>executeAndCheck / executeAndCheckVoid</li><li>12 方法：575 行 → 429 行 (-25%)</li></ul></div>
+</div>
+<div>
+<div class="card" style="margin-bottom:12px;"><h3>域工具 + UI 复用</h3><ul><li>EqualityOperators CRTP — 5 个类消除 operator!=</li><li>DomainUtils — assignTrimmed / valueOrDefault</li><li>PageHeaderWidget / createListView</li></ul></div>
+<div class="card"><h3>其他</h3><ul><li>MainController：55 行 → 15 行</li><li>main.cpp：数组查找 + 宏展开</li><li>全项目 m_ 前缀命名统一</li></ul></div>
+</div>
+</div>
+</div>
+</div>
+
+<!-- ====== Slide 12: Testing & Bugs ====== -->
+<div class="slide">
+<h2>质量保障：11 测试套件 + 5 Bug 修复</h2>
+<div class="content">
+<div class="grid grid-2">
+<div class="card"><h3>Service 集成测试 (QTemporaryDir)</h3><ul><li>BranchService · SyncService · RepositoryService · SettingService</li><li>StashService · MergeService · RebaseService</li></ul></div>
+<div class="card"><h3>Model 单元测试</h3><ul><li>BranchListModel · CommitHistoryModel · FileChangeModel · StashListModel</li><li>覆盖 rowCount/data/roleNames/clear 等核心接口</li></ul></div>
+</div>
+<h3 style="margin-top:20px;">Bug 修复记录</h3>
+<table>
+<tr><th>问题</th><th>根因</th><th>修复</th></tr>
+<tr><td>暂存文件 Diff 为空</td><td>git diff 缺少 --cached</td><td>UI→Controller→Service→Executor 传递 staged 标志</td></tr>
+<tr><td>ui_utils.h 编译错误</td><td>ui_*.h 被 Qt 误判为 UIC 文件</td><td>重命名为 uiutils.h</td></tr>
+<tr><td>MergeLineModel 不完全类型</td><td>类中使用自身内部类型作模板参数</td><td>内部类型移至类外独立声明</td></tr>
+<tr><td>maincontroller 名称拼接</td><td>sed 中 & 是匹配全文特殊字符</td><td>手动修复所有受影响引用</td></tr>
+<tr><td>RemoteListModel 崩溃</td><td>缺少头文件 include 导致指针转型异常</td><td>补充 #include</td></tr>
+</table>
+</div>
+</div>
+
+<!-- ====== Slide 13: Next Week ====== -->
+<div class="slide">
+<h2>下周计划</h2>
+<div class="content">
+<table>
+<tr><th style="width:55%">任务</th><th style="width:20%">预计工时</th><th style="width:25%">负责人</th></tr>
+<tr><td>AI Commit Message — 接入真实 HTTP API（QNetworkAccessManager）</td><td>4h</td><td>胡杨</td></tr>
+<tr><td class="highlight">AI Code Review 功能开发</td><td>8h</td><td>田广睿</td></tr>
+<tr><td>CLI 辅助接口（commit-message / review 子命令）</td><td>4h</td><td>任思成</td></tr>
+<tr><td>PreferencesDialog AI 配置集成（Provider / API Key / Model）</td><td>2h</td><td>胡杨</td></tr>
+<tr><td>RemoteListModelTest 补充 + RemoteSettingsPage 嵌入 Preferences</td><td>4h</td><td>曾宣博</td></tr>
+<tr><td>全流程回归测试（--run-all-tests）</td><td>2h</td><td>全员</td></tr>
+<tr><td>提交历史树形图（视时间情况）</td><td>4h</td><td>任思成</td></tr>
+</table>
+</div>
+</div>
+
+<!-- ====== Slide 14: Summary ====== -->
+<div class="slide" style="background:linear-gradient(135deg,#0f0c29,#302b63,#24243e);">
+<h1 style="border:none;">总结</h1>
+<div class="content" style="text-align:center;">
+<div class="grid grid-4" style="margin-top:25px;">
+<div class="stat"><div class="stat-num">130+</div><div class="stat-desc">源文件完成</div></div>
+<div class="stat"><div class="stat-num">6</div><div class="stat-desc">层架构稳定</div></div>
+<div class="stat"><div class="stat-num">~2.3K</div><div class="stat-desc">冗余行消除</div></div>
+<div class="stat"><div class="stat-num">5</div><div class="stat-desc">Bug 已修复</div></div>
+</div>
+<div style="margin-top:40px;">
+<p style="font-size:1.3em;color:#e94560;">MVP 全部功能 + AI 框架已就绪</p>
+<p style="font-size:1.1em;color:#aaa;margin-top:10px;">下周聚焦 AI 服务接入 + CLI 工具 + 全流程回归</p>
+</div>
+</div>
+<div class="tagline" style="margin-top:35px;">RepoMind — 让 Git 操作更智能</div>
+</div>
+
+</body>
+</html>
