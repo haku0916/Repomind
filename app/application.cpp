@@ -5,6 +5,7 @@
 #include "controllers/branchcontroller.h"
 #include "services/AIService.h"
 #include "controllers/changescontroller.h"
+#include "controllers/CodeReviewController.h"
 #include "controllers/historycontroller.h"
 #include "controllers/maincontroller.h"
 #include "controllers/MergeController.h"
@@ -34,6 +35,8 @@
 #include "ui/ConflictResolver.h"
 #include "ui/mainwindow.h"
 #include "ui/preferencesdialog.h"
+#include "ui/ReviewPanel.h"
+#include "models/ReviewFindingModel.h"
 #include "ui/toastmanager.h"
 
 #include <QApplication>
@@ -767,6 +770,106 @@ void Application::connectMainWindowSignals()
             QObject::connect(aiCtrl, &AICommitController::generationFinished,
                              window, [commitPanel]() {
                 commitPanel->setGenerating(false);
+            });
+        }
+    }
+
+    // ---- AI Code Review（Phase 6）----
+    // 连接 CommitPanel 的 Review 按钮 → 仅打开 ReviewPanel，用户自行选择审查类型
+    if (window->changesPage() && window->changesPage()->commitPanel()) {
+        CommitPanel* commitPanel = window->changesPage()->commitPanel();
+
+        QObject::connect(commitPanel, &CommitPanel::reviewRequested,
+                         window, [this]() {
+            if (!ensureCurrentRepository(QStringLiteral("AI Code Review"))) {
+                return;
+            }
+
+            if (m_mainWindow && m_mainWindow->changesPage()) {
+                m_mainWindow->changesPage()->showReviewPanel();
+            }
+        });
+    }
+
+    // 连接 CodeReviewController → ReviewPanel UI 状态更新
+    if (window->changesPage() && window->changesPage()->reviewPanel()) {
+        ReviewPanel* reviewPanel = window->changesPage()->reviewPanel();
+        CodeReviewController* reviewCtrl = m_appContext->codeReviewController();
+
+        // 将 ReviewFindingModel 绑定到 ReviewPanel 的列表视图
+        reviewPanel->setModel(m_appContext->reviewFindingModel());
+
+        // ReviewPanel 按钮 → 触发审查
+        QObject::connect(reviewPanel, &ReviewPanel::reviewStagedRequested,
+                         window, [this]() {
+            if (!ensureCurrentRepository(QStringLiteral("AI Code Review"))) return;
+            CodeReviewController* ctrl = m_appContext->codeReviewController();
+            if (ctrl) {
+                if (m_mainWindow && m_mainWindow->changesPage())
+                    m_mainWindow->changesPage()->showReviewPanel();
+                ctrl->reviewStaged(currentRepositoryPath());
+            }
+        });
+
+        QObject::connect(reviewPanel, &ReviewPanel::reviewWorkingTreeRequested,
+                         window, [this]() {
+            if (!ensureCurrentRepository(QStringLiteral("AI Code Review"))) return;
+            CodeReviewController* ctrl = m_appContext->codeReviewController();
+            if (ctrl) {
+                if (m_mainWindow && m_mainWindow->changesPage())
+                    m_mainWindow->changesPage()->showReviewPanel();
+                ctrl->reviewWorkingTree(currentRepositoryPath());
+            }
+        });
+
+        QObject::connect(reviewPanel, &ReviewPanel::cancelRequested,
+                         window, [this]() {
+            CodeReviewController* ctrl = m_appContext->codeReviewController();
+            if (ctrl) ctrl->cancelReview();
+        });
+
+        // Controller → UI 状态
+        if (reviewCtrl) {
+            QObject::connect(reviewCtrl, &CodeReviewController::reviewStarted,
+                             window, [reviewPanel]() {
+                reviewPanel->setReviewing(true);
+            });
+
+            QObject::connect(reviewCtrl, &CodeReviewController::reviewCompleted,
+                             window, [this, reviewPanel](const std::vector<ReviewFinding>& findings) {
+                reviewPanel->setReviewing(false);
+                const int total = static_cast<int>(findings.size());
+                if (total == 0) {
+                    reviewPanel->setSummaryText(
+                        QStringLiteral("No issues found. Your code looks good!"));
+                } else {
+                    int c = 0, h = 0, m = 0, l = 0, i = 0;
+                    for (const auto& f : findings) {
+                        const QString& sev = f.severity();
+                        if (sev == QStringLiteral("critical")) ++c;
+                        else if (sev == QStringLiteral("high")) ++h;
+                        else if (sev == QStringLiteral("medium")) ++m;
+                        else if (sev == QStringLiteral("low")) ++l;
+                        else ++i;
+                    }
+                    reviewPanel->setSummaryText(
+                        QStringLiteral("Found %1 issue(s): %2 critical, %3 high, %4 medium, %5 low, %6 info")
+                            .arg(total).arg(c).arg(h).arg(m).arg(l).arg(i));
+                }
+                showInfo(QStringLiteral("Code review completed."));
+            });
+
+            QObject::connect(reviewCtrl, &CodeReviewController::reviewFailed,
+                             window, [this, reviewPanel](const QString& errorMessage) {
+                reviewPanel->setReviewing(false);
+                reviewPanel->setSummaryText(
+                    QStringLiteral("Review failed: %1").arg(errorMessage));
+                showError(QStringLiteral("AI Code Review"), errorMessage);
+            });
+
+            QObject::connect(reviewCtrl, &CodeReviewController::reviewFinished,
+                             window, [reviewPanel]() {
+                reviewPanel->setReviewing(false);
             });
         }
     }

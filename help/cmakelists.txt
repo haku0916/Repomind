@@ -14,7 +14,7 @@ qt_add_executable(RepoMind
     src/domain/gittypes.h src/domain/gittypes.cpp
     src/domain/Stash.h src/domain/Stash.cpp
     src/domain/Remote.h src/domain/Remote.cpp
-    src/domain/CommitMessageSuggestion.h src/domain/CommitMessageSuggestion.cpp
+    src/domain/CommitMessageSuggestion.h    src/domain/CommitMessageSuggestion.cpp
     src/ui/branchespage.h src/ui/branchespage.cpp
     src/ui/changespage.h src/ui/changespage.cpp
     src/ui/clonedialog.h src/ui/clonedialog.cpp

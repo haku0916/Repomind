@@ -47,15 +47,20 @@ signals:
     // 用户点击"AI Generate"按钮（Phase 5）
     void generateAIRequested();
 
+    // 用户点击"Review"按钮（Phase 6 - AI Code Review）
+    void reviewRequested();
+
 private slots:
     void handleCommitClicked();
     void handleTextChanged();
     void handleAIGenerateClicked();
+    void handleReviewClicked();
 
 private:
     QPlainTextEdit* m_commitMessageEdit;
     QPushButton*    m_commitButton;
     QPushButton*    m_aiGenerateButton;
+    QPushButton*    m_reviewButton;
     QLabel*         m_aiStatusLabel;
 };
 

@@ -12,6 +12,7 @@ class QToolButton;
 class CommitPanel;
 class ConflictResolver;
 class DiffViewer;
+class ReviewPanel;
 class QSplitter;
 class QStackedWidget;
 
@@ -34,9 +35,10 @@ public:
     // 设置 diff 数据源
     void setDiffModel(QAbstractItemModel* model);
 
-    // 返回 DiffViewer、ConflictResolver 和 CommitPanel（供外部访问）
+    // 返回 DiffViewer、ConflictResolver、ReviewPanel 和 CommitPanel（供外部访问）
     DiffViewer* diffViewer() const;
     ConflictResolver* conflictResolver() const;
+    ReviewPanel* reviewPanel() const;
     CommitPanel* commitPanel() const;
 
     // 返回文件列表视图
@@ -47,6 +49,9 @@ public:
 
     // 切换回普通 diff 查看模式
     void showDiffView();
+
+    // 切换到 Code Review 面板（Phase 6）
+    void showReviewPanel();
 
 signals:
     // 文件变更列表项被激活（点击/回车）；staged 标识来自暂存区还是未暂存区
@@ -83,6 +88,7 @@ private:
     QStackedWidget* m_rightPanelStack;
     DiffViewer* m_diffViewer;
     ConflictResolver* m_conflictResolver;
+    ReviewPanel* m_reviewPanel;
     CommitPanel* m_commitPanel;
 };
 

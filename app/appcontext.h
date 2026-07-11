@@ -15,9 +15,12 @@ class BranchController;
 class BranchListModel;
 class BranchService;
 class ChangesController;
+class CodeReviewController;
+class CodeReviewService;
 class RemoteController;
 class RemoteListModel;
 class RemoteService;
+class ReviewFindingModel;
 class StashController;
 class StashListModel;
 class StashService;
@@ -126,6 +129,11 @@ public:
     CommitMessageService* commitMessageService() const;
     AICommitController* aiCommitController() const;
     CommitMessageSuggestionModel* commitMessageSuggestionModel() const;
+
+    // AI Code Review（Phase 6）
+    CodeReviewService* codeReviewService() const;
+    CodeReviewController* codeReviewController() const;
+    ReviewFindingModel* reviewFindingModel() const;
 
     // 返回当前主窗口；未设置时为空
     MainWindow* mainWindow() const;
@@ -242,6 +250,11 @@ private:
     std::unique_ptr<CommitMessageService> m_commitMessageService;
     std::unique_ptr<CommitMessageSuggestionModel> m_commitMessageSuggestionModel;
     std::unique_ptr<AICommitController> m_aiCommitController;
+
+    // AI Code Review（Phase 6）
+    std::unique_ptr<CodeReviewService> m_codeReviewService;
+    std::unique_ptr<ReviewFindingModel> m_reviewFindingModel;
+    std::unique_ptr<CodeReviewController> m_codeReviewController;
 
     // 当前主窗口指针，上下文不负责释放
     MainWindow* m_mainWindow;

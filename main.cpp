@@ -9,9 +9,11 @@
 #include "test/RepositoryServiceTest.h"
 #include "test/SettingServiceTest.h"
 #include "test/AIServiceTest.h"
+#include "test/CodeReviewServiceTest.h"
 #include "test/CommitMessageServiceTest.h"
 #include "test/StashListModelTest.h"
 #include "test/RemoteServiceTest.h"
+#include "test/ReviewFindingModelTest.h"
 #include "test/StashServiceTest.h"
 #include "test/SyncServiceTest.h"
 
@@ -36,6 +38,8 @@ const char* StashListModelTestArgument     = "--run-stashlistmodeltest";
 const char* RemoteServiceTestArgument      = "--run-remoteservicetest";
 const char* AIServiceTestArgument          = "--run-aiservicetest";
 const char* CommitMessageServiceTestArgument = "--run-commitmessageservicetest";
+const char* CodeReviewServiceTestArgument    = "--run-codereviewservicetest";
+const char* ReviewFindingModelTestArgument   = "--run-reviewfindingmodeltest";
 const char* RunAllTestsArgument           = "--run-all-tests";
 const char* HelpArgument                  = "--help";
 
@@ -56,6 +60,8 @@ enum class RunMode {
     RemoteServiceTest,    // 运行 RemoteService 测试
     AIServiceTest,        // 运行 AIService 测试
     CommitMessageServiceTest, // 运行 CommitMessageService 测试
+    CodeReviewServiceTest,    // 运行 CodeReviewService 测试
+    ReviewFindingModelTest,   // 运行 ReviewFindingModel 测试
     AllTests,            // 运行所有测试
     Help                 // 显示帮助信息
 };
@@ -88,6 +94,8 @@ RunMode detectRunMode(const QStringList& arguments)
         {StashListModelTestArgument,      RunMode::StashListModelTest},
         {AIServiceTestArgument,           RunMode::AIServiceTest},
         {CommitMessageServiceTestArgument, RunMode::CommitMessageServiceTest},
+        {CodeReviewServiceTestArgument,    RunMode::CodeReviewServiceTest},
+        {ReviewFindingModelTestArgument,   RunMode::ReviewFindingModelTest},
     };
 
     for (const auto& entry : entries) {
@@ -125,6 +133,8 @@ void printHelp()
         << "  --run-remoteservicetest          Run the RemoteService tests\n"
         << "  --run-aiservicetest              Run the AIService tests\n"
         << "  --run-commitmessageservicetest    Run the CommitMessageService tests\n"
+        << "  --run-codereviewservicetest       Run the CodeReviewService tests\n"
+        << "  --run-reviewfindingmodeltest      Run the ReviewFindingModel tests\n"
         << "  --run-all-tests                  Run all test suites\n"
         << "  --help                           Show this help message\n"
         << "\n"
@@ -193,6 +203,8 @@ int runAllTests()
     if (!runAndReport<RemoteServiceTest>(out, err, "RemoteServiceTest"))           ++failedCount;
     if (!runAndReport<AIServiceTest>(out, err, "AIServiceTest"))                 ++failedCount;
     if (!runAndReport<CommitMessageServiceTest>(out, err, "CommitMessageServiceTest")) ++failedCount;
+    if (!runAndReport<CodeReviewServiceTest>(out, err, "CodeReviewServiceTest"))       ++failedCount;
+    if (!runAndReport<ReviewFindingModelTest>(out, err, "ReviewFindingModelTest"))     ++failedCount;
 
     out << "\n=== Test Summary: ";
 
@@ -257,6 +269,8 @@ int main(int argc, char* argv[])
     REPOMIND_RUN_TEST(RemoteServiceTest,        "RemoteServiceTest")
     REPOMIND_RUN_TEST(AIServiceTest,            "AIServiceTest")
     REPOMIND_RUN_TEST(CommitMessageServiceTest,  "CommitMessageServiceTest")
+    REPOMIND_RUN_TEST(CodeReviewServiceTest,      "CodeReviewServiceTest")
+    REPOMIND_RUN_TEST(ReviewFindingModelTest,     "ReviewFindingModelTest")
 
 #undef REPOMIND_RUN_TEST
 

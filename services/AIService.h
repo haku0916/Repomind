@@ -21,8 +21,10 @@ public:
     // 发送文本补全请求
     // systemPrompt: 系统指令（定义 AI 角色和行为）
     // userPrompt:   用户输入（具体任务和内容）
+    // maxTokens:    最大生成 token 数，默认 500；Code Review 建议 3000
     Result<QString> complete(const QString& systemPrompt,
-                              const QString& userPrompt);
+                              const QString& userPrompt,
+                              int maxTokens = 500);
 
     // 检查 AI 服务是否已配置（API key、model 等均已设置）
     bool isConfigured() const;
