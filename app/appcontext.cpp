@@ -1,5 +1,6 @@
 #include "appcontext.h"
 
+#include "controllers/AICommitController.h"
 #include "controllers/branchcontroller.h"
 #include "controllers/changescontroller.h"
 #include "controllers/ConflictController.h"
@@ -12,8 +13,10 @@
 #include "controllers/RemoteController.h"
 #include "controllers/StashController.h"
 #include "controllers/synccontroller.h"
+#include "infrastructure/AIClient.h"
 #include "models/branchlistmodel.h"
 #include "models/commithistorymodel.h"
+#include "models/CommitMessageSuggestionModel.h"
 #include "models/ConflictFileModel.h"
 #include "models/difflinemodel.h"
 #include "models/filechangemodel.h"
@@ -21,7 +24,9 @@
 #include "models/RemoteListModel.h"
 #include "models/repositorylistmodel.h"
 #include "models/StashListModel.h"
+#include "services/AIService.h"
 #include "services/branchservice.h"
+#include "services/CommitMessageService.h"
 #include "services/ConflictService.h"
 #include "services/gitservice.h"
 #include "services/gittaskrunner.h"
@@ -95,7 +100,12 @@ void AppContext::shutdown()
         && !m_remoteController
         && !m_syncController
         && !m_mergeController
-        && !m_rebaseController) {
+        && !m_rebaseController
+        && !m_aiClient
+        && !m_aiService
+        && !m_commitMessageService
+        && !m_commitMessageSuggestionModel
+        && !m_aiCommitController) {
         return;
     }
 
@@ -116,6 +126,7 @@ void AppContext::shutdown()
     m_rebaseController.reset();
     m_conflictCtrl.reset();
     m_mergeToolController.reset();
+    m_aiCommitController.reset();
 
     m_remoteListModel.reset();
     m_stashListModel.reset();
@@ -123,6 +134,7 @@ void AppContext::shutdown()
     m_commitHistoryModel.reset();
     m_conflictFileModel.reset();
     m_mergeLineModel.reset();
+    m_commitMessageSuggestionModel.reset();
     m_diffLineModel.reset();
     m_fileChangeModel.reset();
     m_repositoryListModel.reset();
@@ -135,6 +147,9 @@ void AppContext::shutdown()
     m_rebaseService.reset();
     m_conflictService.reset();
     m_mergeToolService.reset();
+    m_commitMessageService.reset();
+    m_aiService.reset();
+    m_aiClient.reset();
     m_repositoryService.reset();
     m_gitTaskRunner.reset();
     m_gitService.reset();
@@ -312,6 +327,35 @@ ConflictFileModel* AppContext::conflictFileModel() const
 MergeLineModel* AppContext::mergeLineModel() const
 {
     return m_mergeLineModel.get();
+}
+
+// ============================================================================
+// AI Commit Message（Phase 5）
+// ============================================================================
+
+AIClient* AppContext::aiClient() const
+{
+    return m_aiClient.get();
+}
+
+AIService* AppContext::aiService() const
+{
+    return m_aiService.get();
+}
+
+CommitMessageService* AppContext::commitMessageService() const
+{
+    return m_commitMessageService.get();
+}
+
+AICommitController* AppContext::aiCommitController() const
+{
+    return m_aiCommitController.get();
+}
+
+CommitMessageSuggestionModel* AppContext::commitMessageSuggestionModel() const
+{
+    return m_commitMessageSuggestionModel.get();
 }
 
 MainWindow* AppContext::mainWindow() const
@@ -635,7 +679,32 @@ void AppContext::createDefaultObjects()
     if (!m_remoteController) {
         m_remoteController = std::make_unique<RemoteController>(
             m_remoteService.get(),
-            m_remoteListModel.get(),
+            m_remoteListModel.get(),    // AI Commit Message（Phase 5）
+    if (!m_aiClient) {
+        m_aiClient = std::make_unique<AIClient>();
+    }
+
+    if (!m_aiService) {
+        m_aiService = std::make_unique<AIService>(
+            m_aiClient.get(),
+            m_settingsService.get());
+    }
+
+    if (!m_commitMessageService) {
+        m_commitMessageService = std::make_unique<CommitMessageService>(
+            m_gitService.get(),
+            m_aiService.get());
+    }
+
+    if (!m_commitMessageSuggestionModel) {
+        m_commitMessageSuggestionModel =
+            std::make_unique<CommitMessageSuggestionModel>(this);
+    }
+
+    if (!m_aiCommitController) {
+        m_aiCommitController = std::make_unique<AICommitController>(
+            m_commitMessageService.get(),
+            m_commitMessageSuggestionModel.get(),
             this);
     }
 

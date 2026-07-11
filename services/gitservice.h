@@ -230,6 +230,11 @@ public:
     // 显示指定索引的 stash diff
     Result<Diff> showStashDiff(const QString& repoPath, int index) const;
 
+    // --- AI Commit Message（Phase 5） ---
+
+    // 获取暂存区原始 diff（等价于 rawDiff(repoPath, QString(), true)）
+    Result<QString> stagedDiffRaw(const QString& repoPath) const;
+
 private:
     // 底层 Git 命令执行器
     GitCommandExecutor m_executor;

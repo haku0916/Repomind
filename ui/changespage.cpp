@@ -208,7 +208,7 @@ void ChangesPage::setupUi()
     m_workArea->setStretchFactor(1, 1);
     m_workArea->setSizes({320, 650});
 
-    // 下半部分：提交面板
+    // 下半部分：提交面板（含 AI 生成按钮，Phase 5）
     m_commitPanel = new CommitPanel(this);
 
     pageLayout->addWidget(m_workArea, 1);

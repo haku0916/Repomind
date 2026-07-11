@@ -1,7 +1,9 @@
 #include "application.h"
 
 #include "appcontext.h"
+#include "controllers/AICommitController.h"
 #include "controllers/branchcontroller.h"
+#include "services/AIService.h"
 #include "controllers/changescontroller.h"
 #include "controllers/historycontroller.h"
 #include "controllers/maincontroller.h"
@@ -27,9 +29,11 @@
 #include "services/settingsservice.h"
 #include "ui/changespage.h"
 #include "ui/clonedialog.h"
+#include "ui/commitpanel.h"
 #include "ui/ConflictPage.h"
 #include "ui/ConflictResolver.h"
 #include "ui/mainwindow.h"
+#include "ui/preferencesdialog.h"
 #include "ui/toastmanager.h"
 
 #include <QApplication>
@@ -344,6 +348,40 @@ void Application::connectMainWindowSignals()
 
         showInfo(QStringLiteral("Cloning repository..."));
         m_appContext->repositoryController()->cloneRepository(dialog.url(), dialog.targetPath());
+    });
+
+    // ---- 偏好设置 ----
+    QObject::connect(window, &MainWindow::preferencesRequested, window, [this]() {
+        SettingsService* settings = m_appContext ? m_appContext->settingsService() : nullptr;
+
+        PreferencesDialog dialog(m_mainWindow.get());
+
+        // 预填当前设置
+        if (settings) {
+            dialog.setDefaultRepositoryPath(settings->defaultClonePath());
+            dialog.setAIProvider(settings->aiProvider());
+            dialog.setAIApiKey(settings->aiApiKey());
+            dialog.setAIModel(settings->aiModel());
+        }
+
+        if (dialog.exec() != QDialog::Accepted) {
+            return;
+        }
+
+        // 保存设置
+        if (settings) {
+            settings->setDefaultClonePath(dialog.defaultRepositoryPath());
+            settings->setAIProvider(dialog.aiProvider());
+            settings->setAIApiKey(dialog.aiApiKey());
+            settings->setAIModel(dialog.aiModel());
+
+            // 同步 AI 配置到 AIService
+            if (m_appContext->aiService()) {
+                m_appContext->aiService()->reloadConfig();
+            }
+
+            showInfo(QStringLiteral("Preferences saved."));
+        }
     });
 
     QObject::connect(window, &MainWindow::refreshRequested, window, [this]() {
@@ -682,6 +720,55 @@ void Application::connectMainWindowSignals()
                 m_appContext->mainController()->refreshAll();
             }
         });
+    }
+
+    // ---- AI Commit Message（Phase 5）----
+    if (window->changesPage() && window->changesPage()->commitPanel()) {
+        CommitPanel* commitPanel = window->changesPage()->commitPanel();
+        AICommitController* aiCtrl = m_appContext->aiCommitController();
+
+        // 用户点击 "AI Generate" → 触发生成
+        QObject::connect(commitPanel, &CommitPanel::generateAIRequested,
+                         window, [this]() {
+            if (!ensureCurrentRepository(QStringLiteral("AI Generate"))) {
+                return;
+            }
+
+            AICommitController* ctrl = m_appContext->aiCommitController();
+            if (ctrl) {
+                ctrl->generate(currentRepositoryPath());
+            }
+        });
+
+        // AI Controller → UI 状态更新
+        if (aiCtrl) {
+            QObject::connect(aiCtrl, &AICommitController::generationStarted,
+                             window, [commitPanel]() {
+                commitPanel->setGenerating(true);
+                commitPanel->setAIStatusMessage(
+                    QStringLiteral("Generating commit message..."), false);
+            });
+
+            QObject::connect(aiCtrl, &AICommitController::generationSucceeded,
+                             window, [commitPanel](const CommitMessageSuggestion& suggestion) {
+                commitPanel->setGenerating(false);
+                commitPanel->setAIStatusMessage(
+                    QStringLiteral("AI suggestion applied. You can edit it before committing."), false);
+                commitPanel->setMessage(suggestion.fullMessage());
+            });
+
+            QObject::connect(aiCtrl, &AICommitController::generationFailed,
+                             window, [commitPanel](const QString& errorMessage) {
+                commitPanel->setGenerating(false);
+                commitPanel->setAIStatusMessage(
+                    QStringLiteral("Generation failed: %1").arg(errorMessage), true);
+            });
+
+            QObject::connect(aiCtrl, &AICommitController::generationFinished,
+                             window, [commitPanel]() {
+                commitPanel->setGenerating(false);
+            });
+        }
     }
 }
 

@@ -112,6 +112,20 @@ public:
     // 将字符串转换成主题枚举
     static Theme themeFromString(const QString& value);
 
+    // --- AI 配置（Phase 5） ---
+
+    // 返回 AI 提供商（如 "openai", "anthropic", "custom"）
+    QString aiProvider() const;
+    void setAIProvider(const QString& provider);
+
+    // 返回 AI API 密钥
+    QString aiApiKey() const;
+    void setAIApiKey(const QString& apiKey);
+
+    // 返回 AI 模型名称（如 "gpt-4o", "gpt-4o-mini"）
+    QString aiModel() const;
+    void setAIModel(const QString& model);
+
 private:
     // 保存 Repository 对象到 QSettings 当前数组项
     void writeRepository(const Repository& repository);

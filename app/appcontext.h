@@ -8,6 +8,9 @@
 
 #include <memory>
 
+class AIClient;
+class AICommitController;
+class AIService;
 class BranchController;
 class BranchListModel;
 class BranchService;
@@ -19,6 +22,8 @@ class StashController;
 class StashListModel;
 class StashService;
 class CommitHistoryModel;
+class CommitMessageService;
+class CommitMessageSuggestionModel;
 class ConflictController;
 class ConflictFileModel;
 class ConflictService;
@@ -114,6 +119,13 @@ public:
     MergeToolController* mergeToolController() const;
     ConflictFileModel* conflictFileModel() const;
     MergeLineModel* mergeLineModel() const;
+
+    // AI Commit Message（Phase 5）
+    AIClient* aiClient() const;
+    AIService* aiService() const;
+    CommitMessageService* commitMessageService() const;
+    AICommitController* aiCommitController() const;
+    CommitMessageSuggestionModel* commitMessageSuggestionModel() const;
 
     // 返回当前主窗口；未设置时为空
     MainWindow* mainWindow() const;
@@ -223,6 +235,13 @@ private:
     std::unique_ptr<MergeLineModel> m_mergeLineModel;
     std::unique_ptr<ConflictController> m_conflictCtrl;
     std::unique_ptr<MergeToolController> m_mergeToolController;
+
+    // AI Commit Message（Phase 5）
+    std::unique_ptr<AIClient> m_aiClient;
+    std::unique_ptr<AIService> m_aiService;
+    std::unique_ptr<CommitMessageService> m_commitMessageService;
+    std::unique_ptr<CommitMessageSuggestionModel> m_commitMessageSuggestionModel;
+    std::unique_ptr<AICommitController> m_aiCommitController;
 
     // 当前主窗口指针，上下文不负责释放
     MainWindow* m_mainWindow;

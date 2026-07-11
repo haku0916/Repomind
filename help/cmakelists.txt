@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.19)
 project(RepoMind LANGUAGES CXX)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Concurrent)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Network)
 
 qt_standard_project_setup()
 
@@ -14,6 +14,7 @@ qt_add_executable(RepoMind
     src/domain/gittypes.h src/domain/gittypes.cpp
     src/domain/Stash.h src/domain/Stash.cpp
     src/domain/Remote.h src/domain/Remote.cpp
+    src/domain/CommitMessageSuggestion.h src/domain/CommitMessageSuggestion.cpp
     src/ui/branchespage.h src/ui/branchespage.cpp
     src/ui/changespage.h src/ui/changespage.cpp
     src/ui/clonedialog.h src/ui/clonedialog.cpp
@@ -28,22 +29,33 @@ qt_add_executable(RepoMind
     src/ui/RebaseDialog.h src/ui/RebaseDialog.cpp
     src/ui/ConflictResolver.h src/ui/ConflictResolver.cpp
     src/ui/ConflictPage.h src/ui/ConflictPage.cpp
-    src/ui/ThreeWayMergeViewer.h src/ui/ThreeWayMergeViewer.cpp
+    src/ui/ConflictResolver.h src/ui/ConflictResolver.cpp
+    src/ui/MergeDialog.h src/ui/MergeDialog.cpp
     src/ui/MergeEditor.h src/ui/MergeEditor.cpp
+    src/ui/RebaseDialog.h src/ui/RebaseDialog.cpp
+    src/ui/ThreeWayMergeViewer.h src/ui/ThreeWayMergeViewer.cpp
+    src/ui/PageHeaderWidget.h src/ui/PageHeaderWidget.cpp
+    src/ui/uiutils.h
     src/domain/repository.h src/domain/repository.cpp
     src/domain/commit.h src/domain/commit.cpp
     src/domain/branch.h src/domain/branch.cpp
     src/domain/filechange.h src/domain/filechange.cpp
     src/domain/diff.h src/domain/diff.cpp
-    src/domain/GitOperationResult.h src/domain/GitOperationResult.cpp
+    src/domain/Stash.h src/domain/Stash.cpp
     src/domain/ConflictFile.h src/domain/ConflictFile.cpp
+    src/domain/GitOperationResult.h src/domain/GitOperationResult.cpp
     src/domain/MergeFileContent.h src/domain/MergeFileContent.cpp
     src/domain/DomainUtils.h
     src/domain/Operators.h
     src/infrastructure/result.h
+    src/infrastructure/AIClient.h src/infrastructure/AIClient.cpp
     src/infrastructure/gitcommandexecutor.h src/infrastructure/gitcommandexecutor.cpp
     src/infrastructure/logger.h src/infrastructure/logger.cpp
+    src/infrastructure/PathUtils.h
+    src/infrastructure/ResultUtils.h
     src/services/settingsservice.h src/services/settingsservice.cpp
+    src/services/AIService.h src/services/AIService.cpp
+    src/services/CommitMessageService.h src/services/CommitMessageService.cpp
     src/services/gitservice.h src/services/gitservice.cpp
     src/services/gittaskrunner.h src/services/gittaskrunner.cpp
     src/services/syncservice.h src/services/syncservice.cpp
@@ -51,6 +63,7 @@ qt_add_executable(RepoMind
     src/services/StashService.h src/services/StashService.cpp
     src/services/RemoteService.h src/services/RemoteService.cpp
     src/services/repositoryservice.h src/services/repositoryservice.cpp
+    src/services/StashService.h src/services/StashService.cpp
     src/services/MergeService.h src/services/MergeService.cpp
     src/services/RebaseService.h src/services/RebaseService.cpp
     src/services/ConflictService.h src/services/ConflictService.cpp
@@ -59,15 +72,16 @@ qt_add_executable(RepoMind
     src/models/repositorylistmodel.h src/models/repositorylistmodel.cpp
     src/models/filechangemodel.h src/models/filechangemodel.cpp
     src/models/commithistorymodel.h src/models/commithistorymodel.cpp
+    src/models/CommitMessageSuggestionModel.h src/models/CommitMessageSuggestionModel.cpp
     src/models/difflinemodel.h src/models/difflinemodel.cpp
     src/models/branchlistmodel.h src/models/branchlistmodel.cpp
     src/models/StashListModel.h src/models/StashListModel.cpp
     src/models/RemoteListModel.h src/models/RemoteListModel.cpp
     src/models/ConflictFileModel.h src/models/ConflictFileModel.cpp
     src/models/MergeLineModel.h src/models/MergeLineModel.cpp
-    src/models/BaseListModel.h
     src/models/BaseTableModel.h
     src/models/BaseKeyedTableModel.h
+    src/models/BaseListModel.h
     src/app/application.h src/app/application.cpp
     src/app/appcontext.h src/app/appcontext.cpp
     src/ui/repositorysidebar.h src/ui/repositorysidebar.cpp
@@ -78,6 +92,7 @@ qt_add_executable(RepoMind
     src/infrastructure/result.cpp
     src/infrastructure/ResultUtils.h
     src/infrastructure/PathUtils.h
+    src/controllers/AICommitController.h src/controllers/AICommitController.cpp
     src/controllers/maincontroller.h src/controllers/maincontroller.cpp
     src/controllers/repositorycontroller.h src/controllers/repositorycontroller.cpp
     src/controllers/changescontroller.h src/controllers/changescontroller.cpp
@@ -86,6 +101,7 @@ qt_add_executable(RepoMind
     src/controllers/StashController.h src/controllers/StashController.cpp
     src/controllers/RemoteController.h src/controllers/RemoteController.cpp
     src/controllers/synccontroller.h src/controllers/synccontroller.cpp
+    src/controllers/StashController.h src/controllers/StashController.cpp
     src/controllers/MergeController.h src/controllers/MergeController.cpp
     src/controllers/RebaseController.h src/controllers/RebaseController.cpp
     src/controllers/ConflictController.h src/controllers/ConflictController.cpp
@@ -101,6 +117,8 @@ qt_add_executable(RepoMind
     src/test/FileChangeModelTest.h src/test/FileChangeModelTest.cpp
     src/test/CommitHistoryModelTest.h src/test/CommitHistoryModelTest.cpp
     src/test/BranchListModelTest.h src/test/BranchListModelTest.cpp
+    src/test/AIServiceTest.h src/test/AIServiceTest.cpp
+    src/test/CommitMessageServiceTest.h src/test/CommitMessageServiceTest.cpp
     src/test/StashServiceTest.h src/test/StashServiceTest.cpp
     src/test/StashListModelTest.h src/test/StashListModelTest.cpp
     src/test/RemoteServiceTest.h src/test/RemoteServiceTest.cpp
@@ -117,7 +135,7 @@ target_link_libraries(RepoMind
     PRIVATE
         Qt::Core
         Qt::Widgets
-        Qt6::Concurrent
+        Qt::Network
 )
 
 include(GNUInstallDirs)

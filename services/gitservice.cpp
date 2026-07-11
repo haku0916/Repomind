@@ -1181,3 +1181,12 @@ Result<Diff> GitService::showStashDiff(const QString& repoPath, int index) const
 
     return Result<Diff>::success(Diff::fromUnifiedDiff(result.value()));
 }
+
+// ============================================================================
+// AI Commit Message（Phase 5）
+// ============================================================================
+
+Result<QString> GitService::stagedDiffRaw(const QString& repoPath) const
+{
+    return rawDiff(repoPath, QString(), true);
+}
