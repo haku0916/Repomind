@@ -679,7 +679,11 @@ void AppContext::createDefaultObjects()
     if (!m_remoteController) {
         m_remoteController = std::make_unique<RemoteController>(
             m_remoteService.get(),
-            m_remoteListModel.get(),    // AI Commit Message（Phase 5）
+            m_remoteListModel.get(),
+            this);
+    }
+
+    // AI Commit Message（Phase 5）
     if (!m_aiClient) {
         m_aiClient = std::make_unique<AIClient>();
     }
