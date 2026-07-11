@@ -12,8 +12,8 @@ qt_add_executable(RepoMind
     src/ui/mainwindow.h
     src/ui/mainwindow.ui
     src/domain/gittypes.h src/domain/gittypes.cpp
-    src/domain/Remote.h src/domain/Remote.cpp
     src/domain/Stash.h src/domain/Stash.cpp
+    src/domain/Remote.h src/domain/Remote.cpp
     src/ui/branchespage.h src/ui/branchespage.cpp
     src/ui/changespage.h src/ui/changespage.cpp
     src/ui/clonedialog.h src/ui/clonedialog.cpp
@@ -22,8 +22,8 @@ qt_add_executable(RepoMind
     src/ui/historypage.h src/ui/historypage.cpp
     src/ui/preferencesdialog.h src/ui/preferencesdialog.cpp
     src/ui/toastmanager.h src/ui/toastmanager.cpp
-    src/ui/RemoteSettingsPage.h src/ui/RemoteSettingsPage.cpp
     src/ui/StashPage.h src/ui/StashPage.cpp
+    src/ui/RemoteSettingsPage.h src/ui/RemoteSettingsPage.cpp
     src/ui/MergeDialog.h src/ui/MergeDialog.cpp
     src/ui/RebaseDialog.h src/ui/RebaseDialog.cpp
     src/ui/ConflictResolver.h src/ui/ConflictResolver.cpp
@@ -38,6 +38,8 @@ qt_add_executable(RepoMind
     src/domain/GitOperationResult.h src/domain/GitOperationResult.cpp
     src/domain/ConflictFile.h src/domain/ConflictFile.cpp
     src/domain/MergeFileContent.h src/domain/MergeFileContent.cpp
+    src/domain/DomainUtils.h
+    src/domain/Operators.h
     src/infrastructure/result.h
     src/infrastructure/gitcommandexecutor.h src/infrastructure/gitcommandexecutor.cpp
     src/infrastructure/logger.h src/infrastructure/logger.cpp
@@ -46,39 +48,50 @@ qt_add_executable(RepoMind
     src/services/gittaskrunner.h src/services/gittaskrunner.cpp
     src/services/syncservice.h src/services/syncservice.cpp
     src/services/branchservice.h src/services/branchservice.cpp
-    src/services/RemoteService.h src/services/RemoteService.cpp
     src/services/StashService.h src/services/StashService.cpp
+    src/services/RemoteService.h src/services/RemoteService.cpp
     src/services/repositoryservice.h src/services/repositoryservice.cpp
     src/services/MergeService.h src/services/MergeService.cpp
     src/services/RebaseService.h src/services/RebaseService.cpp
     src/services/ConflictService.h src/services/ConflictService.cpp
     src/services/MergeToolService.h src/services/MergeToolService.cpp
+    src/services/BaseService.h
     src/models/repositorylistmodel.h src/models/repositorylistmodel.cpp
     src/models/filechangemodel.h src/models/filechangemodel.cpp
     src/models/commithistorymodel.h src/models/commithistorymodel.cpp
     src/models/difflinemodel.h src/models/difflinemodel.cpp
     src/models/branchlistmodel.h src/models/branchlistmodel.cpp
-    src/models/RemoteListModel.h src/models/RemoteListModel.cpp
     src/models/StashListModel.h src/models/StashListModel.cpp
+    src/models/RemoteListModel.h src/models/RemoteListModel.cpp
     src/models/ConflictFileModel.h src/models/ConflictFileModel.cpp
     src/models/MergeLineModel.h src/models/MergeLineModel.cpp
+    src/models/BaseListModel.h
+    src/models/BaseTableModel.h
+    src/models/BaseKeyedTableModel.h
     src/app/application.h src/app/application.cpp
     src/app/appcontext.h src/app/appcontext.cpp
     src/ui/repositorysidebar.h src/ui/repositorysidebar.cpp
+    src/ui/PageHeaderWidget.h
+    src/ui/PageHeaderWidget.cpp
+    src/ui/uiutils.h
     src/infrastructure/error.h src/infrastructure/error.cpp
     src/infrastructure/result.cpp
+    src/infrastructure/ResultUtils.h
+    src/infrastructure/PathUtils.h
     src/controllers/maincontroller.h src/controllers/maincontroller.cpp
     src/controllers/repositorycontroller.h src/controllers/repositorycontroller.cpp
     src/controllers/changescontroller.h src/controllers/changescontroller.cpp
     src/controllers/historycontroller.h src/controllers/historycontroller.cpp
     src/controllers/branchcontroller.h src/controllers/branchcontroller.cpp
-    src/controllers/RemoteController.h src/controllers/RemoteController.cpp
     src/controllers/StashController.h src/controllers/StashController.cpp
+    src/controllers/RemoteController.h src/controllers/RemoteController.cpp
     src/controllers/synccontroller.h src/controllers/synccontroller.cpp
     src/controllers/MergeController.h src/controllers/MergeController.cpp
     src/controllers/RebaseController.h src/controllers/RebaseController.cpp
     src/controllers/ConflictController.h src/controllers/ConflictController.cpp
     src/controllers/MergeToolController.h src/controllers/MergeToolController.cpp
+    src/controllers/BaseController.h
+    src/controllers/GitOperationController.h
     src/test/gitcommandexecutortest.h src/test/gitcommandexecutortest.cpp
     src/test/diffparsetest.h src/test/diffparsetest.cpp
     src/test/BranchServiceTest.h src/test/BranchServiceTest.cpp
@@ -88,9 +101,9 @@ qt_add_executable(RepoMind
     src/test/FileChangeModelTest.h src/test/FileChangeModelTest.cpp
     src/test/CommitHistoryModelTest.h src/test/CommitHistoryModelTest.cpp
     src/test/BranchListModelTest.h src/test/BranchListModelTest.cpp
-    src/test/RemoteServiceTest.h src/test/RemoteServiceTest.cpp
     src/test/StashServiceTest.h src/test/StashServiceTest.cpp
     src/test/StashListModelTest.h src/test/StashListModelTest.cpp
+    src/test/RemoteServiceTest.h src/test/RemoteServiceTest.cpp
     src/test/MergeServiceTest.h src/test/MergeServiceTest.cpp
     src/test/RebaseServiceTest.h src/test/RebaseServiceTest.cpp
     src/test/TestUtils.h
@@ -102,22 +115,4 @@ target_include_directories(RepoMind PRIVATE
 
 target_link_libraries(RepoMind
     PRIVATE
-        Qt::Core
-        Qt::Widgets
-        Qt6::Concurrent
-)
-
-include(GNUInstallDirs)
-
-install(TARGETS RepoMind
-    BUNDLE  DESTINATION .
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-)
-
-qt_generate_deploy_app_script(
-    TARGET RepoMind
-    OUTPUT_SCRIPT deploy_script
-    NO_UNSUPPORTED_PLATFORM_ERROR
-)
-install(SCRIPT ${deploy_script})
+        Qt::Cor
