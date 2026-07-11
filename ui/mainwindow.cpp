@@ -169,6 +169,16 @@ ConflictPage* MainWindow::conflictPage() const
     return m_conflictPage;
 }
 
+HistoryPage* MainWindow::historyPage() const
+{
+    return m_historyPage;
+}
+
+BranchesPage* MainWindow::branchesPage() const
+{
+    return m_branchesPage;
+}
+
 // ========== 仓库信息 ==========
 
 void MainWindow::setCurrentRepository(const QString& name, const QString& path,

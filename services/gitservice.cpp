@@ -10,10 +10,79 @@
 #include <QFileInfo>
 #include <QStringList>
 #include <QTextStream>
+#include "domain/Tag.h"
 #include <utility>
 namespace {
 const QChar FieldSeparator(0x1f);
 const QChar RecordSeparator(0x1e);
+
+// ---- 提交树形图辅助函数 ----
+
+QDateTime parseDateTime(const QString& value)
+{
+    return QDateTime::fromString(value.trimmed(), Qt::ISODate);
+}
+
+struct ParsedRefNames
+{
+    QStringList branches;
+    QStringList tags;
+    bool isHEAD = false;
+};
+
+ParsedRefNames parseRefNames(const QString& refString)
+{
+    ParsedRefNames result;
+    if (refString.trimmed().isEmpty()) return result;
+    const QStringList parts = refString.split(QStringLiteral(", "), Qt::SkipEmptyParts);
+    for (const QString& part : parts) {
+        QString p = part.trimmed();
+        if (p.startsWith(QStringLiteral("HEAD -> "))) {
+            result.isHEAD = true;
+            p = p.mid(8);
+        }
+        if (p.startsWith(QStringLiteral("tag: "))) {
+            result.tags.append(p.mid(5).trimmed());
+        } else if (!p.isEmpty() && p != QStringLiteral("HEAD")) {
+            result.branches.append(p);
+        }
+    }
+    return result;
+}
+
+// 扩展版 log 解析——额外解析 %D ref names 字段（字段 10）
+QList<Commit> parseGraphLogOutput(const QString& output,
+                                  QHash<QString, ParsedRefNames>& outRefNames)
+{
+    QList<Commit> commits;
+    const QStringList records = output.split(RecordSeparator, Qt::SkipEmptyParts);
+    for (const QString& record : records) {
+        QString cleanRecord = record.trimmed();
+        if (cleanRecord.isEmpty()) continue;
+        QStringList lines = cleanRecord.split(QLatin1Char('\n'));
+        const QString header = lines.takeFirst().trimmed();
+        const QStringList fields = header.split(FieldSeparator, Qt::KeepEmptyParts);
+        if (fields.size() < 11) continue;
+        Commit commit;
+        commit.setHash(fields.at(0));
+        commit.setParentHashes(fields.at(1).split(QLatin1Char(' '), Qt::SkipEmptyParts));
+        commit.setAuthorName(fields.at(2));
+        commit.setAuthorEmail(fields.at(3));
+        commit.setAuthorDate(parseDateTime(fields.at(4)));
+        commit.setSummary(fields.at(5));
+        commit.setBody(fields.at(6));
+        commit.setCommitterName(fields.at(7));
+        commit.setCommitterEmail(fields.at(8));
+        commit.setCommitterDate(parseDateTime(fields.at(9)));
+        outRefNames.insert(commit.hash(), parseRefNames(fields.at(10)));
+        for (const QString& filePath : std::as_const(lines)) {
+            const QString cleanPath = filePath.trimmed();
+            if (!cleanPath.isEmpty()) commit.addChangedFile(cleanPath);
+        }
+        if (commit.isValid()) commits.append(commit);
+    }
+    return commits;
+}
 
 // for-each-ref --format 不支持 %xNN hex 编码，用 tab 作为字段分隔符
 // （refname、objectname、subject 等 git 输出字段不会包含 tab）
@@ -83,11 +152,6 @@ QStringList fetchConflictFiles(const GitCommandExecutor& executor,
 
     return result.value().standardOutput
         .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-}
-
-QDateTime parseDateTime(const QString& value)
-{
-    return QDateTime::fromString(value.trimmed(), Qt::ISODate);
 }
 
 QList<FileChange> parseStatusOutput(const QString& output)
@@ -449,6 +513,78 @@ Result<QList<Commit>> GitService::commitHistory(const QString& repositoryPath, i
     }
 
     return Result<QList<Commit>>::success(parseLogOutput(result.value().standardOutput));
+}
+
+Result<QList<Commit>> GitService::commitGraph(const QString& repositoryPath,
+                                               int maxCount) const
+{
+    if (maxCount <= 0) maxCount = 500;
+
+    // --all --topo-order 获取全部分支的拓扑顺序提交
+    // %D 输出 ref names（如 "HEAD -> main, origin/main, tag: v1.0"）
+    const QString prettyFormat = QStringLiteral(
+        "--pretty=format:%x1e%H%x1f%P%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%b%x1f%cn%x1f%ce%x1f%cd%x1f%D");
+
+    const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
+        QStringList() << QStringLiteral("log")
+                      << QStringLiteral("--all")
+                      << QStringLiteral("--topo-order")
+                      << QStringLiteral("--date=iso-strict")
+                      << prettyFormat
+                      << QStringLiteral("-n")
+                      << QString::number(maxCount),
+        repositoryPath);
+
+    if (result.isFailure())
+        return Result<QList<Commit>>::failure(result.errorMessage());
+    if (!result.value().isSuccess())
+        return Result<QList<Commit>>::failure(result.value().message());
+
+    QHash<QString, ParsedRefNames> refNames;
+    return Result<QList<Commit>>::success(
+        parseGraphLogOutput(result.value().standardOutput, refNames));
+}
+
+Result<QList<Tag>> GitService::tags(const QString& repositoryPath) const
+{
+    const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
+        QStringList() << QStringLiteral("tag")
+                      << QStringLiteral("--format=%\(refname:short)%1%\(objectname)")
+                          .arg(QString(QChar(FieldSeparator))),
+        repositoryPath);
+
+    if (result.isFailure())
+        return Result<QList<Tag>>::failure(result.errorMessage());
+    if (!result.value().isSuccess())
+        return Result<QList<Tag>>::failure(result.value().message());
+
+    QList<Tag> tags;
+    const QStringList lines = result.value().standardOutput
+        .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    for (const QString& line : lines) {
+        const QStringList parts = line.split(FieldSeparator, Qt::KeepEmptyParts);
+        if (parts.size() >= 2) {
+            Tag t;
+            t.setName(parts.at(0).trimmed());
+            t.setTargetHash(parts.at(1).trimmed());
+            if (t.isValid()) tags.append(t);
+        }
+    }
+    return Result<QList<Tag>>::success(tags);
+}
+
+Result<QString> GitService::currentHEAD(const QString& repositoryPath) const
+{
+    const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
+        QStringList() << QStringLiteral("rev-parse") << QStringLiteral("HEAD"),
+        repositoryPath);
+
+    if (result.isFailure())
+        return Result<QString>::failure(result.errorMessage());
+    if (!result.value().isSuccess())
+        return Result<QString>::failure(result.value().message());
+
+    return Result<QString>::success(result.value().standardOutput.trimmed());
 }
 
 Result<QList<Branch>> GitService::branches(const QString& repositoryPath) const

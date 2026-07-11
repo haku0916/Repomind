@@ -1,5 +1,8 @@
 #include "historypage.h"
+#include "CommitGraphView.h"
 #include "diffviewer.h"
+#include "models/CommitGraphModel.h"
+#include "models/commithistorymodel.h"
 
 #include <QAbstractItemModel>
 #include <QLabel>
@@ -14,7 +17,8 @@ HistoryPage::HistoryPage(QWidget* parent)
     m_commitListView(nullptr),
     m_commitDetailView(nullptr),
     m_splitter(nullptr),
-    m_diffViewer(nullptr)
+    m_diffViewer(nullptr),
+    m_graphView(nullptr)
 {
     setupUi();
 }
@@ -34,6 +38,15 @@ void HistoryPage::setDiffModel(QAbstractItemModel* model)
     m_diffViewer->setModel(model);
 }
 
+void HistoryPage::setGraphModel(CommitGraphModel* model)
+{
+    m_graphView->setModel(model);
+    // 同时将历史模型传给 graph view（用于点击节点同步列表）
+    if (auto* histModel = qobject_cast<CommitHistoryModel*>(m_commitListView->model())) {
+        m_graphView->setCommitHistoryModel(histModel);
+    }
+}
+
 void HistoryPage::setCommitDetail(const QString& detail)
 {
     m_commitDetailView->setPlainText(detail);
@@ -42,6 +55,11 @@ void HistoryPage::setCommitDetail(const QString& detail)
 DiffViewer* HistoryPage::diffViewer() const
 {
     return m_diffViewer;
+}
+
+CommitGraphView* HistoryPage::graphView() const
+{
+    return m_graphView;
 }
 
 QListView* HistoryPage::listView() const
@@ -53,7 +71,13 @@ void HistoryPage::setupUi()
 {
     auto* rootLayout = new QVBoxLayout(this);
     rootLayout->setContentsMargins(0, 0, 0, 0);
-    rootLayout->setSpacing(10);
+    rootLayout->setSpacing(8);
+
+    // 树形图面板（自动高度，最大不超过 150px）
+    m_graphView = new CommitGraphView(this);
+    m_graphView->setObjectName(QStringLiteral("commitGraphView"));
+    m_graphView->setMaximumHeight(180);
+    m_graphView->setMinimumHeight(80);
 
     m_splitter = new QSplitter(Qt::Vertical, this);
     m_splitter->setChildrenCollapsible(false);
@@ -102,7 +126,7 @@ void HistoryPage::setupUi()
     topSplitter->setStretchFactor(1, 1);
     topSplitter->setSizes({420, 560});
 
-    // 下半部分：选中 commit 的 diff 查看器
+    // 下半部分：DiffViewer
     m_diffViewer = new DiffViewer(m_splitter);
     m_diffViewer->setPlaceholderText(tr("Select a commit to view its diff"));
 
@@ -111,6 +135,7 @@ void HistoryPage::setupUi()
     m_splitter->setStretchFactor(0, 0);
     m_splitter->setStretchFactor(1, 1);
 
+    rootLayout->addWidget(m_graphView);
     rootLayout->addWidget(m_splitter, 1);
 
     // ---- 信号连接 ----
@@ -118,4 +143,17 @@ void HistoryPage::setupUi()
             this, &HistoryPage::commitSelected);
     connect(m_commitListView, &QListView::clicked,
             this, &HistoryPage::commitSelected);
+
+    // 点击图中节点 → 同步下方列表
+    connect(m_graphView, &CommitGraphView::commitNodeClicked, this,
+            [this](const QString& hash) {
+        if (auto* hm = qobject_cast<CommitHistoryModel*>(m_commitListView->model())) {
+            QModelIndex idx = hm->indexForHash(hash);
+            if (idx.isValid()) {
+                m_commitListView->scrollTo(idx);
+                m_commitListView->setCurrentIndex(idx);
+                emit commitSelected(idx);
+            }
+        }
+    });
 }

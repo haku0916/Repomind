@@ -27,12 +27,14 @@ qt_add_executable(RepoMind
     src/ui/ConflictResolver.h src/ui/ConflictResolver.cpp
     src/ui/ConflictPage.h src/ui/ConflictPage.cpp
     src/ui/ThreeWayMergeViewer.h src/ui/ThreeWayMergeViewer.cpp
+    src/ui/CommitGraphView.h src/ui/CommitGraphView.cpp
     src/ui/MergeEditor.h src/ui/MergeEditor.cpp
     src/domain/repository.h src/domain/repository.cpp
     src/domain/commit.h src/domain/commit.cpp
     src/domain/branch.h src/domain/branch.cpp
     src/domain/filechange.h src/domain/filechange.cpp
     src/domain/diff.h src/domain/diff.cpp
+    src/domain/Tag.h
     src/domain/GitOperationResult.h src/domain/GitOperationResult.cpp
     src/domain/ConflictFile.h src/domain/ConflictFile.cpp
     src/domain/MergeFileContent.h src/domain/MergeFileContent.cpp
@@ -57,6 +59,7 @@ qt_add_executable(RepoMind
     src/models/branchlistmodel.h src/models/branchlistmodel.cpp
     src/models/StashListModel.h src/models/StashListModel.cpp
     src/models/ConflictFileModel.h src/models/ConflictFileModel.cpp
+    src/models/CommitGraphModel.h src/models/CommitGraphModel.cpp
     src/models/MergeLineModel.h src/models/MergeLineModel.cpp
     src/app/application.h src/app/application.cpp
     src/app/appcontext.h src/app/appcontext.cpp

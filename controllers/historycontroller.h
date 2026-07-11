@@ -8,6 +8,7 @@
 #include "BaseController.h"
 #include <QString>
 
+class CommitGraphModel;
 class CommitHistoryModel;
 class DiffLineModel;
 class GitService;
@@ -17,14 +18,18 @@ class HistoryController : public BaseController
     Q_OBJECT
 
 public:
-    // 使用 Git 服务和提交历史/diff 模型构造控制器
+    // 使用 Git 服务和提交历史/diff/图形模型构造控制器
     explicit HistoryController(GitService* gitService,
                                CommitHistoryModel* commitHistoryModel,
+                               CommitGraphModel* commitGraphModel,
                                DiffLineModel* diffLineModel,
                                QObject* parent = nullptr);
 
     // 加载提交历史
     void loadHistory(const QString& repoPath, int maxCount = 100);
+
+    // 加载提交树形图（全部分支拓扑）
+    void loadCommitGraph(const QString& repoPath);
 
     // 获取指定提交的详细信息
     Result<Commit> getCommitDetail(const QString& repoPath, const QString& commitHash);
@@ -41,6 +46,9 @@ public:
     // 返回提交历史模型
     CommitHistoryModel* commitHistoryModel() const;
 
+    // 返回提交图形模型
+    CommitGraphModel* commitGraphModel() const;
+
     // 返回 diff 行模型
     DiffLineModel* diffLineModel() const;
 
@@ -51,6 +59,9 @@ signals:
     // 提交历史加载完成
     void historyLoaded(bool success, const QString& errorMessage);
 
+    // 提交树形图加载完成
+    void commitGraphLoaded(bool success, const QString& errorMessage);
+
     // 提交 diff 加载完成
     void commitDiffLoaded(bool success, const QString& commitHash, const QString& errorMessage);
 
@@ -60,6 +71,9 @@ private:
 
     // 提交历史模型
     CommitHistoryModel* m_commitHistoryModel;
+
+    // 提交图形模型
+    CommitGraphModel* m_commitGraphModel;
 
     // diff 行显示模型
     DiffLineModel* m_diffLineModel;

@@ -137,6 +137,7 @@ void MainController::switchToRepository(const QString& repoPath)
 
     if (m_historyController) {
         m_historyController->loadHistory(repoPath);
+        m_historyController->loadCommitGraph(repoPath);
     }
 
     if (m_branchController) {
@@ -189,6 +190,7 @@ void MainController::refreshAll()
 
     if (m_historyController) {
         m_historyController->loadHistory(m_currentRepoPath);
+        m_historyController->loadCommitGraph(m_currentRepoPath);
     }
 
     if (m_branchController) {

@@ -12,6 +12,7 @@
 #include "controllers/StashController.h"
 #include "controllers/synccontroller.h"
 #include "models/branchlistmodel.h"
+#include "models/CommitGraphModel.h"
 #include "models/commithistorymodel.h"
 #include "models/ConflictFileModel.h"
 #include "models/difflinemodel.h"
@@ -81,6 +82,7 @@ void AppContext::shutdown()
         && !m_fileChangeModel
         && !m_diffLineModel
         && !m_commitHistoryModel
+        && !m_commitGraphModel
         && !m_branchListModel
         && !m_mainController
         && !m_repositoryController
@@ -113,6 +115,7 @@ void AppContext::shutdown()
     m_stashListModel.reset();
     m_branchListModel.reset();
     m_commitHistoryModel.reset();
+    m_commitGraphModel.reset();
     m_conflictFileModel.reset();
     m_mergeLineModel.reset();
     m_diffLineModel.reset();
@@ -193,6 +196,11 @@ DiffLineModel* AppContext::diffLineModel() const
 CommitHistoryModel* AppContext::commitHistoryModel() const
 {
     return m_commitHistoryModel.get();
+}
+
+CommitGraphModel* AppContext::commitGraphModel() const
+{
+    return m_commitGraphModel.get();
 }
 
 BranchListModel* AppContext::branchListModel() const
@@ -406,6 +414,9 @@ void AppContext::clearRepositoryData()
     if (m_commitHistoryModel) {
         m_commitHistoryModel->clear();
     }
+    if (m_commitGraphModel) {
+        m_commitGraphModel->clear();
+    }
 
     if (m_branchListModel) {
         m_branchListModel->clear();
@@ -483,6 +494,10 @@ void AppContext::createDefaultObjects()
         m_commitHistoryModel = std::make_unique<CommitHistoryModel>(this);
     }
 
+    if (!m_commitGraphModel) {
+        m_commitGraphModel = std::make_unique<CommitGraphModel>(this);
+    }
+
     if (!m_branchListModel) {
         m_branchListModel = std::make_unique<BranchListModel>(this);
     }
@@ -510,6 +525,7 @@ void AppContext::createDefaultObjects()
         m_historyController = std::make_unique<HistoryController>(
             m_gitService.get(),
             m_commitHistoryModel.get(),
+            m_commitGraphModel.get(),
             m_diffLineModel.get(),
             this);
     }

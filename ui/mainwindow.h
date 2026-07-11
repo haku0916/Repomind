@@ -73,6 +73,10 @@ public:
     ChangesPage* changesPage() const;
     ConflictPage* conflictPage() const;
 
+    // 获取 HistoryPage / BranchesPage（供 Application 绑定模型）
+    HistoryPage* historyPage() const;
+    BranchesPage* branchesPage() const;
+
     // -- 仓库信息 --
 
     void setCurrentRepository(const QString& name,

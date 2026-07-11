@@ -15,6 +15,7 @@ class ChangesController;
 class StashController;
 class StashListModel;
 class StashService;
+class CommitGraphModel;
 class CommitHistoryModel;
 class ConflictController;
 class ConflictFileModel;
@@ -88,6 +89,10 @@ public:
 
     // 返回提交历史模型；初始化前可能为空
     CommitHistoryModel* commitHistoryModel() const;
+
+    // 返回提交树形图模型；初始化前可能为空
+    CommitGraphModel* commitGraphModel() const;
+
     BranchListModel* branchListModel() const;
     StashListModel* stashListModel() const;
 
@@ -194,6 +199,10 @@ private:
 
     // 当前仓库提交历史模型
     std::unique_ptr<CommitHistoryModel> m_commitHistoryModel;
+
+    // 提交树形图模型
+    std::unique_ptr<CommitGraphModel> m_commitGraphModel;
+
     std::unique_ptr<BranchListModel> m_branchListModel;
     std::unique_ptr<StashListModel> m_stashListModel;
 

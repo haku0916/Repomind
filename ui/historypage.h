@@ -7,6 +7,8 @@ class QAbstractItemModel;
 class QListView;
 class QPlainTextEdit;
 class QSplitter;
+class CommitGraphModel;
+class CommitGraphView;
 class DiffViewer;
 
 // 提交历史页面——提交列表 + 提交详情 + diff 查看器。
@@ -28,11 +30,15 @@ public:
     // 设置 diff 数据源（查看选中提交的 diff）
     void setDiffModel(QAbstractItemModel* model);
 
+    // 设置提交树形图模型
+    void setGraphModel(CommitGraphModel* model);
+
     // 设置选中提交的详情文本
     void setCommitDetail(const QString& detail);
 
     // 返回组件（供外部设置样式）
     DiffViewer* diffViewer() const;
+    CommitGraphView* graphView() const;
     QListView* listView() const;
 
 signals:
@@ -49,6 +55,7 @@ private:
     QPlainTextEdit* m_commitDetailView;
     QSplitter* m_splitter;
     DiffViewer* m_diffViewer;
+    CommitGraphView* m_graphView;
 };
 
 #endif // HISTORYPAGE_H

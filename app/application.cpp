@@ -27,6 +27,7 @@
 #include "ui/clonedialog.h"
 #include "ui/ConflictPage.h"
 #include "ui/ConflictResolver.h"
+#include "ui/historypage.h"
 #include "ui/mainwindow.h"
 #include "ui/toastmanager.h"
 
@@ -285,6 +286,11 @@ void Application::bindMainWindowModels()
     m_mainWindow->setCommitHistoryModel(m_appContext->commitHistoryModel());
     m_mainWindow->setBranchListModel(m_appContext->branchListModel());
     m_mainWindow->setStashListModel(m_appContext->stashListModel());
+
+    // 提交树形图模型绑定
+    if (m_mainWindow->historyPage() && m_appContext->commitGraphModel()) {
+        m_mainWindow->historyPage()->setGraphModel(m_appContext->commitGraphModel());
+    }
 
     if (m_mainWindow->conflictPage()) {
         m_mainWindow->conflictPage()->setModel(m_appContext->conflictFileModel());
