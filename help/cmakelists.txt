@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.19)
+cmake_minimum_required(VERSION 3.19)
 project(RepoMind LANGUAGES CXX)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Concurrent)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Concurrent Network)
 
 qt_standard_project_setup()
 
@@ -14,6 +15,8 @@ qt_add_executable(RepoMind
     src/domain/gittypes.h src/domain/gittypes.cpp
     src/domain/Stash.h src/domain/Stash.cpp
     src/domain/Remote.h src/domain/Remote.cpp
+    src/domain/Account.h src/domain/Account.cpp
+    src/domain/PullRequest.h src/domain/PullRequest.cpp
     src/ui/branchespage.h src/ui/branchespage.cpp
     src/ui/changespage.h src/ui/changespage.cpp
     src/ui/clonedialog.h src/ui/clonedialog.cpp
@@ -24,6 +27,8 @@ qt_add_executable(RepoMind
     src/ui/toastmanager.h src/ui/toastmanager.cpp
     src/ui/StashPage.h src/ui/StashPage.cpp
     src/ui/RemoteSettingsPage.h src/ui/RemoteSettingsPage.cpp
+    src/ui/LoginDialog.h src/ui/LoginDialog.cpp
+    src/ui/PullRequestsPage.h src/ui/PullRequestsPage.cpp
     src/ui/MergeDialog.h src/ui/MergeDialog.cpp
     src/ui/RebaseDialog.h src/ui/RebaseDialog.cpp
     src/ui/ConflictResolver.h src/ui/ConflictResolver.cpp
@@ -42,6 +47,7 @@ qt_add_executable(RepoMind
     src/domain/Operators.h
     src/infrastructure/result.h
     src/infrastructure/gitcommandexecutor.h src/infrastructure/gitcommandexecutor.cpp
+    src/infrastructure/HttpClient.h src/infrastructure/HttpClient.cpp
     src/infrastructure/logger.h src/infrastructure/logger.cpp
     src/services/settingsservice.h src/services/settingsservice.cpp
     src/services/gitservice.h src/services/gitservice.cpp
@@ -50,6 +56,10 @@ qt_add_executable(RepoMind
     src/services/branchservice.h src/services/branchservice.cpp
     src/services/StashService.h src/services/StashService.cpp
     src/services/RemoteService.h src/services/RemoteService.cpp
+    src/services/CredentialStore.h src/services/CredentialStore.cpp
+    src/services/GitHubApiClient.h src/services/GitHubApiClient.cpp
+    src/services/AuthService.h src/services/AuthService.cpp
+    src/services/PullRequestService.h src/services/PullRequestService.cpp
     src/services/repositoryservice.h src/services/repositoryservice.cpp
     src/services/MergeService.h src/services/MergeService.cpp
     src/services/RebaseService.h src/services/RebaseService.cpp
@@ -63,6 +73,7 @@ qt_add_executable(RepoMind
     src/models/branchlistmodel.h src/models/branchlistmodel.cpp
     src/models/StashListModel.h src/models/StashListModel.cpp
     src/models/RemoteListModel.h src/models/RemoteListModel.cpp
+    src/models/PullRequestModel.h src/models/PullRequestModel.cpp
     src/models/ConflictFileModel.h src/models/ConflictFileModel.cpp
     src/models/MergeLineModel.h src/models/MergeLineModel.cpp
     src/models/BaseListModel.h
@@ -85,6 +96,8 @@ qt_add_executable(RepoMind
     src/controllers/branchcontroller.h src/controllers/branchcontroller.cpp
     src/controllers/StashController.h src/controllers/StashController.cpp
     src/controllers/RemoteController.h src/controllers/RemoteController.cpp
+    src/controllers/AuthController.h src/controllers/AuthController.cpp
+    src/controllers/PullRequestController.h src/controllers/PullRequestController.cpp
     src/controllers/synccontroller.h src/controllers/synccontroller.cpp
     src/controllers/MergeController.h src/controllers/MergeController.cpp
     src/controllers/RebaseController.h src/controllers/RebaseController.cpp
@@ -104,6 +117,10 @@ qt_add_executable(RepoMind
     src/test/StashServiceTest.h src/test/StashServiceTest.cpp
     src/test/StashListModelTest.h src/test/StashListModelTest.cpp
     src/test/RemoteServiceTest.h src/test/RemoteServiceTest.cpp
+    src/test/AuthServiceTest.h src/test/AuthServiceTest.cpp
+    src/test/CredentialStoreTest.h src/test/CredentialStoreTest.cpp
+    src/test/PullRequestServiceTest.h src/test/PullRequestServiceTest.cpp
+    src/test/PullRequestModelTest.h src/test/PullRequestModelTest.cpp
     src/test/MergeServiceTest.h src/test/MergeServiceTest.cpp
     src/test/RebaseServiceTest.h src/test/RebaseServiceTest.cpp
     src/test/TestUtils.h
@@ -115,4 +132,23 @@ target_include_directories(RepoMind PRIVATE
 
 target_link_libraries(RepoMind
     PRIVATE
-        Qt::Cor
+        Qt::Core
+        Qt::Widgets
+        Qt6::Concurrent
+        Qt6::Network
+)
+
+include(GNUInstallDirs)
+
+install(TARGETS RepoMind
+    BUNDLE  DESTINATION .
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+)
+
+qt_generate_deploy_app_script(
+    TARGET RepoMind
+    OUTPUT_SCRIPT deploy_script
+    NO_UNSUPPORTED_PLATFORM_ERROR
+)
+install(SCRIPT ${deploy_script})
