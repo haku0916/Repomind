@@ -8,6 +8,7 @@
 #include "controllers/MergeController.h"
 #include "controllers/RebaseController.h"
 #include "controllers/repositorycontroller.h"
+#include "controllers/RemoteController.h"
 #include "controllers/StashController.h"
 #include "controllers/synccontroller.h"
 #include "domain/commit.h"
@@ -20,6 +21,7 @@
 #include "models/difflinemodel.h"
 #include "models/filechangemodel.h"
 #include "models/repositorylistmodel.h"
+#include "models/RemoteListModel.h"
 #include "models/StashListModel.h"
 #include "services/gitservice.h"
 #include "services/settingsservice.h"
@@ -285,6 +287,7 @@ void Application::bindMainWindowModels()
     m_mainWindow->setCommitHistoryModel(m_appContext->commitHistoryModel());
     m_mainWindow->setBranchListModel(m_appContext->branchListModel());
     m_mainWindow->setStashListModel(m_appContext->stashListModel());
+    m_mainWindow->setRemoteListModel(m_appContext->remoteListModel());
 
     if (m_mainWindow->conflictPage()) {
         m_mainWindow->conflictPage()->setModel(m_appContext->conflictFileModel());
@@ -600,16 +603,65 @@ void Application::connectMainWindowSignals()
         m_appContext->stashController()->showStashDiff(currentRepositoryPath(), index);
     });
 
+    // ---- Remote 操作 ----
+    QObject::connect(window, &MainWindow::addRemoteRequested, window, [this](const QString& name, const QString& url) {
+        if (!ensureCurrentRepository(QStringLiteral("Add remote"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Adding remote..."));
+        const auto result = m_appContext->remoteController()->addRemote(currentRepositoryPath(), name, url);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Add remote"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::removeRemoteRequested, window, [this](const QString& name) {
+        if (!ensureCurrentRepository(QStringLiteral("Remove remote"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Removing remote..."));
+        const auto result = m_appContext->remoteController()->removeRemote(currentRepositoryPath(), name);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Remove remote"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::renameRemoteRequested, window, [this](const QString& oldName, const QString& newName) {
+        if (!ensureCurrentRepository(QStringLiteral("Rename remote"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Renaming remote..."));
+        const auto result = m_appContext->remoteController()->renameRemote(currentRepositoryPath(), oldName, newName);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Rename remote"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::setRemoteUrlRequested, window, [this](const QString& name, const QString& url) {
+        if (!ensureCurrentRepository(QStringLiteral("Set remote URL"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Updating remote URL..."));
+        const auto result = m_appContext->remoteController()->setRemoteUrl(currentRepositoryPath(), name, url);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Set remote URL"), result.errorMessage());
+        }
+    });
+
+    // ---- Rebase 操作 ----
     QObject::connect(window, &MainWindow::rebaseRequested, window, [this](const QString& /*name*/) {
         if (ensureCurrentRepository(QStringLiteral("Rebase branch"))) {
-            // 使用增强版 Rebase 流程：弹出 RebaseDialog 让用户选择基准分支
             m_appContext->branchController()->showRebaseDialog(
                 currentRepositoryPath(),
                 currentBranchNameForPath(currentRepositoryPath()));
         }
     });
 
-    // ConflictPage: 点击冲突文件 → 加载到右侧编辑器
+    // ---- Conflict 操作 ----
     if (window->conflictPage()) {
         QObject::connect(window->conflictPage(),
                          &ConflictPage::conflictFileSelected,
@@ -622,7 +674,6 @@ void Application::connectMainWindowSignals()
             }
         });
 
-        // ConflictPage: 刷新按钮 → 重新加载冲突列表
         QObject::connect(window->conflictPage()->refreshButton(),
                          &QPushButton::clicked,
                          window,
@@ -811,7 +862,24 @@ void Application::connectControllerSignals()
         }
     });
 
-    // ConflictPage: 用户点击 "Mark Resolved" → git add 该文件
+    // ---- Remote 控制器信号 ----
+    QObject::connect(m_appContext->remoteController(), &RemoteController::remotesLoaded,
+                     window, [this](bool success, const QString& errorMessage) {
+        if (!success) {
+            showError(QStringLiteral("Load remotes"), errorMessage);
+        }
+    });
+
+    QObject::connect(m_appContext->remoteController(), &RemoteController::operationFinished,
+                     window, [this](const QString& operation, bool success, const QString& errorMessage) {
+        if (success) {
+            showInfo(QStringLiteral("Remote operation completed."));
+        } else {
+            showError(operation, errorMessage);
+        }
+    });
+
+    // ---- Conflict 控制器信号 ----
     if (m_mainWindow && m_mainWindow->conflictPage()
         && m_mainWindow->conflictPage()->conflictResolver()) {
         QObject::connect(m_mainWindow->conflictPage()->conflictResolver(),

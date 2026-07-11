@@ -9,6 +9,7 @@
 #include "controllers/MergeToolController.h"
 #include "controllers/RebaseController.h"
 #include "controllers/repositorycontroller.h"
+#include "controllers/RemoteController.h"
 #include "controllers/StashController.h"
 #include "controllers/synccontroller.h"
 #include "models/branchlistmodel.h"
@@ -17,6 +18,7 @@
 #include "models/difflinemodel.h"
 #include "models/filechangemodel.h"
 #include "models/MergeLineModel.h"
+#include "models/RemoteListModel.h"
 #include "models/repositorylistmodel.h"
 #include "models/StashListModel.h"
 #include "services/branchservice.h"
@@ -26,6 +28,7 @@
 #include "services/MergeService.h"
 #include "services/MergeToolService.h"
 #include "services/RebaseService.h"
+#include "services/RemoteService.h"
 #include "services/repositoryservice.h"
 #include "services/settingsservice.h"
 #include "services/StashService.h"
@@ -72,6 +75,7 @@ void AppContext::shutdown()
         && !m_gitTaskRunner
         && !m_repositoryService
         && !m_branchService
+        && !m_remoteService
         && !m_syncService
         && !m_mergeService
         && !m_rebaseService
@@ -82,11 +86,13 @@ void AppContext::shutdown()
         && !m_diffLineModel
         && !m_commitHistoryModel
         && !m_branchListModel
+        && !m_remoteListModel
         && !m_mainController
         && !m_repositoryController
         && !m_changesController
         && !m_historyController
         && !m_branchController
+        && !m_remoteController
         && !m_syncController
         && !m_mergeController
         && !m_rebaseController) {
@@ -100,6 +106,7 @@ void AppContext::shutdown()
 
     m_mainController.reset();
     m_syncController.reset();
+    m_remoteController.reset();
     m_stashController.reset();
     m_branchController.reset();
     m_historyController.reset();
@@ -110,6 +117,7 @@ void AppContext::shutdown()
     m_conflictCtrl.reset();
     m_mergeToolController.reset();
 
+    m_remoteListModel.reset();
     m_stashListModel.reset();
     m_branchListModel.reset();
     m_commitHistoryModel.reset();
@@ -120,6 +128,7 @@ void AppContext::shutdown()
     m_repositoryListModel.reset();
 
     m_syncService.reset();
+    m_remoteService.reset();
     m_stashService.reset();
     m_branchService.reset();
     m_mergeService.reset();
@@ -170,6 +179,11 @@ StashService* AppContext::stashService() const
     return m_stashService.get();
 }
 
+RemoteService* AppContext::remoteService() const
+{
+    return m_remoteService.get();
+}
+
 SyncService* AppContext::syncService() const
 {
     return m_syncService.get();
@@ -205,6 +219,11 @@ StashListModel* AppContext::stashListModel() const
     return m_stashListModel.get();
 }
 
+RemoteListModel* AppContext::remoteListModel() const
+{
+    return m_remoteListModel.get();
+}
+
 MainController* AppContext::mainController() const
 {
     return m_mainController.get();
@@ -233,6 +252,11 @@ BranchController* AppContext::branchController() const
 StashController* AppContext::stashController() const
 {
     return m_stashController.get();
+}
+
+RemoteController* AppContext::remoteController() const
+{
+    return m_remoteController.get();
 }
 
 SyncController* AppContext::syncController() const
@@ -414,6 +438,10 @@ void AppContext::clearRepositoryData()
     if (m_stashListModel) {
         m_stashListModel->clear();
     }
+
+    if (m_remoteListModel) {
+        m_remoteListModel->clear();
+    }
 }
 
 void AppContext::updateGitExecutablePath(const QString& gitExecutablePath)
@@ -463,6 +491,10 @@ void AppContext::createDefaultObjects()
         m_stashService = std::make_unique<StashService>(m_gitService.get());
     }
 
+    if (!m_remoteService) {
+        m_remoteService = std::make_unique<RemoteService>(m_gitService.get());
+    }
+
     if (!m_syncService) {
         m_syncService = std::make_unique<SyncService>(m_gitService.get());
     }
@@ -489,6 +521,10 @@ void AppContext::createDefaultObjects()
 
     if (!m_stashListModel) {
         m_stashListModel = std::make_unique<StashListModel>(this);
+    }
+
+    if (!m_remoteListModel) {
+        m_remoteListModel = std::make_unique<RemoteListModel>(this);
     }
 
     if (!m_repositoryController) {
@@ -596,6 +632,13 @@ void AppContext::createDefaultObjects()
             this);
     }
 
+    if (!m_remoteController) {
+        m_remoteController = std::make_unique<RemoteController>(
+            m_remoteService.get(),
+            m_remoteListModel.get(),
+            this);
+    }
+
     if (!m_syncController) {
         m_syncController = std::make_unique<SyncController>(
             m_syncService.get(),
@@ -611,6 +654,7 @@ void AppContext::createDefaultObjects()
     m_mainController->setHistoryController(m_historyController.get());
     m_mainController->setBranchController(m_branchController.get());
     m_mainController->setStashController(m_stashController.get());
+    m_mainController->setRemoteController(m_remoteController.get());
     m_mainController->setSyncController(m_syncController.get());
     m_mainController->setConflictController(m_conflictCtrl.get());
     m_mainController->setGitService(m_gitService.get());

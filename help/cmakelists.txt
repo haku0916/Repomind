@@ -12,6 +12,7 @@ qt_add_executable(RepoMind
     src/ui/mainwindow.h
     src/ui/mainwindow.ui
     src/domain/gittypes.h src/domain/gittypes.cpp
+    src/domain/Remote.h src/domain/Remote.cpp
     src/domain/Stash.h src/domain/Stash.cpp
     src/ui/branchespage.h src/ui/branchespage.cpp
     src/ui/changespage.h src/ui/changespage.cpp
@@ -21,6 +22,7 @@ qt_add_executable(RepoMind
     src/ui/historypage.h src/ui/historypage.cpp
     src/ui/preferencesdialog.h src/ui/preferencesdialog.cpp
     src/ui/toastmanager.h src/ui/toastmanager.cpp
+    src/ui/RemoteSettingsPage.h src/ui/RemoteSettingsPage.cpp
     src/ui/StashPage.h src/ui/StashPage.cpp
     src/ui/MergeDialog.h src/ui/MergeDialog.cpp
     src/ui/RebaseDialog.h src/ui/RebaseDialog.cpp
@@ -44,6 +46,7 @@ qt_add_executable(RepoMind
     src/services/gittaskrunner.h src/services/gittaskrunner.cpp
     src/services/syncservice.h src/services/syncservice.cpp
     src/services/branchservice.h src/services/branchservice.cpp
+    src/services/RemoteService.h src/services/RemoteService.cpp
     src/services/StashService.h src/services/StashService.cpp
     src/services/repositoryservice.h src/services/repositoryservice.cpp
     src/services/MergeService.h src/services/MergeService.cpp
@@ -55,6 +58,7 @@ qt_add_executable(RepoMind
     src/models/commithistorymodel.h src/models/commithistorymodel.cpp
     src/models/difflinemodel.h src/models/difflinemodel.cpp
     src/models/branchlistmodel.h src/models/branchlistmodel.cpp
+    src/models/RemoteListModel.h src/models/RemoteListModel.cpp
     src/models/StashListModel.h src/models/StashListModel.cpp
     src/models/ConflictFileModel.h src/models/ConflictFileModel.cpp
     src/models/MergeLineModel.h src/models/MergeLineModel.cpp
@@ -68,6 +72,7 @@ qt_add_executable(RepoMind
     src/controllers/changescontroller.h src/controllers/changescontroller.cpp
     src/controllers/historycontroller.h src/controllers/historycontroller.cpp
     src/controllers/branchcontroller.h src/controllers/branchcontroller.cpp
+    src/controllers/RemoteController.h src/controllers/RemoteController.cpp
     src/controllers/StashController.h src/controllers/StashController.cpp
     src/controllers/synccontroller.h src/controllers/synccontroller.cpp
     src/controllers/MergeController.h src/controllers/MergeController.cpp
@@ -83,6 +88,7 @@ qt_add_executable(RepoMind
     src/test/FileChangeModelTest.h src/test/FileChangeModelTest.cpp
     src/test/CommitHistoryModelTest.h src/test/CommitHistoryModelTest.cpp
     src/test/BranchListModelTest.h src/test/BranchListModelTest.cpp
+    src/test/RemoteServiceTest.h src/test/RemoteServiceTest.cpp
     src/test/StashServiceTest.h src/test/StashServiceTest.cpp
     src/test/StashListModelTest.h src/test/StashListModelTest.cpp
     src/test/MergeServiceTest.h src/test/MergeServiceTest.cpp

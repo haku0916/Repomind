@@ -9,6 +9,7 @@
 #include "test/RepositoryServiceTest.h"
 #include "test/SettingServiceTest.h"
 #include "test/StashListModelTest.h"
+#include "test/RemoteServiceTest.h"
 #include "test/StashServiceTest.h"
 #include "test/SyncServiceTest.h"
 
@@ -30,6 +31,7 @@ const char* CommitHistoryModelTestArgument = "--run-commithistorymodeltest";
 const char* BranchListModelTestArgument    = "--run-branchlistmodeltest";
 const char* StashServiceTestArgument       = "--run-stashservicetest";
 const char* StashListModelTestArgument     = "--run-stashlistmodeltest";
+const char* RemoteServiceTestArgument      = "--run-remoteservicetest";
 const char* RunAllTestsArgument           = "--run-all-tests";
 const char* HelpArgument                  = "--help";
 
@@ -47,6 +49,7 @@ enum class RunMode {
     BranchListModelTest,   // 运行 BranchListModel / RepositoryListModel 测试
     StashServiceTest,     // 运行 StashService 测试
     StashListModelTest,   // 运行 StashListModel 测试
+    RemoteServiceTest,    // 运行 RemoteService 测试
     AllTests,            // 运行所有测试
     Help                 // 显示帮助信息
 };
@@ -85,6 +88,10 @@ RunMode detectRunMode(const QStringList& arguments)
         }
     }
 
+    if (arguments.contains(QString::fromLatin1(RemoteServiceTestArgument))) {
+        return RunMode::RemoteServiceTest;
+    }
+
     return RunMode::Normal;
 }
 
@@ -107,6 +114,7 @@ void printHelp()
         << "  --run-branchlistmodeltest         Run the BranchListModel / RepositoryListModel tests\n"
         << "  --run-stashservicetest            Run the StashService tests\n"
         << "  --run-stashlistmodeltest          Run the StashListModel tests\n"
+        << "  --run-remoteservicetest          Run the RemoteService tests\n"
         << "  --run-all-tests                  Run all test suites\n"
         << "  --help                           Show this help message\n"
         << "\n"
@@ -172,6 +180,7 @@ int runAllTests()
     if (!runAndReport<BranchListModelTest>(out, err, "BranchListModelTest"))       ++failedCount;
     if (!runAndReport<StashServiceTest>(out, err, "StashServiceTest"))             ++failedCount;
     if (!runAndReport<StashListModelTest>(out, err, "StashListModelTest"))         ++failedCount;
+    if (!runAndReport<RemoteServiceTest>(out, err, "RemoteServiceTest"))           ++failedCount;
 
     out << "\n=== Test Summary: ";
 
@@ -215,12 +224,7 @@ int main(int argc, char* argv[])
         return runAllTests();
     }
 
-    case RunMode::Normal:
-    default: {
-        break; // 在 switch 之后处理
-    }
-
-    // 11 个测试模式统一通过模板宏展开
+    // 测试模式统一通过模板宏展开
 #define REPOMIND_RUN_TEST(TestClass, TestName) \
     case RunMode::TestClass: { \
         QCoreApplication coreApp(argc, argv); \
@@ -238,8 +242,13 @@ int main(int argc, char* argv[])
     REPOMIND_RUN_TEST(BranchListModelTest,      "BranchListModelTest")
     REPOMIND_RUN_TEST(StashServiceTest,         "StashServiceTest")
     REPOMIND_RUN_TEST(StashListModelTest,       "StashListModelTest")
+    REPOMIND_RUN_TEST(RemoteServiceTest,        "RemoteServiceTest")
 
 #undef REPOMIND_RUN_TEST
+
+    case RunMode::Normal:
+    default:
+        break; // 在 switch 之后处理
     }
 
     // Normal 模式：启动图形界面

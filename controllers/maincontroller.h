@@ -9,6 +9,7 @@ class ChangesController;
 class ConflictController;
 class GitService;
 class HistoryController;
+class RemoteController;
 class RepositoryController;
 class SettingsService;
 class StashController;
@@ -28,6 +29,7 @@ public:
     void setHistoryController(HistoryController* controller);
     void setBranchController(BranchController* controller);
     void setStashController(StashController* controller);
+    void setRemoteController(RemoteController* controller);
     void setSyncController(SyncController* controller);
     void setConflictController(ConflictController* controller);
     void setGitService(GitService* gitService);
@@ -53,6 +55,7 @@ public:
     HistoryController* historyController() const;
     BranchController* branchController() const;
     StashController* stashController() const;
+    RemoteController* remoteController() const;
     SyncController* syncController() const;
     ConflictController* conflictController() const;
 
@@ -91,6 +94,9 @@ private:
 
     // Stash 管理控制器
     StashController* m_stashController;
+
+    // Remote 管理控制器
+    RemoteController* m_remoteController;
 
     // 远程同步控制器
     SyncController* m_syncController;

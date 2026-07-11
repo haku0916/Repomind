@@ -1028,6 +1028,105 @@ Result<void> GitService::removeRemote(const QString& repoPath,
         repoPath));
 }
 
+Result<std::vector<Remote>> GitService::remoteDetails(const QString& repoPath) const
+{
+    const Result<QString> result = m_executor.remoteVerbose(repoPath);
+
+    if (result.isFailure()) {
+        return Result<std::vector<Remote>>::failure(result.error());
+    }
+
+    std::vector<Remote> remotes;
+    const QStringList lines = result.value().split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+
+    for (const QString& line : lines) {
+        const QString trimmed = line.trimmed();
+        if (trimmed.isEmpty()) {
+            continue;
+        }
+
+        // 格式: "<name>\t<url> (fetch)" 或 "<name>\t<url> (push)"
+        const int tabIndex = trimmed.indexOf(QLatin1Char('\t'));
+        if (tabIndex < 0) {
+            continue;
+        }
+
+        const QString name = trimmed.left(tabIndex).trimmed();
+        QString remainder = trimmed.mid(tabIndex + 1).trimmed();
+
+        const bool isPush = remainder.endsWith(QStringLiteral(" (push)"));
+        if (remainder.endsWith(QStringLiteral(" (fetch)"))) {
+            remainder.chop(8);
+        } else if (isPush) {
+            remainder.chop(7);
+        }
+        const QString url = remainder.trimmed();
+
+        if (name.isEmpty()) {
+            continue;
+        }
+
+        // 若已存在同名 remote 则更新 pushUrl，否则新增
+        auto it = std::find_if(remotes.begin(), remotes.end(),
+                               [&name](const Remote& r) { return r.name() == name; });
+        if (it != remotes.end()) {
+            if (isPush) {
+                it->setPushUrl(url);
+            } else if (it->url().isEmpty()) {
+                it->setUrl(url);
+            }
+        } else {
+            Remote remote(name);
+            if (isPush) {
+                remote.setPushUrl(url);
+            } else {
+                remote.setUrl(url);
+            }
+            remotes.push_back(remote);
+        }
+    }
+
+    return Result<std::vector<Remote>>::success(remotes);
+}
+
+Result<void> GitService::renameRemote(const QString& repoPath,
+                                     const QString& oldName,
+                                     const QString& newName) const
+{
+    const QString cleanOld = oldName.trimmed();
+    if (cleanOld.isEmpty()) {
+        return Result<void>::failure(
+            Error::invalidArgument(QStringLiteral("Old remote name cannot be empty.")));
+    }
+
+    const QString cleanNew = newName.trimmed();
+    if (cleanNew.isEmpty()) {
+        return Result<void>::failure(
+            Error::invalidArgument(QStringLiteral("New remote name cannot be empty.")));
+    }
+
+    return m_executor.remoteRename(repoPath, cleanOld, cleanNew);
+}
+
+Result<void> GitService::setRemoteUrl(const QString& repoPath,
+                                     const QString& name,
+                                     const QString& url) const
+{
+    const QString cleanName = name.trimmed();
+    if (cleanName.isEmpty()) {
+        return Result<void>::failure(
+            Error::invalidArgument(QStringLiteral("Remote name cannot be empty.")));
+    }
+
+    const QString cleanUrl = url.trimmed();
+    if (cleanUrl.isEmpty()) {
+        return Result<void>::failure(
+            Error::invalidArgument(QStringLiteral("Remote URL cannot be empty.")));
+    }
+
+    return m_executor.remoteSetUrl(repoPath, cleanName, cleanUrl);
+}
+
 // ============================================================================
 // Stash 管理
 // ============================================================================
