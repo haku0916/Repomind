@@ -1,0 +1,292 @@
+=================================================================
+提交历史树形图（Commit Graph）—— 设计方案
+=================================================================
+
+功能：在 HistoryPage 中以树形/图形方式可视化提交历史，包括：
+      - 提交节点（dot）和父子连线
+      - 分支标签（branch label，彩色圆角矩形）
+      - Tag 标注
+      - HEAD 指针指示
+      - 支持横向时间轴（从左到右）或纵向布局（从上到下）
+
+=================================================================
+一、现有代码分析
+=================================================================
+
+1.1 已有的数据支撑
+
+  Commit 类（domain/commit.h）：
+    - parentHashes() 返回 QStringList，已包含完整父提交哈希列表
+    - isMergeCommit() 判断 parentHashes().size() > 1
+    - hash() / shortHash() / summary() / authorDate() 等展示字段齐全
+    → 拓扑信息已具备，无需修改 Commit 类
+
+  Branch 类（domain/branch.h）：
+    - headCommitHash() 指向该分支最新的提交
+    - name() / isCurrent() / isLocal() / isRemote() 可区分分支类型
+    → 分支标签信息已具备，无需修改 Branch 类
+
+  GitService::commitHistory()（services/gitservice.cpp 第 425 行）：
+    - 使用 git log --pretty=format: 自定义分隔符格式
+    - 当前格式字段：%H %P %an %ae %ad %cn %ce %cd %s %b
+    - 已包含 %P（父提交哈希），可以构建拓扑
+    - 当前仅返回 master 分支的线性历史（未加 --all）
+    → 需要新增方法获取"全部分支 + 拓扑顺序"的数据
+
+  GitService::branches()（第 454 行）：
+    - 使用 git for-each-ref refs/heads refs/remotes
+    - 返回每个分支的 headCommitHash、名称、类型
+    → 可以直接获取"哪些提交是分支头"
+
+  HistoryPage（ui/historypage.h/cpp）：
+    - 当前布局：左侧 QListView（提交列表） + 右侧 QPlainTextEdit（详情）+ 下方 DiffViewer
+    - 使用 CommitHistoryModel 作为数据源
+    → 可以在此页面上方或左侧新增 GraphView 面板
+
+1.2 当前缺失的部分
+
+  - 没有 Tag 域对象（需要新建 domain/Tag.h）
+  - 没有获取 tag 列表的 Service 方法
+  - 没有"获取全部分支的拓扑顺序提交"的 Git 命令封装
+  - 没有 CommitGraphModel（图形布局的数据模型）
+  - 没有 CommitGraphView（自绘图形控件）
+  - CommitHistoryModel 目前用 std::vector<Commit> 线性存储，不支持行列坐标
+
+=================================================================
+二、设计思路
+=================================================================
+
+2.1 总体方案
+
+  在 HistoryPage 上方新增一个 CommitGraphView 面板（可折叠），
+  展示当前仓库全部分支的提交拓扑关系。
+  下方保留现有的 QListView + 详情 + DiffViewer 布局不变。
+  用户点击图中某个提交节点时，下方列表自动滚动到对应位置。
+
+  图形采用纵向布局（从上到下，新提交在上），
+  每一列代表一条分支线，每个提交是一个实心圆点，
+  父子提交之间用竖线和斜线连接，
+  分支标签显示在对应提交节点旁边（彩色背景圆角矩形），
+  HEAD 用特殊标记（如星形或不同颜色粗边框）。
+
+2.2 数据获取方案
+
+  使用一条 git 命令获取拓扑 + 引用信息：
+
+    git log --all --topo-order --reflog --date=iso-strict
+            --pretty=format:"%x1e%H%x1f%P%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%D%x1f%b"
+            --name-only -n 500
+
+  关键变化：
+    - 新增 --all：遍历所有分支的提交（不仅仅是 HEAD）
+    - 新增 --topo-order：按拓扑顺序排列（子提交在父提交之前）
+    - 新增 %D：ref names（输出格式如 "HEAD -> main, origin/main, tag: v1.0"）
+    - 去掉 --reflog（仅在需要显示 reflog 时添加）
+
+  分支/Tag 位置通过 %D 字段直接解析，无需额外的 show-ref 调用。
+
+2.3 图形布局算法
+
+  算法：基于"预留列"的拓扑排序布局（参考 gitk / GitLens 的实现思路）
+
+  输入：按拓扑顺序排列的 Commit 列表（每个 commit 带有 parentHashes）
+  输出：每个 commit 的 (row, column) 坐标
+
+  步骤：
+    1. 建立 hash → commit 索引映射
+    2. 从最早的提交开始（topo-order 反过来），为每个提交分配列号：
+       - 普通提交（1 个 parent）：继承 parent 的列号
+       - 合并提交（2+ parents）：占据一个新列，parent 列保持
+       - 分支的第一个提交（其 hash 无子提交引用）：分配空闲列
+    3. 为每条列记录所有"经过"该列的提交范围，
+       用于绘制分支线（竖线从父提交画到子提交）
+    4. 处理分叉（fork）和合并（merge）的斜线连接：
+       - 分叉：从父提交的列画斜线到子提交的列
+       - 合并：从多个父提交的列画斜线汇聚到合并提交的列
+
+  复杂度：O(n) 时间，n 为提交数，对于 500 个提交毫秒级完成。
+
+2.4 渲染方案
+
+  使用 QWidget::paintEvent 自定义绘制（QPainter），不使用 QGraphicsScene。
+
+  每行高度固定（如 28px），列宽固定（如 16px），
+  整体使用 QScrollArea 包裹以支持大量提交的滚动。
+
+  绘制元素（从下到上 z-order）：
+    1. 分支线（竖线 + 斜线）：QPainter::drawLine，颜色与分支标签一致
+    2. 提交节点（实心圆）：半径 4px，fill 颜色按分支
+    3. 分支标签（圆角矩形 + 文字）：QPainter::drawRoundedRect + drawText
+    4. Tag 标注（小标签）：类似分支标签，使用黄色背景
+    5. HEAD 标记：节点外圈加粗边框或不同颜色（如亮绿色）
+
+  颜色分配：为每个分支名分配一个颜色（从预定义的 12 色调色板中循环取用），
+  同一分支的所有提交节点和标签使用相同颜色，斜线从父分支颜色渐变到子分支颜色。
+
+=================================================================
+三、新增/修改文件清单
+=================================================================
+
+3.1 新建文件
+
+  domain/Tag.h                           — Tag 数据类（name, targetHash, type: lightweight/annotated）
+  models/CommitGraphModel.h/.cpp         — 图形布局数据模型
+                                          结构体 CommitGraphNode:
+                                            int row;        // 行号（0 = 最新）
+                                            int column;     // 列号
+                                            QString hash;   // 提交哈希
+                                            QStringList branchLabels;  // 该节点的分支标签列表
+                                            QStringList tagLabels;     // 该节点的 tag 标签列表
+                                            bool isHEAD;    // 是否为 HEAD 指向
+                                          方法:
+                                            void buildLayout(commits, branches, tags)
+                                            CommitGraphNode nodeAt(row)
+                                            int totalRows() / int totalColumns()
+                                            QColor branchColor(branchName)
+
+  ui/CommitGraphView.h/.cpp              — 自绘图形控件
+                                          方法:
+                                            void setModel(CommitGraphModel*)
+                                            void setCommitHistoryModel(CommitHistoryModel*)
+                                                       // 用于点击图节点时同步列表选择
+                                          信号:
+                                            void commitNodeClicked(const QString& hash)
+                                          绘制:
+                                            paintEvent(QPaintEvent*) override
+                                            mousePressEvent(QMouseEvent*) override
+                                            resizeEvent(QResizeEvent*) override
+                                          内部:
+                                            int rowHeight = 28
+                                            int columnWidth = 16
+                                            int nodeRadius = 4
+                                            QHash<QString, QColor> m_branchColors
+
+3.2 修改文件
+
+  services/gitservice.h                  — 新增三个方法：
+    Result<QList<Commit>> commitGraph(const QString& repoPath, int maxCount = 500) const;
+      // 使用 --all --topo-order %H %P + %D 获取全部分支拓扑提交
+    Result<QList<Tag>> tags(const QString& repoPath) const;
+      // git tag --format="%(refname:short)%x1f%(objectname)%x1f%(creatordate:iso-strict)"
+      // 获取所有 tag 列表
+    Result<QString> currentHEAD(const QString& repoPath) const;
+      // git rev-parse HEAD，获取当前 HEAD 指向的提交哈希
+
+  services/gitservice.cpp                — 实现上述三个方法
+    - commitGraph() 复用现有 parseLogOutput() 逻辑，额外解析 %D 字段提取 ref names
+    - 新增 parseRefNames(D_field) 辅助函数：
+        解析 "HEAD -> main, origin/main, tag: v1.0"
+        返回 {branches: ["main", "origin/main"], tags: ["v1.0"], isHEAD: true}
+
+  controllers/historycontroller.h/.cpp   — 新增方法：
+    void loadCommitGraph(const QString& repoPath);
+      // 调用 GitService::commitGraph() + tags() + branches()
+      // 构建 CommitGraphModel::buildLayout()
+      // 发出 commitGraphLoaded 信号
+    信号: void commitGraphLoaded(bool success, const QString& errorMessage)
+
+  ui/historypage.h/.cpp                  — 修改布局：
+    - 在现有 QSplitter 上方新增 CommitGraphView（可折叠面板）
+    - 新增方法：void setGraphModel(CommitGraphModel*)
+    - 连接 CommitGraphView::commitNodeClicked → 下方列表跳转到对应提交
+
+  app/appcontext.h/.cpp                  — 创建 CommitGraphModel 并注入 HistoryController
+
+=================================================================
+四、数据流
+=================================================================
+
+  用户打开仓库 / 切换到 History 标签
+    → HistoryController::loadCommitGraph(repoPath)
+      → GitService::commitGraph(repoPath)       // git log --all --topo-order ...
+        → 解析 %H %P %D → QList<Commit> + refNames
+      → GitService::branches(repoPath)           // git for-each-ref
+      → GitService::tags(repoPath)               // git tag
+      → GitService::currentHEAD(repoPath)        // git rev-parse HEAD
+      → CommitGraphModel::buildLayout(commits, branches, tags, headHash)
+        → 拓扑排序 → 分配行列 → 生成 CommitGraphNode 列表
+      → CommitGraphView::setModel(graphModel)
+        → update() → paintEvent 触发重绘
+
+  用户点击图中的提交节点
+    → CommitGraphView::commitNodeClicked(hash)
+      → HistoryPage 同步下方列表：CommitHistoryModel::indexForHash(hash)
+      → QListView::scrollTo(index)
+      → 加载该提交的详情和 diff
+
+=================================================================
+五、渲染效果参考
+=================================================================
+
+  纵向布局示意（从上到下，新→旧）：
+
+    ● main ──── ● ──── ● ──── ● (HEAD → main)
+                │               │
+    ● feature ─┘               │
+                                │
+    ● origin/main ──────────────┘
+
+  每个提交节点：
+    - 实心圆点（半径 4px），颜色与该节点主要分支标签一致
+    - 右边显示 shortHash + summary 首行（前 60 字符，超过截断）
+    - 如有分支标签，在节点下方显示彩色圆角矩形（如 "main" 蓝色底白字、
+      "feature" 绿色底白字、"origin/main" 灰色底白字）
+    - 如有 tag 标注，在分支标签右侧显示小标签（黄色背景）
+    - HEAD 用特殊标记（绿色外圈或星形符号 "◀"）
+
+  行间距 28px，列间距 16px，支持水平滚动和垂直滚动。
+  分支线条使用 2px 宽，颜色与源分支一致。
+
+=================================================================
+六、优先级与分阶段实施建议
+=================================================================
+
+  Phase 1（基础拓扑，约 12 小时）：
+    1. 新建 domain/Tag.h
+    2. GitService 新增 commitGraph() / tags() / currentHEAD()
+    3. 新建 CommitGraphModel（布局算法实现）
+    4. 新建 CommitGraphView（基础绘制：节点 + 分支线 + 标签）
+    5. HistoryPage 集成 CommitGraphView
+    6. HistoryController 新增 loadCommitGraph
+
+  Phase 2（交互增强，约 6 小时）：
+    1. 点击节点同步下方列表和详情
+    2. 鼠标悬停显示完整提交信息 tooltip
+    3. 分支标签右键菜单（checkout / merge / delete 等）
+    4. 可折叠/展开面板
+    5. 横向滚动条 + 纵向滚动条
+
+  Phase 3（视觉优化，约 4 小时）：
+    1. 渐变色分支线（父→子颜色过渡）
+    2. 高亮当前选中提交
+    3. 搜索框高亮匹配的提交节点
+    4. 性能优化：虚拟滚动（只绘制可见区域的节点）
+    5. 主题适配（暗色/亮色模式切换颜色方案）
+
+=================================================================
+七、关键设计决策
+=================================================================
+
+  Q1：为什么不用 git log --graph 的 ASCII 输出？
+  A1：--graph 输出是纯文本的 ASCII 图形，解析困难（每行的列位置取决于
+      所有前序行的布局），且无法带出自定义颜色和交互（如点击节点）。
+      自己实现布局算法可以精确控制每个节点的坐标和渲染样式。
+
+  Q2：为什么用自绘 QPainter 而不是 QGraphicsScene？
+  A2：QGraphicsScene 适合大量可交互的独立图形对象，但提交树形图中的
+      节点数量可能达到数千个（大型仓库），每个节点都一个 QGraphicsItem
+      会导致内存和性能问题。自绘可以在 paintEvent 中只绘制当前可见区域
+      （虚拟滚动），性能和内存都更优。
+
+  Q3：为什么要在同一条 git log 命令中返回 %D（ref names）？
+  A3：避免 N+1 查询。如果用单独的命令查询每个分支的 head commit，
+      100 个分支就要 100 次 git 调用。在 log 中通过 %D 一次性获取
+      所有 ref names，只需要一条命令即可完成。
+
+  Q4：CommitGraphModel 和 CommitHistoryModel 的关系？
+  A4：CommitGraphModel 负责图形布局（行列坐标 + 节点信息），
+      CommitHistoryModel 负责列表展示（保持现有 QListView 用法不变）。
+      两者共享同一批 Commit 数据，但组织方式不同：
+      - CommitGraphModel 按拓扑顺序排列所有分支的提交
+      - CommitHistoryModel 按时间倒序排列当前分支的提交
+      两者通过 commit.hash 关联，点击图中节点时可以同步列表位置。
