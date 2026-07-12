@@ -99,6 +99,9 @@ Result<QByteArray> HttpClient::sendRequest(const QString& method,
                                             const QByteArray& bodyData)
 {
     QNetworkRequest request = makeRequest(fullUrl);
+
+    qDebug() << "[Http]" << method << fullUrl;
+
     QNetworkReply* reply = nullptr;
 
     if (method == QStringLiteral("GET")) {
@@ -147,10 +150,13 @@ Result<QByteArray> HttpClient::sendRequest(const QString& method,
     const QByteArray responseBody = reply->readAll();
     m_lastResponseBody = QString::fromUtf8(responseBody);
 
+    qDebug() << "[Http] Response:" << m_lastStatusCode;
+
     const QNetworkReply::NetworkError networkError = reply->error();
     reply->deleteLater();
 
     if (networkError != QNetworkReply::NoError) {
+        qDebug() << "[Http] Network error:" << m_lastResponseBody;
         return Result<QByteArray>::failure(
             Error::gitError(QStringLiteral("Network error: %1 (HTTP %2)")
                                 .arg(m_lastResponseBody)

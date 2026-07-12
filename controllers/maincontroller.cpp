@@ -6,6 +6,7 @@
 #include "ConflictController.h"
 #include "historycontroller.h"
 #include "repositorycontroller.h"
+#include "PullRequestController.h"
 #include "RemoteController.h"
 #include "StashController.h"
 #include "synccontroller.h"
@@ -22,6 +23,7 @@ MainController::MainController(QObject* parent)
     m_remoteController(nullptr),
     m_syncController(nullptr),
     m_conflictController(nullptr),
+    m_pullRequestController(nullptr),
     m_gitService(nullptr),
     m_settingsService(nullptr)
 {
@@ -126,6 +128,11 @@ void MainController::setSettingsService(SettingsService* settingsService)
     m_settingsService = settingsService;
 }
 
+void MainController::setPullRequestController(PullRequestController* controller)
+{
+    m_pullRequestController = controller;
+}
+
 // -- 操作 --
 
 void MainController::openRepository(const QString& path)
@@ -193,6 +200,10 @@ void MainController::closeCurrentRepository()
 
     if (m_remoteController) {
         m_remoteController->clear();
+    }
+
+    if (m_pullRequestController) {
+        m_pullRequestController->clear();
     }
 
     emit repositoryClosed();
@@ -275,6 +286,11 @@ SyncController* MainController::syncController() const
 ConflictController* MainController::conflictController() const
 {
     return m_conflictController;
+}
+
+PullRequestController* MainController::pullRequestController() const
+{
+    return m_pullRequestController;
 }
 
 // -- 私有方法 --

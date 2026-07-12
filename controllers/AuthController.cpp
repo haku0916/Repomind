@@ -11,6 +11,8 @@ AuthController::AuthController(AuthService* authService,
 
 Result<Account> AuthController::login(const QString& token)
 {
+    qDebug() << "[AuthController] Login requested...";
+
     if (!m_authService) {
         const QString errorMessage = QStringLiteral("AuthService is not available.");
         emit loginFailed(errorMessage);
@@ -20,12 +22,14 @@ Result<Account> AuthController::login(const QString& token)
     const Result<Account> result = m_authService->login(token);
 
     if (result.isFailure()) {
+        qDebug() << "[AuthController] Login failed:" << result.errorMessage();
         emit loginFailed(result.errorMessage());
         emit errorOccurred(QStringLiteral("login"), result.errorMessage());
         return result;
     }
 
     m_currentAccount = result.value();
+    qDebug() << "[AuthController] Login complete — account:" << m_currentAccount.login();
     emit loginSucceeded(m_currentAccount);
     return result;
 }
@@ -52,6 +56,8 @@ Result<void> AuthController::logout()
 
 Result<Account> AuthController::restoreLogin()
 {
+    qDebug() << "[AuthController] Restoring saved login...";
+
     if (!m_authService) {
         return Result<Account>::failure(QStringLiteral("AuthService is not available."));
     }
@@ -60,7 +66,10 @@ Result<Account> AuthController::restoreLogin()
 
     if (result.isSuccess()) {
         m_currentAccount = result.value();
+        qDebug() << "[AuthController] Restored login — user:" << m_currentAccount.login();
         emit loginSucceeded(m_currentAccount);
+    } else {
+        qDebug() << "[AuthController] No saved login:" << result.errorMessage();
     }
 
     return result;

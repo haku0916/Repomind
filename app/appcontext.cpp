@@ -741,6 +741,7 @@ void AppContext::createDefaultObjects()
     m_mainController->setRemoteController(m_remoteController.get());
     m_mainController->setSyncController(m_syncController.get());
     m_mainController->setConflictController(m_conflictCtrl.get());
+    m_mainController->setPullRequestController(m_pullRequestController.get());
     m_mainController->setGitService(m_gitService.get());
     m_mainController->setSettingsService(m_settingsService.get());
 }

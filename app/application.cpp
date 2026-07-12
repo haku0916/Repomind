@@ -276,6 +276,10 @@ void Application::initializeMainWindow()
     bindMainWindowModels();
     connectMainWindowSignals();
     connectControllerSignals();
+
+    // 尝试恢复上次登录状态（失败时静默忽略，用户可手动登录）
+    m_appContext->authController()->restoreLogin();
+
     restoreMainWindowState();
 }
 
@@ -781,6 +785,37 @@ void Application::connectMainWindowSignals()
             showError(QStringLiteral("Merge PR"), result.errorMessage());
         }
     });
+
+    // 切换到 Pull Requests 页面时自动加载 PR 列表
+    QObject::connect(window, &MainWindow::pageChanged, window, [this](int pageIndex) {
+        if (pageIndex != MainWindow::PullRequestsPageIdx) {
+            return;
+        }
+
+        // 检查页面栈索引 — RemotesPageIdx 之后是 PullRequestsPage
+        if (!m_appContext->authController()->isLoggedIn()) {
+            return;
+        }
+
+        const Repository repo = m_appContext->currentRepository();
+        const QString remoteUrl = repo.remoteUrl();
+        if (!remoteUrl.contains(QStringLiteral("github.com"))) {
+            return;
+        }
+
+        const int startIdx = remoteUrl.indexOf(QStringLiteral("github.com/")) + 11;
+        QString path = remoteUrl.mid(startIdx);
+        if (path.endsWith(QStringLiteral(".git"))) {
+            path.chop(4);
+        }
+        if (path.isEmpty()) return;
+
+        const int slash = path.indexOf(QLatin1Char('/'));
+        if (slash < 0) return;
+
+        m_appContext->pullRequestController()->loadPullRequests(
+            path.left(slash), path.mid(slash + 1));
+    });
 }
 
 void Application::connectControllerSignals()
@@ -975,6 +1010,17 @@ void Application::connectControllerSignals()
         } else {
             showError(operation, errorMessage);
         }
+    });
+
+    // ---- Auth 控制器信号 ----
+    QObject::connect(m_appContext->authController(), &AuthController::loginSucceeded,
+                     window, [this](const Account& account) {
+        m_mainWindow->setLoggedInUser(account.login());
+    });
+
+    QObject::connect(m_appContext->authController(), &AuthController::logoutCompleted,
+                     window, [this]() {
+        m_mainWindow->clearLoggedInUser();
     });
 
     // ---- Conflict 控制器信号 ----

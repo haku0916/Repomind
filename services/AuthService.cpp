@@ -20,17 +20,21 @@ Result<Account> AuthService::login(const QString& token) const
         return Result<Account>::failure(QStringLiteral("Token cannot be empty."));
     }
 
+    qDebug() << "[Auth] Attempting login...";
+
     // 设置 token 并用 /user 接口验证
     m_githubClient->setAuthToken(token.trimmed());
 
     const Result<QJsonObject> userResult = m_githubClient->getUserInfo();
 
     if (userResult.isFailure()) {
+        qDebug() << "[Auth] Login failed:" << userResult.errorMessage();
         return Result<Account>::failure(userResult.errorMessage());
     }
 
     const int statusCode = m_githubClient->lastStatusCode();
     if (statusCode == 401 || statusCode == 403) {
+        qDebug() << "[Auth] Invalid token (HTTP" << statusCode << ")";
         return Result<Account>::failure(QStringLiteral("Invalid token. Please check your GitHub Personal Access Token."));
     }
 
@@ -43,12 +47,15 @@ Result<Account> AuthService::login(const QString& token) const
     account.setLoggedIn(true);
     account.setLastLoginAt(QDateTime::currentDateTime());
 
+    qDebug() << "[Auth] Login succeeded — user:" << account.login();
+
     // 登录成功，保存 token
     if (m_credentialStore) {
         const Result<void> saveResult = m_credentialStore->saveToken(token.trimmed());
         if (saveResult.isFailure()) {
-            // token 保存失败不阻止登录，记录警告
-            // 实际项目中可记录日志
+            qDebug() << "[Auth] Warning: token save failed:" << saveResult.errorMessage();
+        } else {
+            qDebug() << "[Auth] Token saved.";
         }
     }
 

@@ -64,11 +64,13 @@ MainWindow::MainWindow(QWidget* parent)
     m_fetchAction(nullptr),
     m_pullAction(nullptr),
     m_pushAction(nullptr),
+    m_loginAction(nullptr),
     m_repositoryNameLabel(nullptr),
     m_repositoryPathLabel(nullptr),
     m_repositoryBranchLabel(nullptr),
     m_statusLabel(nullptr),
     m_busyLabel(nullptr),
+    m_loginStatusLabel(nullptr),
     m_rootSplitter(nullptr),
     m_repositorySidebar(nullptr),
     m_pageTabs(nullptr),
@@ -277,6 +279,22 @@ bool MainWindow::isBusy() const
     return m_busy;
 }
 
+void MainWindow::setLoggedInUser(const QString& login)
+{
+    if (login.isEmpty()) {
+        m_loginStatusLabel->setVisible(false);
+        return;
+    }
+    m_loginStatusLabel->setText(QStringLiteral("GitHub: %1").arg(login));
+    m_loginStatusLabel->setStyleSheet(QStringLiteral("color: #2da44e; font-weight: bold; padding-right: 12px;"));
+    m_loginStatusLabel->setVisible(true);
+}
+
+void MainWindow::clearLoggedInUser()
+{
+    m_loginStatusLabel->setVisible(false);
+}
+
 // ========== 内部槽 ==========
 
 void MainWindow::clearCommitMessage()
@@ -344,6 +362,9 @@ void MainWindow::setupActions()
     m_pushAction = new QAction(
         style()->standardIcon(QStyle::SP_ArrowUp), tr("Push"), this);
 
+    m_loginAction = new QAction(
+        style()->standardIcon(QStyle::SP_ComputerIcon), tr("GitHub Login"), this);
+
     connect(m_openRepositoryAction, &QAction::triggered,
             this, &MainWindow::openRepositoryRequested);
     connect(m_cloneRepositoryAction, &QAction::triggered,
@@ -356,6 +377,8 @@ void MainWindow::setupActions()
             this, &MainWindow::pullRequested);
     connect(m_pushAction, &QAction::triggered,
             this, &MainWindow::pushRequested);
+    connect(m_loginAction, &QAction::triggered,
+            this, &MainWindow::loginRequested);
 
     QMenu* fileMenu = menuBar()->addMenu(tr("File"));
     fileMenu->addAction(m_openRepositoryAction);
@@ -368,6 +391,9 @@ void MainWindow::setupActions()
     repositoryMenu->addAction(m_fetchAction);
     repositoryMenu->addAction(m_pullAction);
     repositoryMenu->addAction(m_pushAction);
+
+    QMenu* gitHubMenu = menuBar()->addMenu(tr("GitHub"));
+    gitHubMenu->addAction(m_loginAction);
 }
 
 void MainWindow::setupToolBar()
@@ -383,6 +409,8 @@ void MainWindow::setupToolBar()
     toolBar->addAction(m_fetchAction);
     toolBar->addAction(m_pullAction);
     toolBar->addAction(m_pushAction);
+    toolBar->addSeparator();
+    toolBar->addAction(m_loginAction);
 }
 
 void MainWindow::setupCentralArea()
@@ -558,8 +586,11 @@ void MainWindow::setupStatusBar()
 {
     m_statusLabel = new QLabel(tr("Ready"), this);
     m_busyLabel = new QLabel(tr("Ready"), this);
+    m_loginStatusLabel = new QLabel(this);
+    m_loginStatusLabel->setVisible(false);
 
     statusBar()->addWidget(m_statusLabel, 1);
+    statusBar()->addPermanentWidget(m_loginStatusLabel);
     statusBar()->addPermanentWidget(m_busyLabel);
 }
 

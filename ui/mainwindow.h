@@ -39,6 +39,7 @@ public:
         StashesPageIdx,
         ConflictPageIdx,
         RemotesPageIdx,
+        PullRequestsPageIdx,
         SettingsPageIdx
     };
     Q_ENUM(Page)
@@ -103,6 +104,10 @@ public:
     void setStatusMessage(const QString& message, int timeoutMs = 0);
     void setBusy(bool busy);
     bool isBusy() const;
+
+    // 设置登录状态用户显示
+    void setLoggedInUser(const QString& login);
+    void clearLoggedInUser();
     void clearCommitMessage();
     void setCommitDetail(const QString& detail);
 
@@ -185,6 +190,7 @@ private:
     QAction* m_fetchAction;
     QAction* m_pullAction;
     QAction* m_pushAction;
+    QAction* m_loginAction;
 
     // 标题区
     QLabel* m_repositoryNameLabel;
@@ -194,6 +200,7 @@ private:
     // 状态栏
     QLabel* m_statusLabel;
     QLabel* m_busyLabel;
+    QLabel* m_loginStatusLabel;
 
     // 主布局
     QSplitter* m_rootSplitter;
