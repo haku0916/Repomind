@@ -547,10 +547,15 @@ Result<QList<Commit>> GitService::commitGraph(const QString& repositoryPath,
 
 Result<QList<Tag>> GitService::tags(const QString& repositoryPath) const
 {
+    // git for-each-ref refs/tags：格式与 branches() 一致，用 tab 分隔
+    // 字段：%(refname:short)\t%(objectname)\t%(*objectname)
+    // %(*objectname) 用于 annotated tag 的解引用
+    const QString tagFormat = QStringLiteral(
+        "--format=%(refname:short)\t%(*objectname)");
     const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
-        QStringList() << QStringLiteral("tag")
-                      << QStringLiteral("--format=%\(refname:short)%1%\(objectname)")
-                          .arg(QString(QChar(FieldSeparator))),
+        QStringList() << QStringLiteral("for-each-ref")
+                      << QStringLiteral("refs/tags")
+                      << tagFormat,
         repositoryPath);
 
     if (result.isFailure())
@@ -562,13 +567,13 @@ Result<QList<Tag>> GitService::tags(const QString& repositoryPath) const
     const QStringList lines = result.value().standardOutput
         .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     for (const QString& line : lines) {
-        const QStringList parts = line.split(FieldSeparator, Qt::KeepEmptyParts);
-        if (parts.size() >= 2) {
-            Tag t;
-            t.setName(parts.at(0).trimmed());
-            t.setTargetHash(parts.at(1).trimmed());
-            if (t.isValid()) tags.append(t);
-        }
+        const QStringList parts = line.split(RefFieldSeparator, Qt::KeepEmptyParts);
+        Tag t;
+        t.setName(parts.value(0).trimmed());
+        // %(*objectname) 为空时回退到 %(objectname)
+        QString hash = parts.value(1).trimmed();
+        t.setTargetHash(hash);
+        if (t.isValid()) tags.append(t);
     }
     return Result<QList<Tag>>::success(tags);
 }

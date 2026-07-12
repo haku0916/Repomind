@@ -9,6 +9,7 @@
 #include <QListView>
 #include <QPlainTextEdit>
 #include <QSizePolicy>
+#include <QScrollArea>
 #include <QSplitter>
 #include <QVBoxLayout>
 
@@ -73,14 +74,20 @@ void HistoryPage::setupUi()
     rootLayout->setContentsMargins(0, 0, 0, 0);
     rootLayout->setSpacing(8);
 
-    // 树形图面板（自动高度，最大不超过 150px）
-    m_graphView = new CommitGraphView(this);
-    m_graphView->setObjectName(QStringLiteral("commitGraphView"));
-    m_graphView->setMaximumHeight(180);
-    m_graphView->setMinimumHeight(80);
+    // 树形图面板（ScrollArea 包裹，内容超长时可上下滚动）
+    auto* graphScrollArea = new QScrollArea(this);
+    graphScrollArea->setWidgetResizable(false);
+    graphScrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    graphScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
 
+    m_graphView = new CommitGraphView(graphScrollArea);
+    m_graphView->setObjectName(QStringLiteral("commitGraphView"));
+    graphScrollArea->setWidget(m_graphView);
+
+    // 整体分栏：上方树形图 + 下方列表/详情/diff
     m_splitter = new QSplitter(Qt::Vertical, this);
     m_splitter->setChildrenCollapsible(false);
+    m_splitter->addWidget(graphScrollArea);
 
     // 上半部分：提交列表 + 详情（左右分栏）
     auto* topSplitter = new QSplitter(Qt::Horizontal, m_splitter);
@@ -135,8 +142,10 @@ void HistoryPage::setupUi()
     m_splitter->setStretchFactor(0, 0);
     m_splitter->setStretchFactor(1, 1);
 
-    rootLayout->addWidget(m_graphView);
     rootLayout->addWidget(m_splitter, 1);
+
+    // 默认：树形图占 30%，列表/详情/diff 占 70%
+    m_splitter->setSizes({200, 560});
 
     // ---- 信号连接 ----
     connect(m_commitListView, &QListView::activated,
