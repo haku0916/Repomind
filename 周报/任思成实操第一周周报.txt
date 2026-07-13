@@ -1,0 +1,76 @@
+Repomind项目周报
+
+报告周期：2026-07-06 至 2026-07-11
+报告人：任思成
+报告日期：2026-07-11
+
+一、基本信息
+项目名称：Repomind – AI辅助Git图形客户端 
+当前项目阶段：开发
+本周总工时：约48小时
+
+二、本周完成工作
+目标达成情况：
+1. repository.h/.cpp和commit.h/.cpp的重构：已完成100%
+2. service业务层：已完成100%
+3. controller模块和UI模块：已完成100%
+4. app模块：已完成100%
+5. 完成merge/rebase的开发与对应功能的测试：已完成100%
+6. 冲突检测模块和三方合并工具100%
+
+具体完成任务列表：
+1.	Domain 层重构：完成了 Repository.h/.cpp 和 Commit.h/.cpp 的重构，明确了领域对象的职责边界，移除非必要的业务逻辑，使其保持纯数据类的设计定位，为上层 Service 提供清晰的数据结构。
+2.  Service 业务层开发：完成了 GitService、GitTaskRunner、SettingsService、RepositoryService、SyncService 等核心业务类的实现。其中 GitService 封装了 status、diff、add、commit、log 等常用 Git 操作；GitTaskRunner 实现了后台异步任务执行机制，避免耗时 Git 操作阻塞 UI 线程。
+3.	Controller 控制层开发：完成了 MainController、RepositoryController、ChangesController、HistoryController、BranchController、SyncController 等控制器类的实现，负责协调 Service 与 Model/UI 之间的交互，实现业务编排与状态管理。
+4.	UI 界面层开发：完成了 MainWindow、RepositorySidebar、ChangesPage、HistoryPage、DiffViewer、CommitPanel 等核心 UI 组件的实现，支持仓库切换、文件变更展示、并排/行内 Diff 视图、提交面板等交互功能。
+5.	App 模块启动整合：完成了 Application、AppContext 和 main.cpp 的实现，建立了全局依赖容器，负责 Service、Controller 的创建与注入，实现程序启动、配置加载和主窗口展示的完整流程。
+6.	核心功能测试验证：对已实现的暂存/取消暂存、Diff 查看、Commit 提交、Push/Pull/Fetch 远程同步等功能进行了端到端手动测试，确认各模块接口调用正确、数据流转正常、UI 刷新及时。
+7.	Merge / Rebase 功能开发：完成了 MergeService 和 RebaseService 的实现，支持分支合并与变基操作，并完成了对应的功能测试，覆盖无冲突/有冲突场景及 abort / continue 等操作。
+8.	冲突检测与三方合并工具：完成了 ConflictService 和 MergeToolService 的实现，支持冲突文件自动检测、三方内容加载（base / ours / theirs）、逐块接受与手动编辑合并结果，并已通过测试验证。
+
+三、未完成工作及原因
+未完成任务列表：
+提交历史树形图展示：当前提交历史以列表形式展示，尚未实现带有分支拓扑关系的树形图可视化（含分支线、Tag 标记、HEAD 指针指示）。
+原因： 该功能属于可视化增强需求，非 MVP 核心功能。第一周优先保证了基础提交列表的展示与筛选功能，树形图涉及 git log --graph 输出解析、自定义绘图控件开发等较为复杂的工作，根据优先级评估后决定延后至后续迭代中实现。
+
+CLI 辅助接口：尚未实现命令行入口及 commit-message、review 等子命令。
+原因： CLI 功能依赖 AI 服务层的完整实现（AIService、CommitMessageService、CodeReviewService），该部分计划安排在第二周进行。第一周专注于 GUI 核心功能的开发和验证，CLI 接口作为 AI 能力的辅助出口，其开发已纳入下周计划中。
+
+后续安排：
+提交历史树形图：计划作为 v1.1 版本增强功能，在项目答辩完成后视时间补充实现。
+CLI 接口：计划于第二周（Day 5）启动开发，与 AI 服务集成同步推进，确保在答辩前提供可用的命令行工具。
+
+四、遇到的问题与困难
+技术问题：
+Qt 信号槽机制理解不够深入：在 Controller 与 UI 交互时，由于对 Qt 信号槽的连接方式（Qt::AutoConnection / QueuedConnection）和多线程环境下 UI 更新的注意事项理解不足，初期出现了界面刷新不及时、跨线程访问 UI 组件导致程序崩溃等问题。
+已尝试的解决方案： 查阅 Qt 官方文档，学习 QMetaObject::invokeMethod 和信号槽线程安全相关的知识；参考项目现有代码中的连接方式，统一采用 Qt::QueuedConnection 确保跨线程信号安全传递；在 GitTaskRunner 中封装回调机制，确保结果在主线程中更新 UI。
+需要帮助或待解决： 暂无，已基本解决。
+
+Git 命令输出的解析边界情况：在测试过程中发现 git status --porcelain 和 git diff --numstat 的输出格式在遇到文件名含空格或特殊字符时，解析逻辑会出现偏差，导致文件状态展示异常。
+已尝试的解决方案： 查阅 Git 官方文档确认 --porcelain 输出格式的具体规范；修改解析逻辑，针对不同状态码（XY）和文件名转义情况（双引号包围）增加专门处理分支；添加单元测试覆盖文件名含空格、重命名等边界场景。
+需要帮助或待解决： 已解决，后续如发现其他边界情况再补充。
+
+非技术问题：
+团队协作中的代码合并冲突：由于多个模块并行开发，在合并代码时偶尔出现冲突，尤其是在 AppContext 和 CMakeLists.txt 等多人修改的文件中。第一次遇到时需要花时间理清各分支的改动差异，导致合并效率偏低。
+已采取的措施： 加强分支管理意识，开发前及时拉取最新主分支；合并前先 review 差异，必要时与相关同学当面沟通确认改动意图；后续考虑更频繁地提交和合并，减小冲突范围。
+
+五、 下周计划
+主要目标：
+完成 CLI 辅助接口的开发与测试，提供可被脚本和 Git Hook 调用的命令行工具。
+协助队友完成 AI 服务的联调对接，确保 UI 与 AI 功能的无缝集成。完成第一周未完成的提交历史树形图可视化功能（视时间情况）。
+全流程回归测试，确保 MVP + AI 能力整体稳定运行。
+
+六、心得体会与学习收获
+本周学习到的新知识/技能：
+AI 辅助编程工具的使用（Claude Code / Vibe Coding） ：本周学会了配置和使用 Claude Code 辅助项目开发，通过自然语言描述需求，让 AI 生成代码框架和单元测试，显著提升了开发效率。掌握了“Vibe Coding”的协作模式——先与 AI 讨论设计方案，再由 AI 生成初版代码，最后人工审查和调整，形成了一套高效的人机协作工作流。
+Git 操作与团队协同开发技能：通过本次项目实践，对 Git 的常用命令（status、diff、log、branch、merge、rebase、stash 等）有了更深入的理解，不再停留在简单的 add/commit/push 层面。同时积累了团队协同开发经验：包括分支管理策略、PR 代码审查流程、冲突解决沟通等。尤其是在实现 GitCommandExecutor 时，必须准确理解每个 Git 命令的输出格式才能正确解析，这反过来加深了对 Git 底层工作机制的认识。
+软件开发方法与架构设计：通过本次项目，系统性地实践了分层架构设计思想，将项目划分为基础设施层、Domain 层、Service 层、Controller 层、Model 层和 UI 层，实现了关注点分离。同时深入体会了依赖注入（通过 AppContext 管理全局依赖）和单一职责原则在实际项目中的应用价值。
+
+对项目或开发流程的思考：
+“自底向上”开发策略的有效性：本次项目严格遵循从基础工具层 → Git 命令层 → Domain → Service → Controller → UI 的开发顺序，第一周结束即完成了全部 MVP 功能。这验证了“先夯实底层，再构建上层”的开发策略在团队项目中的高可行性——每一层的稳定为上一层提供了可靠支撑，避免了后期大规模返工。
+前后端分离思想在桌面应用中的适用性：虽然 Qt 是桌面应用框架，但将界面与业务逻辑严格分离（UI ↔ Controller ↔ Service ↔ GitCommandExecutor）后，各模块职责清晰、可独立测试。这种设计使得后续集成 AI 能力和 CLI 接口时，只需新增 Service 和 Controller，UI 层改动较小，体现了良好架构的可扩展性。
+持续集成与早期测试的重要性：本次项目设置了多个测试节点，每完成一层即进行验证，问题在早期被发现和修复。如果等到全部代码写完再统一测试，定位问题的成本将大幅增加。这一经验值得在后续项目中继续坚持。
+
+自我改进方面：
+加深对 Qt 高级特性的掌握：目前在自定义绘图、性能优化（大量 diff 行渲染）、样式表调优方面仍有提升空间，后续拟系统学习 Qt 的 QPainter、QGraphicsView 框架以及 Model-View-Delegate 的深度定制。
+提升测试覆盖率与自动化测试能力：目前的测试以手动联调和少量单元测试为主，后续需要学习使用 Google Test / Qt Test 框架编写更全面的自动化测试用例，尤其是对 Git 命令解析和 AI 服务调用的边界条件测试。

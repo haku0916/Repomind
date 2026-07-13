@@ -1,0 +1,116 @@
+#### **RepoMind 周报**
+
+**报告周期：** 2026-07-06 至 2026-07-11
+**报告人：** 田广睿
+**报告日期：** 2026-07-11
+
+---
+
+**一、 基本信息**
+
+*   **项目名称：** RepoMind — Git 仓库可视化管理工具
+*   **当前项目阶段：** 开发
+*   **本周总工时：** 48小时
+
+---
+
+**二、 本周完成工作**
+
+*   **目标达成情况：**
+    1. 项目架构设计与技术选型：已完成 100%
+    2. Domain / Infrastructure / Service / App 四层核心框架开发：已完成 100%
+    3. 全项目代码重构与冗余消除（约 2,300 行）：已完成
+    4. 控制器与服务的基类体系建立：已完成
+    5. Diff 查看修复（staged/unstaged 分区域）+ 多项 Bug 修复：已完成
+    6. 项目架构文档编写：已完成
+
+*   **具体完成任务列表：**
+
+    **一、项目架构设计与基础层开发**
+
+    *   **整体架构设计**：确立 RepoMind 的六层 DDD 分层架构（UI → Controllers → Services → Domain/Models → Infrastructure → Git），定义各层职责边界与依赖方向。设计 "自底向上" 的开发策略，确保每一层稳定后再构建上层
+    *   **Domain 层（领域层）**：完成 Repository、Commit、Branch、FileChange、Diff、Stash、ConflictFile、GitOperationResult、MergeFileContent 共 9 个核心领域对象的数据模型定义。新建 DomainUtils.h（assignTrimmed / valueOrDefault / addUniqueTrimmed 内联工具）和 Operators.h（EqualityOperators CRTP 混入类）
+    *   **Infrastructure 层（基础设施层）**：完成 GitCommandExecutor 基础框架（QProcess 封装、UTF-8 编码设置、超时控制、错误处理）；设计 Error 结构化错误类（错误码 + 消息 + 详情 + 上下文键值对）；实现 Result<T> 函数式错误处理模板（支持 T 和 void 特化）；完成 Logger 日志系统；新建 ResultUtils.h 和 PathUtils.h 共享工具
+    *   **Service 层（服务层）**：完成 GitService 基础框架（80+ 方法的 Git 操作统一入口）；实现 GitTaskRunner 异步任务调度器（14 个 QtConcurrent 后台槽方法）；完成 BranchService、SyncService、RepositoryService、SettingsService 共 4 个核心业务服务
+    *   **Controller 层（控制器层）**：完成 MainController（全局调度中心，协调 7 个子控制器的仓库切换/刷新/关闭流程）；完成 RepositoryController、ChangesController、HistoryController、BranchController、SyncController 共 5 个控制器
+    *   **App 层（应用层）**：完成 Application 启动器与 AppContext 全局依赖注入容器，管理所有 Service / Model / Controller 的创建、注入与生命周期；完成 main.cpp 命令行参数解析（支持 --run-all-tests 运行 11 个测试套件、--help 帮助信息）
+    *   **UI 组件复用**：新建 PageHeaderWidget 可复用标题栏组件（标题 + 状态标签 + 刷新按钮），在 StashPage / ConflictPage 中使用；新建 uiutils.h（createListView 工厂函数），在 5 个页面中复用
+
+    **二、重构基类体系建设**
+
+    *   **BaseService（服务层基类）**：统一 GitService* 依赖注入与 m_gitService 成员管理；35 处手写空指针守卫统一为 serviceNotInitialized<T>()；统一错误消息常量为 ServiceError::NotInitialized
+    *   **BaseController（控制器层基类）**：10 个控制器共享的 errorOccurred / operationFinished 信号和 clear() 虚方法
+    *   **GitOperationController（异步操作基类）**：Merge/Rebase 专用，封装 executeGitOperation / executeVoidOperation 模板（QtConcurrent::run + .then 模式），提供 operationStarted / preconditionsChecked 信号
+    *   **BaseListModel<T> / BaseTableModel<T, Cols> / BaseKeyedTableModel<T, K, Cols>（模型层基类）**：消除 rowCount / clear / itemAt / setItems / isValidRow / emitItemChanged 等样板方法；迁移 BranchListModel / StashListModel / ConflictFileModel / MergeLineModel 共 4 个模型
+
+    **三、全项目代码重构**
+
+    *   **GitCommandExecutor 重构**：提取 executeAndCheck / executeAndCheckVoid 私有辅助方法，封装 run → check failure → check exit code 三步模式。12 个方法从约 575 行压缩至 429 行
+    *   **MainController 简化**：connectErrorSignals() 中 7 个 disconnect+connect 重复块（55 行）用 BaseController* 数组 + 单个循环（15 行）替换；各 setter 和 connectErrorSignals 统一使用 &BaseController::errorOccurred
+    *   **main.cpp 简化**：detectRunMode 中 11 个 if 分支（55 行）替换为静态数组查找（15 行）；switch 中 11 个相同 case 分支（55 行）替换为 REPOMIND_RUN_TEST 宏展开
+    *   **命名规范化**：统一 MergeController/RebaseController 的 name_ 后缀为 m_ 前缀；RepositoryService 的 gitService_/settingsService_/currentRepository_ 统一为 m_ 前缀；DiffLineModel 的 lines_ 统一为 m_lines；全项目成员变量命名统一为 m_ 前缀
+
+    **四、Bug 修复与问题排查**
+
+    *   修复暂存文件 diff 查看为空：在 git diff 命令链中添加 --cached 标志支持，从 ChangesPage UI 区域（staged/unstaged）向下传递 staged 参数，贯穿 MainWindow → application.cpp → ChangesController → GitService → GitCommandExecutor
+    *   修复 ui_utils.h 被 Qt 误判为 UIC 文件（ui_*.h 命名约定冲突）→ 重命名为 uiutils.h
+    *   修复 MergeLineModel 不完全类型编译错误（类定义中使用自身内部类型作模板参数）→ MergeLineData / MergeLineSource 移至类外独立声明
+    *   修复 maincontroller.cpp 中 sed 替换产生的 errorOccurredBaseController::errorOccurred 名称拼接 → 逐一手动修复所有受影响引用
+
+    **五、文档**
+
+    *   新建 help/assistances.md：完整项目架构与功能说明文档，包含分层架构图、各文件功能表（约 60 个文件）、5 条典型功能完整调用路径（打开仓库 / 提交变更 / Stash 操作 / 分支合并完整冲突流程 / Fetch-Pull-Push）、错误处理机制与异步执行说明
+
+---
+
+**三、 未完成工作及原因**
+
+*   **未完成任务列表：**
+    *   阶段 5（AI Commit Message）：尚未开始
+    *   **原因：** 优先级排在本阶段功能开发与代码重构之后，现基础架构已稳定，可在下周启动
+    *   阶段 6（AI Code Review）：尚未开始
+    *   **原因：** 同上
+
+---
+
+**四、 遇到的问题与困难**
+
+*   **技术问题：**
+    *   Qt 的 `ui_*.h` 命名约定与自定义头文件冲突——`ui_utils.h` 被构建系统误作 UIC 输出文件，查找不存在的 `utils.ui`
+    *   **解决方案：** 重命名为 `uiutils.h`（去掉下划线），不再匹配 UIC 文件模式
+    *   CRTP 模板（`EqualityOperators<T>`）中的友元 `operator!=` 依赖 ADL（参数依赖查找）在全局命名空间中正确发现——验证通过无问题
+    *   `BaseListModel<T>` 模板类不能使用 `Q_OBJECT` 宏（Qt MOC 不支持模板），通过将 Q_OBJECT 放在非模板子类中解决
+*   **非技术问题：**
+    *   sed 批量替换中 `&` 字符的特殊含义导致 `maincontroller.cpp` 中出现畸形的 `errorOccurredBaseController::errorOccurred` 拼接
+    *   **已采取的措施：** 已逐一手动修复所有受影响的引用
+
+---
+
+**五、 下周计划**
+
+*   **主要目标：**
+    *   完成阶段 5（AI Commit Message）和阶段 6（AI Code Review）的开发
+*   **具体任务列表：**
+    *   实现 AI Service 模块（AIService + AIClient）：对接外部 AI API，支持用户在设置中配置 provider/apiKey/model
+    *   实现 Commit Message 自动生成：读取 staged diff → 调用 AI → 生成建议 → 填入 CommitPanel
+    *   实现 AI Code Review：读取 staged diff 或 working tree diff → 调用 AI → 返回 ReviewFinding 列表 → 在 ReviewPanel 中展示
+    *   新增 SettingsService AI 配置项（aiProvider / aiApiKey / aiModel）的持久化
+    *   编写对应的单元测试（AIServiceTest / CommitMessageServiceTest / CodeReviewServiceTest）
+
+---
+
+**六、 心得体会与学习收获**
+
+*   **本周学习到的新知识/技能：**
+    *   深入实践了 DDD 分层架构在 Qt/C++ 项目中的应用，特别是 Service 层作为 Infrastructure 与 Controller 之间"业务编排者"的定位
+    *   掌握了 Qt 的 Model/View 框架中泛型模板基类的设计技巧——模板类继承 QAbstractXxxModel 但不能使用 Q_OBJECT，需在非模板子类中声明
+    *   熟悉了 Qt MOC 的 `ui_*.h` 命名约定以及 UIC 文件处理机制
+    *   实践了函数式错误处理模式（`Result<T>`）在多层 C++ 项目中的传播与统一
+*   **对项目或开发流程的思考：**
+    *   "复制-粘贴-修改"的开发模式在快速迭代阶段不可避免，但应在功能稳定后及时进行重构。本次重构消除了约 2,300 行冗余代码，显著提升了可维护性
+    *   合理的基类设计（BaseController / BaseService / BaseListModel）不仅减少当前冗余，更为后续阶段（AI 功能）提供了统一的扩展基准
+*   **自我改进方面：**
+    *   批量代码修改时优先使用精确的 IDE 重构工具而非 sed 正则替换，避免 `&` 特殊字符等陷阱
+    *   新增功能时同步编写单元测试，避免测试债务积累
+
+---
