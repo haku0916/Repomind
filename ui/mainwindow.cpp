@@ -7,6 +7,7 @@
 #include "historypage.h"
 #include "repositorysidebar.h"
 #include "RemoteSettingsPage.h"
+#include "PullRequestsPage.h"
 #include "StashPage.h"
 #include "TerminalWidget.h"
 
@@ -65,11 +66,13 @@ MainWindow::MainWindow(QWidget* parent)
     m_pullAction(nullptr),
     m_pushAction(nullptr),
     m_preferencesAction(nullptr),
+    m_loginAction(nullptr),
     m_repositoryNameLabel(nullptr),
     m_repositoryPathLabel(nullptr),
     m_repositoryBranchLabel(nullptr),
     m_statusLabel(nullptr),
     m_busyLabel(nullptr),
+    m_loginStatusLabel(nullptr),
     m_rootSplitter(nullptr),
     m_repositorySidebar(nullptr),
     m_pageTabs(nullptr),
@@ -80,6 +83,7 @@ MainWindow::MainWindow(QWidget* parent)
     m_branchesPage(nullptr),
     m_stashPage(nullptr),
     m_remoteSettingsPage(nullptr),
+    m_pullRequestsPage(nullptr),
     m_fileChangeListView(nullptr),
     m_commitHistoryListView(nullptr),
     m_diffPreview(nullptr),
@@ -192,6 +196,23 @@ ConflictPage* MainWindow::conflictPage() const
     return m_conflictPage;
 }
 
+void MainWindow::setPullRequestModel(QAbstractItemModel* model)
+{
+    if (m_pullRequestsPage) {
+        m_pullRequestsPage->setModel(model);
+    }
+}
+
+QAbstractItemModel* MainWindow::pullRequestModel() const
+{
+    return m_pullRequestsPage ? m_pullRequestsPage->model() : nullptr;
+}
+
+PullRequestsPage* MainWindow::pullRequestsPage() const
+{
+    return m_pullRequestsPage;
+}
+
 // ========== 仓库信息 ==========
 
 void MainWindow::setCurrentRepository(const QString& name, const QString& path,
@@ -267,6 +288,22 @@ bool MainWindow::isBusy() const
     return m_busy;
 }
 
+void MainWindow::setLoggedInUser(const QString& login)
+{
+    if (login.isEmpty()) {
+        m_loginStatusLabel->setVisible(false);
+        return;
+    }
+    m_loginStatusLabel->setText(QStringLiteral("GitHub: %1").arg(login));
+    m_loginStatusLabel->setStyleSheet(QStringLiteral("color: #2da44e; font-weight: bold; padding-right: 12px;"));
+    m_loginStatusLabel->setVisible(true);
+}
+
+void MainWindow::clearLoggedInUser()
+{
+    m_loginStatusLabel->setVisible(false);
+}
+
 // ========== 内部槽 ==========
 
 void MainWindow::clearCommitMessage()
@@ -336,6 +373,8 @@ void MainWindow::setupActions()
 
     m_preferencesAction = new QAction(
         style()->standardIcon(QStyle::SP_FileDialogDetailedView), tr("Preferences"), this);
+    m_loginAction = new QAction(
+        style()->standardIcon(QStyle::SP_ComputerIcon), tr("GitHub Login"), this);
 
     connect(m_openRepositoryAction, &QAction::triggered,
             this, &MainWindow::openRepositoryRequested);
@@ -351,6 +390,8 @@ void MainWindow::setupActions()
             this, &MainWindow::pushRequested);
     connect(m_preferencesAction, &QAction::triggered,
             this, &MainWindow::preferencesRequested);
+    connect(m_loginAction, &QAction::triggered,
+            this, &MainWindow::loginRequested);
 
     QMenu* fileMenu = menuBar()->addMenu(tr("File"));
     fileMenu->addAction(m_openRepositoryAction);
@@ -364,6 +405,9 @@ void MainWindow::setupActions()
     repositoryMenu->addAction(m_fetchAction);
     repositoryMenu->addAction(m_pullAction);
     repositoryMenu->addAction(m_pushAction);
+
+    QMenu* gitHubMenu = menuBar()->addMenu(tr("GitHub"));
+    gitHubMenu->addAction(m_loginAction);
 }
 
 void MainWindow::setupToolBar()
@@ -379,6 +423,8 @@ void MainWindow::setupToolBar()
     toolBar->addAction(m_fetchAction);
     toolBar->addAction(m_pullAction);
     toolBar->addAction(m_pushAction);
+    toolBar->addSeparator();
+    toolBar->addAction(m_loginAction);
 }
 
 void MainWindow::setupCentralArea()
@@ -432,6 +478,7 @@ void MainWindow::setupCentralArea()
     m_pageTabs->addTab(tr("Conflicts"));
     m_pageTabs->addTab(tr("Remotes"));
     m_pageTabs->addTab(tr("Terminal"));
+    m_pageTabs->addTab(tr("Pull Requests"));
     m_pageTabs->addTab(tr("Settings"));
 
     // ---- 使用独立页面组件 ----
@@ -456,6 +503,8 @@ void MainWindow::setupCentralArea()
 
     m_terminalWidget = new TerminalWidget(m_pageStack);
     m_pageStack->addWidget(m_terminalWidget);
+    m_pullRequestsPage = new PullRequestsPage(m_pageStack);
+    m_pageStack->addWidget(m_pullRequestsPage);
 
     m_pageStack->addWidget(createSettingsPage());
 
@@ -542,14 +591,23 @@ void MainWindow::setupCentralArea()
     // BranchesPage → MainWindow (Rebase)
     connect(m_branchesPage, &BranchesPage::rebaseRequested,
             this, &MainWindow::rebaseRequested);
+
+    // PullRequestsPage → MainWindow
+    connect(m_pullRequestsPage, &PullRequestsPage::createPullRequestRequested,
+            this, &MainWindow::createPullRequestRequested);
+    connect(m_pullRequestsPage, &PullRequestsPage::mergeRequested,
+            this, &MainWindow::mergePullRequestRequested);
 }
 
 void MainWindow::setupStatusBar()
 {
     m_statusLabel = new QLabel(tr("Ready"), this);
     m_busyLabel = new QLabel(tr("Ready"), this);
+    m_loginStatusLabel = new QLabel(this);
+    m_loginStatusLabel->setVisible(false);
 
     statusBar()->addWidget(m_statusLabel, 1);
+    statusBar()->addPermanentWidget(m_loginStatusLabel);
     statusBar()->addPermanentWidget(m_busyLabel);
 }
 

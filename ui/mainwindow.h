@@ -25,6 +25,7 @@ class BranchesPage;
 class StashPage;
 class RemoteSettingsPage;
 class TerminalWidget;
+class PullRequestsPage;
 
 class MainWindow : public QMainWindow
 {
@@ -40,7 +41,8 @@ public:
         ConflictPageIdx,
         RemotesPageIdx,
         TerminalPageIdx,
-        SettingsPageIdx  // = 7
+        SettingsPageIdx,  // = 7
+        PullRequestsPageIdx
     };
     Q_ENUM(Page)
 
@@ -83,6 +85,12 @@ public:
 
     // 设置终端输出模型
     void setTerminalModel(QAbstractItemModel* model);
+    // 设置 Pull Request 列表模型
+    void setPullRequestModel(QAbstractItemModel* model);
+    QAbstractItemModel* pullRequestModel() const;
+
+    // 返回 PullRequestsPage 供 Application 层使用
+    PullRequestsPage* pullRequestsPage() const;
 
     // -- 仓库信息 --
 
@@ -100,6 +108,10 @@ public:
     void setStatusMessage(const QString& message, int timeoutMs = 0);
     void setBusy(bool busy);
     bool isBusy() const;
+
+    // 设置登录状态用户显示
+    void setLoggedInUser(const QString& login);
+    void clearLoggedInUser();
     void clearCommitMessage();
     void setCommitDetail(const QString& detail);
 
@@ -141,6 +153,14 @@ signals:
     void renameRemoteRequested(const QString& oldName, const QString& newName);
     void setRemoteUrlRequested(const QString& name, const QString& url);
 
+    // 登录操作
+    void loginRequested();
+
+    // PR 操作（从 PullRequestsPage 转发）
+    void createPullRequestRequested(const QString& title, const QString& body,
+                                    const QString& head, const QString& base);
+    void mergePullRequestRequested(int prNumber);
+
     // 暂存操作（从 ChangesPage 转发）
     void stageRequested(const QModelIndex& index);
     void unstageRequested(const QModelIndex& index);
@@ -178,6 +198,7 @@ private:
     QAction* m_pullAction;
     QAction* m_pushAction;
     QAction* m_preferencesAction;
+    QAction* m_loginAction;
 
     // 标题区
     QLabel* m_repositoryNameLabel;
@@ -187,6 +208,7 @@ private:
     // 状态栏
     QLabel* m_statusLabel;
     QLabel* m_busyLabel;
+    QLabel* m_loginStatusLabel;
 
     // 主布局
     QSplitter* m_rootSplitter;
@@ -206,6 +228,7 @@ private:
     StashPage* m_stashPage;
     RemoteSettingsPage* m_remoteSettingsPage;
     TerminalWidget* m_terminalWidget;
+    PullRequestsPage* m_pullRequestsPage;
 
     // 兼容引用（旧代码使用的成员）
     QListView* m_fileChangeListView;

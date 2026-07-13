@@ -10,6 +10,8 @@
 #include "controllers/MergeToolController.h"
 #include "controllers/RebaseController.h"
 #include "controllers/repositorycontroller.h"
+#include "controllers/AuthController.h"
+#include "controllers/PullRequestController.h"
 #include "controllers/RemoteController.h"
 #include "controllers/StashController.h"
 #include "controllers/synccontroller.h"
@@ -21,17 +23,22 @@
 #include "models/difflinemodel.h"
 #include "models/filechangemodel.h"
 #include "models/MergeLineModel.h"
+#include "models/PullRequestModel.h"
 #include "models/RemoteListModel.h"
 #include "models/repositorylistmodel.h"
 #include "models/StashListModel.h"
 #include "services/AIService.h"
+#include "services/AuthService.h"
 #include "services/branchservice.h"
 #include "services/CommitMessageService.h"
 #include "services/ConflictService.h"
+#include "services/CredentialStore.h"
 #include "services/gitservice.h"
+#include "services/GitHubApiClient.h"
 #include "services/gittaskrunner.h"
 #include "services/MergeService.h"
 #include "services/MergeToolService.h"
+#include "services/PullRequestService.h"
 #include "services/RebaseService.h"
 #include "services/RemoteService.h"
 #include "services/repositoryservice.h"
@@ -41,6 +48,7 @@
 #include "services/TerminalService.h"
 #include "controllers/TerminalController.h"
 #include "models/TerminalOutputModel.h"
+#include "infrastructure/HttpClient.h"
 
 #include <QCoreApplication>
 
@@ -95,6 +103,7 @@ void AppContext::shutdown()
         && !m_commitHistoryModel
         && !m_branchListModel
         && !m_remoteListModel
+        && !m_pullRequestModel
         && !m_mainController
         && !m_repositoryController
         && !m_changesController
@@ -120,6 +129,8 @@ void AppContext::shutdown()
     m_mainController.reset();
     m_syncController.reset();
     m_remoteController.reset();
+    m_authController.reset();
+    m_pullRequestController.reset();
     m_stashController.reset();
     m_branchController.reset();
     m_historyController.reset();
@@ -132,6 +143,7 @@ void AppContext::shutdown()
     m_aiCommitController.reset();
 
     m_remoteListModel.reset();
+    m_pullRequestModel.reset();
     m_stashListModel.reset();
     m_branchListModel.reset();
     m_commitHistoryModel.reset();
@@ -145,6 +157,11 @@ void AppContext::shutdown()
     m_syncService.reset();
     m_remoteService.reset();
     m_stashService.reset();
+    m_pullRequestService.reset();
+    m_authService.reset();
+    m_credentialStore.reset();
+    m_githubClient.reset();
+    m_httpClient.reset();
     m_branchService.reset();
     m_mergeService.reset();
     m_rebaseService.reset();
@@ -210,6 +227,21 @@ SyncService* AppContext::syncService() const
     return m_syncService.get();
 }
 
+AuthService* AppContext::authService() const
+{
+    return m_authService.get();
+}
+
+PullRequestService* AppContext::pullRequestService() const
+{
+    return m_pullRequestService.get();
+}
+
+CredentialStore* AppContext::credentialStore() const
+{
+    return m_credentialStore.get();
+}
+
 RepositoryListModel* AppContext::repositoryListModel() const
 {
     return m_repositoryListModel.get();
@@ -245,6 +277,11 @@ RemoteListModel* AppContext::remoteListModel() const
     return m_remoteListModel.get();
 }
 
+PullRequestModel* AppContext::pullRequestModel() const
+{
+    return m_pullRequestModel.get();
+}
+
 MainController* AppContext::mainController() const
 {
     return m_mainController.get();
@@ -278,6 +315,16 @@ StashController* AppContext::stashController() const
 RemoteController* AppContext::remoteController() const
 {
     return m_remoteController.get();
+}
+
+AuthController* AppContext::authController() const
+{
+    return m_authController.get();
+}
+
+PullRequestController* AppContext::pullRequestController() const
+{
+    return m_pullRequestController.get();
 }
 
 SyncController* AppContext::syncController() const
@@ -560,6 +607,27 @@ void AppContext::createDefaultObjects()
         m_remoteService = std::make_unique<RemoteService>(m_gitService.get());
     }
 
+    if (!m_httpClient) {
+        m_httpClient = std::make_unique<HttpClient>();
+    }
+
+    if (!m_githubClient) {
+        m_githubClient = std::make_unique<GitHubApiClient>(m_httpClient.get());
+    }
+
+    if (!m_credentialStore) {
+        m_credentialStore = std::make_unique<CredentialStore>(m_settingsService.get());
+    }
+
+    if (!m_authService) {
+        m_authService = std::make_unique<AuthService>(m_githubClient.get(),
+                                                       m_credentialStore.get());
+    }
+
+    if (!m_pullRequestService) {
+        m_pullRequestService = std::make_unique<PullRequestService>(m_githubClient.get());
+    }
+
     if (!m_syncService) {
         m_syncService = std::make_unique<SyncService>(m_gitService.get());
     }
@@ -590,6 +658,10 @@ void AppContext::createDefaultObjects()
 
     if (!m_remoteListModel) {
         m_remoteListModel = std::make_unique<RemoteListModel>(this);
+    }
+
+    if (!m_pullRequestModel) {
+        m_pullRequestModel = std::make_unique<PullRequestModel>(this);
     }
 
     if (!m_repositoryController) {
@@ -754,6 +826,18 @@ void AppContext::createDefaultObjects()
             });
     }
 
+    if (!m_authController) {
+        m_authController = std::make_unique<AuthController>(
+            m_authService.get(), this);
+    }
+
+    if (!m_pullRequestController) {
+        m_pullRequestController = std::make_unique<PullRequestController>(
+            m_pullRequestService.get(),
+            m_pullRequestModel.get(),
+            this);
+    }
+
     if (!m_syncController) {
         m_syncController = std::make_unique<SyncController>(
             m_syncService.get(),
@@ -772,6 +856,7 @@ void AppContext::createDefaultObjects()
     m_mainController->setRemoteController(m_remoteController.get());
     m_mainController->setSyncController(m_syncController.get());
     m_mainController->setConflictController(m_conflictCtrl.get());
+    m_mainController->setPullRequestController(m_pullRequestController.get());
     m_mainController->setGitService(m_gitService.get());
     m_mainController->setSettingsService(m_settingsService.get());
 }

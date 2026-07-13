@@ -11,6 +11,10 @@
 #include "test/AIServiceTest.h"
 #include "test/CommitMessageServiceTest.h"
 #include "test/StashListModelTest.h"
+#include "test/AuthServiceTest.h"
+#include "test/CredentialStoreTest.h"
+#include "test/PullRequestModelTest.h"
+#include "test/PullRequestServiceTest.h"
 #include "test/RemoteServiceTest.h"
 #include "test/StashServiceTest.h"
 #include "test/SyncServiceTest.h"
@@ -36,6 +40,10 @@ const char* StashListModelTestArgument     = "--run-stashlistmodeltest";
 const char* RemoteServiceTestArgument      = "--run-remoteservicetest";
 const char* AIServiceTestArgument          = "--run-aiservicetest";
 const char* CommitMessageServiceTestArgument = "--run-commitmessageservicetest";
+const char* AuthServiceTestArgument        = "--run-authservicetest";
+const char* CredentialStoreTestArgument    = "--run-credentialstoretest";
+const char* PullRequestServiceTestArgument = "--run-pullrequestservicetest";
+const char* PullRequestModelTestArgument   = "--run-pullrequestmodeltest";
 const char* RunAllTestsArgument           = "--run-all-tests";
 const char* HelpArgument                  = "--help";
 
@@ -56,6 +64,10 @@ enum class RunMode {
     RemoteServiceTest,    // 运行 RemoteService 测试
     AIServiceTest,        // 运行 AIService 测试
     CommitMessageServiceTest, // 运行 CommitMessageService 测试
+    AuthServiceTest,      // 运行 AuthService 测试
+    CredentialStoreTest,  // 运行 CredentialStore 测试
+    PullRequestServiceTest, // 运行 PullRequestService 测试
+    PullRequestModelTest,   // 运行 PullRequestModel 测试
     AllTests,            // 运行所有测试
     Help                 // 显示帮助信息
 };
@@ -100,6 +112,22 @@ RunMode detectRunMode(const QStringList& arguments)
         return RunMode::RemoteServiceTest;
     }
 
+    if (arguments.contains(QString::fromLatin1(AuthServiceTestArgument))) {
+        return RunMode::AuthServiceTest;
+    }
+
+    if (arguments.contains(QString::fromLatin1(CredentialStoreTestArgument))) {
+        return RunMode::CredentialStoreTest;
+    }
+
+    if (arguments.contains(QString::fromLatin1(PullRequestServiceTestArgument))) {
+        return RunMode::PullRequestServiceTest;
+    }
+
+    if (arguments.contains(QString::fromLatin1(PullRequestModelTestArgument))) {
+        return RunMode::PullRequestModelTest;
+    }
+
     return RunMode::Normal;
 }
 
@@ -125,6 +153,10 @@ void printHelp()
         << "  --run-remoteservicetest          Run the RemoteService tests\n"
         << "  --run-aiservicetest              Run the AIService tests\n"
         << "  --run-commitmessageservicetest    Run the CommitMessageService tests\n"
+        << "  --run-authservicetest            Run the AuthService tests\n"
+        << "  --run-credentialstoretest        Run the CredentialStore tests\n"
+        << "  --run-pullrequestservicetest     Run the PullRequestService tests\n"
+        << "  --run-pullrequestmodeltest       Run the PullRequestModel tests\n"
         << "  --run-all-tests                  Run all test suites\n"
         << "  --help                           Show this help message\n"
         << "\n"
@@ -193,6 +225,10 @@ int runAllTests()
     if (!runAndReport<RemoteServiceTest>(out, err, "RemoteServiceTest"))           ++failedCount;
     if (!runAndReport<AIServiceTest>(out, err, "AIServiceTest"))                 ++failedCount;
     if (!runAndReport<CommitMessageServiceTest>(out, err, "CommitMessageServiceTest")) ++failedCount;
+    if (!runAndReport<AuthServiceTest>(out, err, "AuthServiceTest"))               ++failedCount;
+    if (!runAndReport<CredentialStoreTest>(out, err, "CredentialStoreTest"))       ++failedCount;
+    if (!runAndReport<PullRequestServiceTest>(out, err, "PullRequestServiceTest")) ++failedCount;
+    if (!runAndReport<PullRequestModelTest>(out, err, "PullRequestModelTest"))     ++failedCount;
 
     out << "\n=== Test Summary: ";
 
@@ -257,6 +293,10 @@ int main(int argc, char* argv[])
     REPOMIND_RUN_TEST(RemoteServiceTest,        "RemoteServiceTest")
     REPOMIND_RUN_TEST(AIServiceTest,            "AIServiceTest")
     REPOMIND_RUN_TEST(CommitMessageServiceTest,  "CommitMessageServiceTest")
+    REPOMIND_RUN_TEST(AuthServiceTest,          "AuthServiceTest")
+    REPOMIND_RUN_TEST(CredentialStoreTest,      "CredentialStoreTest")
+    REPOMIND_RUN_TEST(PullRequestServiceTest,   "PullRequestServiceTest")
+    REPOMIND_RUN_TEST(PullRequestModelTest,     "PullRequestModelTest")
 
 #undef REPOMIND_RUN_TEST
 

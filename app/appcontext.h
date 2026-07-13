@@ -18,6 +18,14 @@ class ChangesController;
 class RemoteController;
 class RemoteListModel;
 class RemoteService;
+class AuthController;
+class AuthService;
+class CredentialStore;
+class GitHubApiClient;
+class HttpClient;
+class PullRequestController;
+class PullRequestModel;
+class PullRequestService;
 class StashController;
 class StashListModel;
 class StashService;
@@ -90,6 +98,9 @@ public:
     StashService* stashService() const;
     RemoteService* remoteService() const;
     SyncService* syncService() const;
+    AuthService* authService() const;
+    PullRequestService* pullRequestService() const;
+    CredentialStore* credentialStore() const;
 
     // 返回仓库列表模型；初始化前可能为空
     RepositoryListModel* repositoryListModel() const;
@@ -103,6 +114,7 @@ public:
     BranchListModel* branchListModel() const;
     StashListModel* stashListModel() const;
     RemoteListModel* remoteListModel() const;
+    PullRequestModel* pullRequestModel() const;
 
     MainController* mainController() const;
     RepositoryController* repositoryController() const;
@@ -111,6 +123,8 @@ public:
     BranchController* branchController() const;
     StashController* stashController() const;
     RemoteController* remoteController() const;
+    AuthController* authController() const;
+    PullRequestController* pullRequestController() const;
     SyncController* syncController() const;
     MergeController* mergeController() const;
     RebaseController* rebaseController() const;
@@ -211,6 +225,11 @@ private:
     std::unique_ptr<StashService> m_stashService;
     std::unique_ptr<RemoteService> m_remoteService;
     std::unique_ptr<SyncService> m_syncService;
+    std::unique_ptr<HttpClient> m_httpClient;
+    std::unique_ptr<GitHubApiClient> m_githubClient;
+    std::unique_ptr<CredentialStore> m_credentialStore;
+    std::unique_ptr<AuthService> m_authService;
+    std::unique_ptr<PullRequestService> m_pullRequestService;
 
     // 最近仓库列表模型
     std::unique_ptr<RepositoryListModel> m_repositoryListModel;
@@ -224,6 +243,7 @@ private:
     std::unique_ptr<BranchListModel> m_branchListModel;
     std::unique_ptr<StashListModel> m_stashListModel;
     std::unique_ptr<RemoteListModel> m_remoteListModel;
+    std::unique_ptr<PullRequestModel> m_pullRequestModel;
 
     std::unique_ptr<MainController> m_mainController;
     std::unique_ptr<RepositoryController> m_repositoryController;
@@ -232,6 +252,8 @@ private:
     std::unique_ptr<BranchController> m_branchController;
     std::unique_ptr<StashController> m_stashController;
     std::unique_ptr<RemoteController> m_remoteController;
+    std::unique_ptr<AuthController> m_authController;
+    std::unique_ptr<PullRequestController> m_pullRequestController;
     std::unique_ptr<SyncController> m_syncController;
     std::unique_ptr<MergeService> m_mergeService;
     std::unique_ptr<RebaseService> m_rebaseService;

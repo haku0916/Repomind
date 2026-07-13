@@ -25,14 +25,18 @@
 #include "models/difflinemodel.h"
 #include "models/filechangemodel.h"
 #include "models/repositorylistmodel.h"
+#include "models/PullRequestModel.h"
 #include "models/RemoteListModel.h"
 #include "models/StashListModel.h"
+#include "controllers/AuthController.h"
+#include "controllers/PullRequestController.h"
 #include "services/gitservice.h"
 #include "services/settingsservice.h"
 #include "ui/changespage.h"
 #include "ui/clonedialog.h"
 #include "ui/commitpanel.h"
 #include "ui/ConflictPage.h"
+#include "ui/LoginDialog.h"
 #include "ui/ConflictResolver.h"
 #include "ui/mainwindow.h"
 #include "ui/TerminalWidget.h"
@@ -279,6 +283,10 @@ void Application::initializeMainWindow()
     bindMainWindowModels();
     connectMainWindowSignals();
     connectControllerSignals();
+
+    // 尝试恢复上次登录状态（失败时静默忽略，用户可手动登录）
+    m_appContext->authController()->restoreLogin();
+
     restoreMainWindowState();
 }
 
@@ -296,6 +304,7 @@ void Application::bindMainWindowModels()
     m_mainWindow->setStashListModel(m_appContext->stashListModel());
     m_mainWindow->setRemoteListModel(m_appContext->remoteListModel());
     m_mainWindow->setTerminalModel(m_appContext->terminalOutputModel());
+    m_mainWindow->setPullRequestModel(m_appContext->pullRequestModel());
 
     if (m_mainWindow->conflictPage()) {
         m_mainWindow->conflictPage()->setModel(m_appContext->conflictFileModel());
@@ -774,6 +783,129 @@ void Application::connectMainWindowSignals()
             });
         }
     }
+    // ---- 登录操作 ----
+    QObject::connect(window, &MainWindow::loginRequested, window, [this]() {
+        LoginDialog dialog(m_mainWindow.get());
+        QObject::connect(&dialog, &LoginDialog::loginRequested, &dialog,
+                         [this, &dialog](const QString& token) {
+            const auto result = m_appContext->authController()->login(token);
+            if (result.isSuccess()) {
+                showInfo(QStringLiteral("Logged in as %1.").arg(result.value().login()));
+                dialog.accept();
+            } else {
+                showError(QStringLiteral("Login failed"), result.errorMessage());
+            }
+        });
+        dialog.exec();
+    });
+
+    // ---- Pull Request 操作 ----
+    QObject::connect(window, &MainWindow::createPullRequestRequested, window,
+                     [this](const QString& title, const QString& body,
+                             const QString& head, const QString& base) {
+        if (!ensureCurrentRepository(QStringLiteral("Create PR"))) {
+            return;
+        }
+
+        // 从当前仓库 URL 提取 owner/repo
+        const Repository repo = m_appContext->currentRepository();
+        const QString remoteUrl = repo.remoteUrl();
+        // 简单解析: https://github.com/owner/repo.git → owner/repo
+        QString ownerRepo;
+        if (remoteUrl.contains(QStringLiteral("github.com"))) {
+            const int startIdx = remoteUrl.indexOf(QStringLiteral("github.com/")) + 11;
+            QString path = remoteUrl.mid(startIdx);
+            if (path.endsWith(QStringLiteral(".git"))) {
+                path.chop(4);
+            }
+            ownerRepo = path;
+        }
+
+        if (ownerRepo.isEmpty()) {
+            showError(QStringLiteral("Create PR"),
+                      QStringLiteral("Could not determine GitHub repository from remote URL."));
+            return;
+        }
+
+        const int slash = ownerRepo.indexOf(QLatin1Char('/'));
+        if (slash < 0) {
+            return;
+        }
+
+        const QString owner = ownerRepo.left(slash);
+        const QString repoName = ownerRepo.mid(slash + 1);
+
+        showInfo(QStringLiteral("Creating pull request..."));
+        const auto result = m_appContext->pullRequestController()->createPullRequest(
+            owner, repoName, title, body, head, base);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Create PR"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::mergePullRequestRequested, window,
+                     [this](int prNumber) {
+        if (!ensureCurrentRepository(QStringLiteral("Merge PR"))) {
+            return;
+        }
+
+        const Repository repository = m_appContext->currentRepository();
+        QString ownerRepo;
+        const QString remoteUrl = repository.remoteUrl();
+        if (remoteUrl.contains(QStringLiteral("github.com"))) {
+            const int startIdx = remoteUrl.indexOf(QStringLiteral("github.com/")) + 11;
+            QString path = remoteUrl.mid(startIdx);
+            if (path.endsWith(QStringLiteral(".git"))) {
+                path.chop(4);
+            }
+            ownerRepo = path;
+        }
+
+        if (ownerRepo.isEmpty()) {
+            return;
+        }
+
+        const int slashIdx = ownerRepo.indexOf(QLatin1Char('/'));
+        if (slashIdx < 0) return;
+
+        showInfo(QStringLiteral("Merging pull request..."));
+        const auto result = m_appContext->pullRequestController()->mergePullRequest(
+            ownerRepo.left(slashIdx), ownerRepo.mid(slashIdx + 1), prNumber);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Merge PR"), result.errorMessage());
+        }
+    });
+
+    // 切换到 Pull Requests 页面时自动加载 PR 列表
+    QObject::connect(window, &MainWindow::pageChanged, window, [this](int pageIndex) {
+        if (pageIndex != MainWindow::PullRequestsPageIdx) {
+            return;
+        }
+
+        // 检查页面栈索引 — RemotesPageIdx 之后是 PullRequestsPage
+        if (!m_appContext->authController()->isLoggedIn()) {
+            return;
+        }
+
+        const Repository repo = m_appContext->currentRepository();
+        const QString remoteUrl = repo.remoteUrl();
+        if (!remoteUrl.contains(QStringLiteral("github.com"))) {
+            return;
+        }
+
+        const int startIdx = remoteUrl.indexOf(QStringLiteral("github.com/")) + 11;
+        QString path = remoteUrl.mid(startIdx);
+        if (path.endsWith(QStringLiteral(".git"))) {
+            path.chop(4);
+        }
+        if (path.isEmpty()) return;
+
+        const int slash = path.indexOf(QLatin1Char('/'));
+        if (slash < 0) return;
+
+        m_appContext->pullRequestController()->loadPullRequests(
+            path.left(slash), path.mid(slash + 1));
+    });
 }
 
 void Application::connectControllerSignals()
@@ -968,6 +1100,17 @@ void Application::connectControllerSignals()
         } else {
             showError(operation, errorMessage);
         }
+    });
+
+    // ---- Auth 控制器信号 ----
+    QObject::connect(m_appContext->authController(), &AuthController::loginSucceeded,
+                     window, [this](const Account& account) {
+        m_mainWindow->setLoggedInUser(account.login());
+    });
+
+    QObject::connect(m_appContext->authController(), &AuthController::logoutCompleted,
+                     window, [this]() {
+        m_mainWindow->clearLoggedInUser();
     });
 
     // ---- Conflict 控制器信号 ----
