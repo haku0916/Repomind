@@ -91,8 +91,8 @@ public:
 
     // 返回 PullRequestsPage 供 Application 层使用
     PullRequestsPage* pullRequestsPage() const;
-    // 获取 HistoryPage / BranchesPage（供 Application 绑定模型）
-    HistoryPage* historyPage() const;
+    // 获取 HistoryPage / BranchesPage（供 Application 绑定模型）/ 供 Application 接入右键菜单
+    HistoryPage* historyPage() const; 
     BranchesPage* branchesPage() const;
 
     // -- 仓库信息 --
@@ -174,6 +174,10 @@ signals:
     void preferencesRequested();
 
     void pageChanged(int pageIndex);
+
+    void checkoutCommitRequested(const QString& hash);
+    void createBranchAtCommitRequested(const QString& hash);
+    void resetToCommitRequested(const QString& hash, const QString& mode);
 
 private slots:
     void handlePageTabChanged(int index);

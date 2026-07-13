@@ -72,6 +72,10 @@ public:
     // 读取当前 HEAD 指向的提交哈希
     Result<QString> currentHEAD(const QString& repositoryPath) const;
 
+    Result<void> reset(const QString& repoPath, const QString& hash, const QString& mode = QStringLiteral("soft")) const;
+    Result<void> cherryPick(const QString& repoPath, const QString& hash) const;
+    Result<void> checkoutCommit(const QString& repoPath, const QString& hash) const;
+
     // 读取本地分支和远程分支列表
     Result<QList<Branch>> branches(const QString& repositoryPath) const;
 
@@ -119,6 +123,11 @@ public:
     // 在指定仓库中创建新分支
     Result<void> createBranch(const QString& repoPath,
                               const QString& branchName) const;
+
+    // 在指定提交处创建分支
+    Result<void> createBranchAt(const QString& repoPath,
+                                const QString& branchName,
+                                const QString& commitHash) const;
 
     // 切换到指定分支
     Result<void> checkoutBranch(const QString& repoPath,

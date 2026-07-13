@@ -31,10 +31,15 @@ QPointF CommitGraphView::nodePt(int row,int col) const {
     return QPointF((kLeft+col*kColW)*m_scale+m_offset.x(), (kTop+row*kRowH)*m_scale+m_offset.y());
 }
 int CommitGraphView::rowAt(QPointF pt) const {
-    double y=pt.y()/m_scale-kTop;
-    int r=int(y/kRowH);
-    if(!m_model||r<0||r>=m_model->totalRows()) return -1;
-    return r;
+    if(!m_model) return -1;
+    int best=-1; double bestDist=99999;
+    for(int r=0;r<m_model->totalRows();++r){
+        auto* nd=m_model->nodeAt(r); if(!nd) continue;
+        QPointF np=nodePt(r,nd->column);
+        double d=std::sqrt((pt.x()-np.x())*(pt.x()-np.x())+(pt.y()-np.y())*(pt.y()-np.y()));
+        if(d<bestDist){bestDist=d; best=r;}
+    }
+    return (bestDist<kRowH*m_scale/2)?best:-1;
 }
 
 void CommitGraphView::paintEvent(QPaintEvent*) {
@@ -193,9 +198,14 @@ void CommitGraphView::mousePressEvent(QMouseEvent* e) {
     if(e->button()==Qt::MiddleButton||(e->button()==Qt::LeftButton&&e->modifiers()&Qt::ControlModifier)){
         m_panning=true; m_lastMouse=e->pos(); setCursor(Qt::ClosedHandCursor); return;
     }
-    if(!m_model||e->button()!=Qt::LeftButton) return QWidget::mousePressEvent(e);
-    int r=rowAt(e->pos()); auto* nd=m_model->nodeAt(r);
-    if(nd) emit commitNodeClicked(nd->hash);
+    if(!m_model) return QWidget::mousePressEvent(e);
+    if(e->button()==Qt::LeftButton){
+        int r=rowAt(e->pos()); auto* nd=m_model->nodeAt(r);
+        if(nd) emit commitNodeClicked(nd->hash);
+    }else if(e->button()==Qt::RightButton){
+        int r=rowAt(e->pos()); auto* nd=m_model->nodeAt(r);
+        if(nd) emit commitNodeRightClicked(nd->hash);
+    }
 }
 void CommitGraphView::mouseMoveEvent(QMouseEvent* e) {
     if(m_panning){QPointF d=e->pos()-m_lastMouse; m_offset+=d; m_lastMouse=e->pos(); update(); return;}

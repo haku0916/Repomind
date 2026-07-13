@@ -52,6 +52,9 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileDialog>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QMessageBox>
 #include <QModelIndex>
 #include <QPushButton>
 #include <QStandardPaths>
@@ -722,7 +725,65 @@ void Application::connectMainWindowSignals()
         }
     });
 
+    // ---- 树形图右键菜单操作 ----
+    // HistoryPage 信号 → MainWindow 信号转发
+    if (auto* hp = window->historyPage()) {
+        QObject::connect(hp, &HistoryPage::checkoutCommitRequested, window, &MainWindow::checkoutCommitRequested);
+        QObject::connect(hp, &HistoryPage::createBranchAtCommitRequested, window, &MainWindow::createBranchAtCommitRequested);
+        QObject::connect(hp, &HistoryPage::resetToCommitRequested, window, &MainWindow::resetToCommitRequested);
+    }
+
+    QObject::connect(window, &MainWindow::checkoutCommitRequested, window, [this](const QString& hash) {
+        if (!ensureCurrentRepository(QStringLiteral("Checkout commit"))) return;
+        auto r = m_appContext->gitService()->checkoutCommit(currentRepositoryPath(), hash);
+        if (r.isFailure())
+            ToastManager::showError(m_mainWindow.get(), QStringLiteral("Checkout failed: %1").arg(r.errorMessage()));
+        else {
+            ToastManager::showSuccess(m_mainWindow.get(), QStringLiteral("Checked out %1 (detached HEAD)").arg(hash.left(7)));
+            if (auto* hc = m_appContext->historyController()) {
+                hc->loadHistory(currentRepositoryPath());
+                hc->loadCommitGraph(currentRepositoryPath());
+            }
+        }
+    });
+
+    QObject::connect(window, &MainWindow::createBranchAtCommitRequested, window, [this](const QString& hash) {
+        if (!ensureCurrentRepository(QStringLiteral("Create branch"))) return;
+        bool ok; QString name = QInputDialog::getText(m_mainWindow.get(), QStringLiteral("Create Branch"),
+            QStringLiteral("Branch name:"), QLineEdit::Normal, QString(), &ok);
+        if (!ok || name.trimmed().isEmpty()) return;
+        auto r = m_appContext->gitService()->createBranchAt(currentRepositoryPath(), name.trimmed(), hash);
+        if (r.isFailure())
+            ToastManager::showError(m_mainWindow.get(), QStringLiteral("Create branch failed: %1").arg(r.errorMessage()));
+        else {
+            ToastManager::showSuccess(m_mainWindow.get(), QStringLiteral("Branch '%1' created at %2").arg(name.trimmed(), hash.left(7)));
+            m_appContext->branchController()->loadBranches(currentRepositoryPath());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::resetToCommitRequested, window, [this](const QString& hash, const QString& mode) {
+        if (!ensureCurrentRepository(QStringLiteral("Reset"))) return;
+        if (mode == QStringLiteral("hard")) {
+            auto btn = QMessageBox::warning(m_mainWindow.get(), QStringLiteral("Confirm Reset --hard"),
+                QStringLiteral("Reset --hard will discard all uncommitted changes. Continue?"),
+                QMessageBox::Yes|QMessageBox::No, QMessageBox::No);
+            if (btn != QMessageBox::Yes) return;
+        }
+        auto r = m_appContext->gitService()->reset(currentRepositoryPath(), hash, mode);
+        if (r.isFailure())
+            ToastManager::showError(m_mainWindow.get(), QStringLiteral("Reset failed: %1").arg(r.errorMessage()));
+        else {
+            ToastManager::showSuccess(m_mainWindow.get(), QStringLiteral("Reset --%1 to %2").arg(mode, hash.left(7)));
+            if (auto* hc = m_appContext->historyController()) {
+                hc->loadHistory(currentRepositoryPath());
+                hc->loadCommitGraph(currentRepositoryPath());
+            }
+            m_appContext->branchController()->loadBranches(currentRepositoryPath());
+        }
+    });
+
     // ---- Conflict 操作 ----
+    // ConflictPage: 点击冲突文件 → 加载到右侧编辑器
     if (window->conflictPage()) {
         QObject::connect(window->conflictPage(),
                          &ConflictPage::conflictFileSelected,

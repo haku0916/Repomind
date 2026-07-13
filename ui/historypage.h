@@ -42,11 +42,17 @@ public:
     QListView* listView() const;
 
 signals:
-    // 提交列表项被选中
     void commitSelected(const QModelIndex& index);
-
-    // 请求加载更多历史记录
     void loadMoreRequested();
+
+    // 右键菜单操作信号
+    void checkoutCommitRequested(const QString& hash);
+    void createBranchAtCommitRequested(const QString& hash);
+    void resetToCommitRequested(const QString& hash, const QString& mode);
+    void copyHashRequested(const QString& hash);
+
+private slots:
+    void handleGraphContextMenu(const QString& hash);
 
 private:
     void setupUi();
@@ -56,6 +62,7 @@ private:
     QSplitter* m_splitter;
     DiffViewer* m_diffViewer;
     CommitGraphView* m_graphView;
+    QMenu* m_contextMenu = nullptr;
 };
 
 #endif // HISTORYPAGE_H
