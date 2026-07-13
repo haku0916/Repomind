@@ -14,6 +14,7 @@ public:
     CommitGraphModel* model() const { return m_model; }
 signals:
     void commitNodeClicked(const QString& hash);
+    void commitNodeRightClicked(const QString& hash);
 protected:
     void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent*) override;

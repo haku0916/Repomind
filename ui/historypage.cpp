@@ -5,8 +5,12 @@
 #include "models/commithistorymodel.h"
 
 #include <QAbstractItemModel>
+#include <QApplication>
+#include <QClipboard>
+#include <QCursor>
 #include <QLabel>
 #include <QListView>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QSizePolicy>
 #include <QScrollArea>
@@ -165,4 +169,35 @@ void HistoryPage::setupUi()
             }
         }
     });
+
+    // 右键图中节点 → 弹出菜单
+    connect(m_graphView, &CommitGraphView::commitNodeRightClicked,
+            this, &HistoryPage::handleGraphContextMenu);
+}
+
+void HistoryPage::handleGraphContextMenu(const QString& hash) {
+    const CommitGraphNode* found = nullptr;
+    for (int r = 0; r < m_graphView->model()->totalRows(); ++r) {
+        auto* n = m_graphView->model()->nodeAt(r);
+        if (n && n->hash == hash) { found = n; break; }
+    }
+    if (!found) return;
+
+    if (!m_contextMenu) m_contextMenu = new QMenu(this);
+    m_contextMenu->clear();
+    QAction* copyAction = m_contextMenu->addAction(tr("Copy Hash"));
+    m_contextMenu->addSeparator();
+    QAction* checkoutAction = m_contextMenu->addAction(tr("Checkout this commit"));
+    QAction* branchAction  = m_contextMenu->addAction(tr("Create branch here..."));
+    m_contextMenu->addSeparator();
+    QAction* resetSoftAction = m_contextMenu->addAction(tr("Reset --soft to here"));
+    QAction* resetHardAction = m_contextMenu->addAction(tr("Reset --hard to here"));
+
+    QAction* chosen = m_contextMenu->exec(QCursor::pos());
+
+    if (chosen == copyAction)        { QApplication::clipboard()->setText(hash); }
+    else if (chosen == checkoutAction)  emit checkoutCommitRequested(hash);
+    else if (chosen == branchAction)    emit createBranchAtCommitRequested(hash);
+    else if (chosen == resetSoftAction) emit resetToCommitRequested(hash, QStringLiteral("soft"));
+    else if (chosen == resetHardAction) emit resetToCommitRequested(hash, QStringLiteral("hard"));
 }

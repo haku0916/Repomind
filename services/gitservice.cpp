@@ -592,6 +592,24 @@ Result<QString> GitService::currentHEAD(const QString& repositoryPath) const
     return Result<QString>::success(result.value().standardOutput.trimmed());
 }
 
+Result<void> GitService::reset(const QString& repoPath, const QString& hash, const QString& mode) const
+{
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("reset") << (QStringLiteral("--") + mode.trimmed()) << hash, repoPath));
+}
+
+Result<void> GitService::cherryPick(const QString& repoPath, const QString& hash) const
+{
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("cherry-pick") << hash, repoPath));
+}
+
+Result<void> GitService::checkoutCommit(const QString& repoPath, const QString& hash) const
+{
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("checkout") << hash, repoPath));
+}
+
 Result<QList<Branch>> GitService::branches(const QString& repositoryPath) const
 {
     QString currentName;
@@ -735,6 +753,17 @@ Result<void> GitService::createBranch(const QString& repoPath,
 
     return toVoidResult(m_executor.run(
         QStringList() << QStringLiteral("branch") << cleanName, repoPath));
+}
+
+Result<void> GitService::createBranchAt(const QString& repoPath,
+                                        const QString& branchName,
+                                        const QString& commitHash) const
+{
+    const QString cleanName = branchName.trimmed();
+    if (cleanName.isEmpty())
+        return Result<void>::failure(QStringLiteral("Branch name cannot be empty."));
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("branch") << cleanName << commitHash, repoPath));
 }
 
 Result<void> GitService::checkoutBranch(const QString& repoPath,

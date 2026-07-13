@@ -73,8 +73,7 @@ public:
     ChangesPage* changesPage() const;
     ConflictPage* conflictPage() const;
 
-    // 获取 HistoryPage / BranchesPage（供 Application 绑定模型）
-    HistoryPage* historyPage() const;
+    HistoryPage* historyPage() const;     // 供 Application 接入右键菜单
     BranchesPage* branchesPage() const;
 
     // -- 仓库信息 --
@@ -135,6 +134,10 @@ signals:
     void unstageAllRequested();
 
     void pageChanged(int pageIndex);
+
+    void checkoutCommitRequested(const QString& hash);
+    void createBranchAtCommitRequested(const QString& hash);
+    void resetToCommitRequested(const QString& hash, const QString& mode);
 
 private slots:
     void handlePageTabChanged(int index);
