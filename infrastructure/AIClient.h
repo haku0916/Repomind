@@ -40,7 +40,7 @@ public:
     // 返回 AI 响应文本；失败时返回错误信息
     Result<QString> chatComplete(const QString& systemPrompt,
                                   const QString& userMessage,
-                                  int maxTokens = 500);
+                                  int maxTokens = 0);
 
     // 检查配置是否有效（provider、apiKey、model 均非空）
     bool isConfigured() const;

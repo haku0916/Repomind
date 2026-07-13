@@ -150,8 +150,7 @@ Result<std::vector<ReviewFinding>> CodeReviewService::reviewDiff(
     const QString systemPrompt = buildSystemPrompt();
     const QString userPrompt   = buildUserPrompt(truncatedDiff);
 
-    // Code Review 需要比 Commit Message (500) 更大的 max_tokens
-    const Result<QString> aiResult = m_aiService->complete(systemPrompt, userPrompt, 3000);
+    const Result<QString> aiResult = m_aiService->complete(systemPrompt, userPrompt);
 
     if (m_cancelled) {
         return Result<std::vector<ReviewFinding>>::failure(

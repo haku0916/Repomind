@@ -201,8 +201,10 @@ QByteArray AIClient::buildRequestBody(const QString& systemPrompt,
 
     root[QStringLiteral("messages")] = messages;
 
-    // 控制生成长度
-    root[QStringLiteral("max_tokens")] = maxTokens;
+    // max_tokens > 0 时才设限，0 表示不限制（由 API 使用模型默认值）
+    if (maxTokens > 0) {
+        root[QStringLiteral("max_tokens")] = maxTokens;
+    }
     root[QStringLiteral("temperature")] = 0.3;
 
     return QJsonDocument(root).toJson(QJsonDocument::Compact);

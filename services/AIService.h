@@ -24,7 +24,7 @@ public:
     // maxTokens:    最大生成 token 数，默认 500；Code Review 建议 3000
     Result<QString> complete(const QString& systemPrompt,
                               const QString& userPrompt,
-                              int maxTokens = 500);
+                              int maxTokens = 0);
 
     // 检查 AI 服务是否已配置（API key、model 等均已设置）
     bool isConfigured() const;
