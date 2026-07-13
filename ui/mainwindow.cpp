@@ -8,6 +8,7 @@
 #include "repositorysidebar.h"
 #include "RemoteSettingsPage.h"
 #include "StashPage.h"
+#include "TerminalWidget.h"
 
 #include <QAbstractItemModel>
 #include <QAction>
@@ -172,6 +173,13 @@ void MainWindow::setRemoteListModel(QAbstractItemModel* model)
 QAbstractItemModel* MainWindow::remoteListModel() const
 {
     return m_remoteSettingsPage ? m_remoteSettingsPage->model() : nullptr;
+}
+
+void MainWindow::setTerminalModel(QAbstractItemModel* model)
+{
+    if (m_terminalWidget) {
+        m_terminalWidget->setModel(model);
+    }
 }
 
 ChangesPage* MainWindow::changesPage() const
@@ -423,6 +431,7 @@ void MainWindow::setupCentralArea()
     m_pageTabs->addTab(tr("Stashes"));
     m_pageTabs->addTab(tr("Conflicts"));
     m_pageTabs->addTab(tr("Remotes"));
+    m_pageTabs->addTab(tr("Terminal"));
     m_pageTabs->addTab(tr("Settings"));
 
     // ---- 使用独立页面组件 ----
@@ -444,6 +453,9 @@ void MainWindow::setupCentralArea()
 
     m_remoteSettingsPage = new RemoteSettingsPage(m_pageStack);
     m_pageStack->addWidget(m_remoteSettingsPage);
+
+    m_terminalWidget = new TerminalWidget(m_pageStack);
+    m_pageStack->addWidget(m_terminalWidget);
 
     m_pageStack->addWidget(createSettingsPage());
 

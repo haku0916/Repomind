@@ -155,6 +155,41 @@ Result<GitCommandExecutor::CommandResult> GitCommandExecutor::run(
     return Result<CommandResult>::success(commandResult);
 }
 
+void GitCommandExecutor::setCommandLogCallback(CommandLogCallback callback)
+{
+    m_commandLogCallback = std::move(callback);
+}
+
+void GitCommandExecutor::setSilentMode(bool silent)
+{
+    m_silentMode = silent;
+}
+
+bool GitCommandExecutor::isSilentMode() const
+{
+    return m_silentMode;
+}
+
+namespace {
+void invokeCommandLog(const CommandLogCallback& callback,
+                      const QStringList& arguments,
+                      const QString& repositoryPath,
+                      const GitCommandExecutor::CommandResult& result,
+                      bool silent)
+{
+    if (!callback || silent)
+        return;
+    const QString cmdLine = QStringLiteral("git ") + arguments.join(QLatin1Char(' '));
+    const int exitCode = result.exitCode;
+    const QString output = result.standardOutput.isEmpty()
+        ? result.standardError
+        : (result.standardError.isEmpty()
+            ? result.standardOutput
+            : result.standardOutput + QLatin1Char('\n') + result.standardError);
+    callback(cmdLine, repositoryPath, exitCode, output);
+}
+} // anonymous namespace
+
 // --- 私有辅助方法：消除每个方法中 run → check failure → check exit code 的样板 ---
 
 Result<QString> GitCommandExecutor::executeAndCheck(
@@ -163,6 +198,8 @@ Result<QString> GitCommandExecutor::executeAndCheck(
     const QString& operationName) const
 {
     const Result<CommandResult> result = run(arguments, repositoryPath);
+    if (!result.isFailure())
+        invokeCommandLog(m_commandLogCallback, arguments, repositoryPath, result.value(), m_silentMode);
 
     if (result.isFailure()) {
         return Result<QString>::failure(result.error());
@@ -182,6 +219,8 @@ Result<void> GitCommandExecutor::executeAndCheckVoid(
     const QString& operationName) const
 {
     const Result<CommandResult> result = run(arguments, repositoryPath);
+    if (!result.isFailure())
+        invokeCommandLog(m_commandLogCallback, arguments, repositoryPath, result.value(), m_silentMode);
 
     if (result.isFailure()) {
         return Result<void>::failure(result.error());

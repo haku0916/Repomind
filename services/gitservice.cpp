@@ -1190,3 +1190,8 @@ Result<QString> GitService::stagedDiffRaw(const QString& repoPath) const
 {
     return rawDiff(repoPath, QString(), true);
 }
+
+void GitService::setCommandLogCallback(CommandLogCallback callback)
+{
+    m_executor.setCommandLogCallback(std::move(callback));
+}

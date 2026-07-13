@@ -143,7 +143,10 @@ void MainController::switchToRepository(const QString& repoPath)
 {
     m_currentRepoPath = repoPath;
 
-    // 刷新当前仓库的全部数据
+    // 系统自动刷新不显示在终端
+    if (m_gitService)
+        m_gitService->executor().setSilentMode(true);
+
     if (m_changesController) {
         m_changesController->refreshChanges(repoPath);
     }
@@ -167,6 +170,9 @@ void MainController::switchToRepository(const QString& repoPath)
     if (m_conflictController) {
         m_conflictController->loadConflicts(repoPath);
     }
+
+    if (m_gitService)
+        m_gitService->executor().setSilentMode(false);
 
     emit repositorySwitched(repoPath);
 }
@@ -204,6 +210,9 @@ void MainController::refreshAll()
         return;
     }
 
+    if (m_gitService)
+        m_gitService->executor().setSilentMode(true);
+
     if (m_changesController) {
         m_changesController->refreshChanges(m_currentRepoPath);
     }
@@ -222,6 +231,9 @@ void MainController::refreshAll()
     if (m_conflictController) {
         m_conflictController->loadConflicts(m_currentRepoPath);
     }
+
+    if (m_gitService)
+        m_gitService->executor().setSilentMode(false);
 
     if (m_remoteController) {
         m_remoteController->loadRemotes(m_currentRepoPath);

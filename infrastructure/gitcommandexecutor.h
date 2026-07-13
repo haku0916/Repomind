@@ -5,6 +5,13 @@
 
 #include <QString>
 #include <QStringList>
+#include <functional>
+
+// 命令日志回调：在每次 git 命令执行后调用
+// 参数：命令行文本, 工作目录, 退出码, 输出文本(stdout+stderr)
+using CommandLogCallback = std::function<void(
+    const QString& commandLine, const QString& workingDir,
+    int exitCode, const QString& output)>;
 
 class GitCommandExecutor
 {
@@ -130,6 +137,13 @@ public:
                               const QString& name,
                               const QString& url) const;
 
+    // 注册命令日志回调（供终端窗口使用）
+    void setCommandLogCallback(CommandLogCallback callback);
+
+    // 静默模式：为 true 时跳过命令日志回调（用于系统自动刷新操作）
+    void setSilentMode(bool silent);
+    bool isSilentMode() const;
+
 private:
     // 执行 git 命令并统一处理 run() → 检查失败 → 检查退出码 的样板流程。
     // 返回 Result<QString>，包含 stdout；失败时包含 gitCommandError。
@@ -147,6 +161,12 @@ private:
 
     // 命令超时时间，单位毫秒
     int m_timeoutMs;
+
+    // 命令日志回调
+    CommandLogCallback m_commandLogCallback;
+
+    // 静默模式：跳过终端日志
+    bool m_silentMode = false;
 };
 
 #endif // GITCOMMANDEXECUTOR_H

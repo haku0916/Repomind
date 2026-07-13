@@ -235,6 +235,13 @@ public:
     // 获取暂存区原始 diff（等价于 rawDiff(repoPath, QString(), true)）
     Result<QString> stagedDiffRaw(const QString& repoPath) const;
 
+    // 返回底层 GitCommandExecutor 引用（供 TerminalService 执行用户命令）
+    GitCommandExecutor& executor() { return m_executor; }
+    const GitCommandExecutor& executor() const { return m_executor; }
+
+    // 代理注册命令日志回调到 GitCommandExecutor
+    void setCommandLogCallback(CommandLogCallback callback);
+
 private:
     // 底层 Git 命令执行器
     GitCommandExecutor m_executor;

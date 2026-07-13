@@ -38,6 +38,9 @@
 #include "services/settingsservice.h"
 #include "services/StashService.h"
 #include "services/syncservice.h"
+#include "services/TerminalService.h"
+#include "controllers/TerminalController.h"
+#include "models/TerminalOutputModel.h"
 
 #include <QCoreApplication>
 
@@ -150,6 +153,9 @@ void AppContext::shutdown()
     m_commitMessageService.reset();
     m_aiService.reset();
     m_aiClient.reset();
+    m_terminalController.reset();
+    m_terminalService.reset();
+    m_terminalOutputModel.reset();
     m_repositoryService.reset();
     m_gitTaskRunner.reset();
     m_gitService.reset();
@@ -356,6 +362,21 @@ AICommitController* AppContext::aiCommitController() const
 CommitMessageSuggestionModel* AppContext::commitMessageSuggestionModel() const
 {
     return m_commitMessageSuggestionModel.get();
+}
+
+TerminalService* AppContext::terminalService() const
+{
+    return m_terminalService.get();
+}
+
+TerminalController* AppContext::terminalController() const
+{
+    return m_terminalController.get();
+}
+
+TerminalOutputModel* AppContext::terminalOutputModel() const
+{
+    return m_terminalOutputModel.get();
 }
 
 MainWindow* AppContext::mainWindow() const
@@ -710,6 +731,27 @@ void AppContext::createDefaultObjects()
             m_commitMessageService.get(),
             m_commitMessageSuggestionModel.get(),
             this);
+    }
+
+    // 命令行终端
+    if (!m_terminalOutputModel) {
+        m_terminalOutputModel = std::make_unique<TerminalOutputModel>(this);
+    }
+    if (!m_terminalService) {
+        m_terminalService = std::make_unique<TerminalService>(m_gitService.get());
+        m_terminalService->setOutputModel(m_terminalOutputModel.get());
+    }
+    if (!m_terminalController) {
+        m_terminalController = std::make_unique<TerminalController>(
+            m_terminalService.get(), m_terminalOutputModel.get(), this);
+    }
+    // 注入命令日志回调：所有 Git 操作实时显示在终端窗口
+    if (m_gitService) {
+        m_gitService->setCommandLogCallback(
+            [this](const QString& cmd, const QString& wd, int ec, const QString& out) {
+                if (m_terminalService)
+                    m_terminalService->onCommandExecuted(cmd, wd, ec, out);
+            });
     }
 
     if (!m_syncController) {

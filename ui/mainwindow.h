@@ -24,6 +24,7 @@ class HistoryPage;
 class BranchesPage;
 class StashPage;
 class RemoteSettingsPage;
+class TerminalWidget;
 
 class MainWindow : public QMainWindow
 {
@@ -38,7 +39,8 @@ public:
         StashesPageIdx,
         ConflictPageIdx,
         RemotesPageIdx,
-        SettingsPageIdx
+        TerminalPageIdx,
+        SettingsPageIdx  // = 7
     };
     Q_ENUM(Page)
 
@@ -78,6 +80,9 @@ public:
     // 设置 remote 列表模型
     void setRemoteListModel(QAbstractItemModel* model);
     QAbstractItemModel* remoteListModel() const;
+
+    // 设置终端输出模型
+    void setTerminalModel(QAbstractItemModel* model);
 
     // -- 仓库信息 --
 
@@ -200,6 +205,7 @@ private:
     BranchesPage* m_branchesPage;
     StashPage* m_stashPage;
     RemoteSettingsPage* m_remoteSettingsPage;
+    TerminalWidget* m_terminalWidget;
 
     // 兼容引用（旧代码使用的成员）
     QListView* m_fileChangeListView;

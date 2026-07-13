@@ -12,7 +12,9 @@
 #include "controllers/repositorycontroller.h"
 #include "controllers/RemoteController.h"
 #include "controllers/StashController.h"
+#include "controllers/TerminalController.h"
 #include "controllers/synccontroller.h"
+#include "models/TerminalOutputModel.h"
 #include "domain/commit.h"
 #include "domain/filechange.h"
 #include "domain/repository.h"
@@ -33,6 +35,7 @@
 #include "ui/ConflictPage.h"
 #include "ui/ConflictResolver.h"
 #include "ui/mainwindow.h"
+#include "ui/TerminalWidget.h"
 #include "ui/preferencesdialog.h"
 #include "ui/toastmanager.h"
 
@@ -292,6 +295,7 @@ void Application::bindMainWindowModels()
     m_mainWindow->setBranchListModel(m_appContext->branchListModel());
     m_mainWindow->setStashListModel(m_appContext->stashListModel());
     m_mainWindow->setRemoteListModel(m_appContext->remoteListModel());
+    m_mainWindow->setTerminalModel(m_appContext->terminalOutputModel());
 
     if (m_mainWindow->conflictPage()) {
         m_mainWindow->conflictPage()->setModel(m_appContext->conflictFileModel());
@@ -984,6 +988,23 @@ void Application::connectControllerSignals()
                 }
             }
         });
+    }
+
+    // 命令行终端
+    if (m_appContext->terminalController()) {
+        TerminalWidget* terminal = window->findChild<TerminalWidget*>();
+        if (terminal) {
+            QObject::connect(terminal, &TerminalWidget::commandEntered,
+                             window, [this](const QString& command) {
+                m_appContext->terminalController()->executeCommand(
+                    currentRepositoryPath(), command);
+            });
+            QObject::connect(terminal, &TerminalWidget::clearRequested,
+                             window, [this]() {
+                if (m_appContext->terminalController())
+                    m_appContext->terminalController()->clear();
+            });
+        }
     }
 }
 

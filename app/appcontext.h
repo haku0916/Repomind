@@ -21,6 +21,9 @@ class RemoteService;
 class StashController;
 class StashListModel;
 class StashService;
+class TerminalController;
+class TerminalOutputModel;
+class TerminalService;
 class CommitHistoryModel;
 class CommitMessageService;
 class CommitMessageSuggestionModel;
@@ -126,6 +129,11 @@ public:
     CommitMessageService* commitMessageService() const;
     AICommitController* aiCommitController() const;
     CommitMessageSuggestionModel* commitMessageSuggestionModel() const;
+
+    // 命令行终端
+    TerminalService* terminalService() const;
+    TerminalController* terminalController() const;
+    TerminalOutputModel* terminalOutputModel() const;
 
     // 返回当前主窗口；未设置时为空
     MainWindow* mainWindow() const;
@@ -242,6 +250,11 @@ private:
     std::unique_ptr<CommitMessageService> m_commitMessageService;
     std::unique_ptr<CommitMessageSuggestionModel> m_commitMessageSuggestionModel;
     std::unique_ptr<AICommitController> m_aiCommitController;
+
+    // 命令行终端
+    std::unique_ptr<TerminalService> m_terminalService;
+    std::unique_ptr<TerminalOutputModel> m_terminalOutputModel;
+    std::unique_ptr<TerminalController> m_terminalController;
 
     // 当前主窗口指针，上下文不负责释放
     MainWindow* m_mainWindow;
