@@ -1,0 +1,92 @@
+#!/bin/bash
+# ============================================================================
+# RepoMind Git Hook: commit-msg
+#
+# 在提交信息编辑完成后触发。
+# 功能：
+#   1. 如果提交信息为空（用户未填写），自动调用 AI 生成
+#   2. 校验提交信息是否符合 Conventional Commits 规范
+#
+# 安装方式：
+#   cp help/hooks/commit-msg .git/hooks/commit-msg
+#   chmod +x .git/hooks/commit-msg
+#
+# 跳过校验：
+#   git commit --no-verify
+# ============================================================================
+
+COMMIT_MSG_FILE="$1"
+
+# 检查提交信息文件是否存在
+if [ ! -f "$COMMIT_MSG_FILE" ]; then
+    echo "commit-msg: Commit message file not found: $COMMIT_MSG_FILE"
+    exit 1
+fi
+
+REPOMIND_CMD="repomind"
+if ! command -v "$REPOMIND_CMD" &> /dev/null; then
+    REPOMIND_CMD="RepoMind"
+fi
+
+COMMIT_MSG=$(cat "$COMMIT_MSG_FILE")
+
+# 移除注释行后检查是否为空
+CLEAN_MSG=$(echo "$COMMIT_MSG" | grep -v '^#' | sed '/^[[:space:]]*$/d')
+
+if [ -z "$CLEAN_MSG" ]; then
+    echo "=============================================="
+    echo "  Commit message is empty."
+    echo "  Generating with AI..."
+    echo "=============================================="
+
+    # 调用 AI 生成提交信息
+    SUGGESTION=$("$REPOMIND_CMD" commit-message --repo . 2>&1)
+    GEN_EXIT_CODE=$?
+
+    if [ $GEN_EXIT_CODE -eq 0 ]; then
+        # 尝试从 JSON 提取 fullMessage
+        if command -v jq &> /dev/null; then
+            FULL_MSG=$(echo "$SUGGESTION" | jq -r '.fullMessage // empty' 2>/dev/null)
+        fi
+
+        if [ -z "$FULL_MSG" ]; then
+            # 回退：直接使用原始输出
+            FULL_MSG="$SUGGESTION"
+        fi
+
+        # 将生成的消息写入提交文件
+        echo "$FULL_MSG" > "$COMMIT_MSG_FILE"
+        echo "AI-generated commit message:"
+        echo "  $FULL_MSG"
+        echo ""
+    else
+        echo "ERROR: Failed to generate commit message."
+        echo "$SUGGESTION"
+        echo ""
+        echo "Please write a commit message manually."
+        echo "  git commit -m \"your message\""
+        exit 1
+    fi
+else
+    # 校验 Conventional Commits 格式
+    FIRST_LINE=$(echo "$CLEAN_MSG" | head -1)
+
+    CONVENTIONAL_PATTERN='^(feat|fix|chore|docs|refactor|test|style|perf|ci|build)(\(.+\))?!?: .+'
+
+    if ! echo "$FIRST_LINE" | grep -qE "$CONVENTIONAL_PATTERN"; then
+        echo "=============================================="
+        echo "  WARNING: Commit message may not follow"
+        echo "  Conventional Commits format."
+        echo ""
+        echo "  Expected: type(scope): subject"
+        echo "  Example:  feat(auth): add OAuth2 login"
+        echo ""
+        echo "  Your message: $FIRST_LINE"
+        echo "=============================================="
+        echo ""
+        echo "Proceeding anyway. To enforce this check,"
+        echo "modify the hook script."
+    fi
+fi
+
+exit 0

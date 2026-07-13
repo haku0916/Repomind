@@ -1,0 +1,99 @@
+#!/bin/bash
+# ============================================================================
+# RepoMind Git Hook: pre-push
+#
+# 在推送到远程仓库前对即将推送的提交进行 AI 审查。
+# 如果有 critical 或 high 级别的问题，则阻止推送。
+#
+# 安装方式：
+#   cp help/hooks/pre-push .git/hooks/pre-push
+#   chmod +x .git/hooks/pre-push
+#
+# 跳过审查：
+#   git push --no-verify
+# ============================================================================
+
+REPOMIND_CMD="repomind"
+if ! command -v "$REPOMIND_CMD" &> /dev/null; then
+    REPOMIND_CMD="RepoMind"
+fi
+
+echo "=============================================="
+echo "  RepoMind AI Code Review (pre-push)"
+echo "=============================================="
+
+# Git pre-push hook 通过 stdin 传递 ref 更新信息
+# 格式：<local ref> <local sha> <remote ref> <remote sha>
+HAS_ISSUES=0
+
+while read LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
+    if [ -z "$LOCAL_SHA" ]; then
+        continue
+    fi
+
+    echo "Checking $LOCAL_REF..."
+
+    if [ "$REMOTE_SHA" = "0000000000000000000000000000000000000000" ]; then
+        # 新分支/新 ref，审查从 root 开始
+        # 实际审查最近的提交 diff
+        COMMITS=$(git log "$LOCAL_SHA" --not --all --oneline 2>/dev/null)
+        if [ -n "$COMMITS" ]; then
+            DIFF=$(git diff "$LOCAL_SHA" --not --all 2>/dev/null)
+        else
+            DIFF=$(git diff HEAD~5..HEAD 2>/dev/null)
+        fi
+    elif [ "$LOCAL_SHA" = "0000000000000000000000000000000000000000" ]; then
+        # 删除分支，跳过审查
+        echo "  Branch deletion. Skipping review."
+        continue
+    else
+        # 正常推送，获取差异
+        RANGE="$REMOTE_SHA..$LOCAL_SHA"
+        DIFF=$(git diff "$RANGE" 2>/dev/null)
+    fi
+
+    if [ -z "$DIFF" ]; then
+        echo "  No diff found. Skipping review."
+        continue
+    fi
+
+    DIFF_LINES=$(echo "$DIFF" | wc -l | tr -d ' ')
+    echo "  Diff: $DIFF_LINES lines"
+
+    # 使用 --staged 模式审查（在 pre-push 阶段也审查暂存区）
+    RESULT=$("$REPOMIND_CMD" review --repo . --strict 2>&1)
+    EXIT_CODE=$?
+
+    if [ $EXIT_CODE -ne 0 ]; then
+        HAS_ISSUES=1
+        echo ""
+        echo "  Issues found in $LOCAL_REF:"
+        if command -v jq &> /dev/null; then
+            echo "$RESULT" | jq -r '
+                .findings[]? |
+                select(.severity == "critical" or .severity == "high") |
+                "    [\(.severity | ascii_upcase)] \(.file):\(.line) - \(.title)"
+            ' 2>/dev/null
+        else
+            echo "$RESULT"
+        fi
+        echo ""
+    else
+        echo "  $LOCAL_REF: PASSED"
+    fi
+done
+
+if [ $HAS_ISSUES -eq 1 ]; then
+    echo ""
+    echo "=============================================="
+    echo "  Push blocked due to AI review findings."
+    echo "  Please fix the issues or use:"
+    echo "    git push --no-verify"
+    echo "=============================================="
+    exit 1
+fi
+
+echo ""
+echo "  Pre-push review: PASSED"
+echo ""
+exit 0

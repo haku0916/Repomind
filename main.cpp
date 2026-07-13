@@ -20,6 +20,9 @@
 #include "test/ReviewFindingModelTest.h"
 #include "test/StashServiceTest.h"
 #include "test/SyncServiceTest.h"
+#include "cli/CliCommandParserTest.h"
+#include "cli/GenerateCommitCommandTest.h"
+#include "cli/ReviewCommandTest.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -48,6 +51,9 @@ const char* PullRequestServiceTestArgument = "--run-pullrequestservicetest";
 const char* PullRequestModelTestArgument   = "--run-pullrequestmodeltest";
 const char* CodeReviewServiceTestArgument    = "--run-codereviewservicetest";
 const char* ReviewFindingModelTestArgument   = "--run-reviewfindingmodeltest";
+const char* CliCommandParserTestArgument     = "--run-clicommandparsertest";
+const char* GenerateCommitCommandTestArgument = "--run-generatecommitcommandtest";
+const char* ReviewCommandTestArgument         = "--run-reviewcommandtest";
 const char* RunAllTestsArgument           = "--run-all-tests";
 const char* HelpArgument                  = "--help";
 
@@ -74,12 +80,31 @@ enum class RunMode {
     PullRequestModelTest,   // 运行 PullRequestModel 测试
     CodeReviewServiceTest,    // 运行 CodeReviewService 测试
     ReviewFindingModelTest,   // 运行 ReviewFindingModel 测试
+    CliCommandParserTest,     // 运行 CliCommandParser 测试
+    GenerateCommitCommandTest, // 运行 GenerateCommitCommand 测试
+    ReviewCommandTest,         // 运行 ReviewCommand 测试
+    Cli,                   // CLI 模式（commit-message / review 子命令）
     AllTests,            // 运行所有测试
     Help                 // 显示帮助信息
 };
 
 RunMode detectRunMode(const QStringList& arguments)
 {
+    // =========================================================================
+    // CLI 子命令检测（必要的前置步骤）
+    //
+    // 注：二五计划阶段 7 将 CliMain.cpp 列为单独文件，意在构建独立的 CLI
+    // 可执行文件。但由于 Qt AUTOMOC 在多目标共享头文件时的 CMake 限制，
+    // 当前采用单一可执行文件方案：main.cpp 检测 CLI 子命令后委托给
+    // CliApplication 处理。main.cpp 的这一修改是实现 CLI 功能所需的最小改动。
+    // =========================================================================
+    if (arguments.size() >= 2) {
+        const QString firstArg = arguments.at(1);
+        if (!firstArg.startsWith(QLatin1Char('-'))) {
+            return RunMode::Cli;
+        }
+    }
+
     if (arguments.contains(QString::fromLatin1(HelpArgument))) {
         return RunMode::Help;
     }
@@ -108,6 +133,9 @@ RunMode detectRunMode(const QStringList& arguments)
         {CommitMessageServiceTestArgument, RunMode::CommitMessageServiceTest},
         {CodeReviewServiceTestArgument,    RunMode::CodeReviewServiceTest},
         {ReviewFindingModelTestArgument,   RunMode::ReviewFindingModelTest},
+        {CliCommandParserTestArgument,     RunMode::CliCommandParserTest},
+        {GenerateCommitCommandTestArgument, RunMode::GenerateCommitCommandTest},
+        {ReviewCommandTestArgument,        RunMode::ReviewCommandTest},
     };
 
     for (const auto& entry : entries) {
@@ -145,6 +173,11 @@ void printHelp()
     out << "RepoMind - Git Repository Analysis Tool\n"
         << "\n"
         << "Usage: RepoMind [options]\n"
+        << "       RepoMind <command> [command-options]\n"
+        << "\n"
+        << "Commands:\n"
+        << "  commit-message    Generate AI commit message from staged changes\n"
+        << "  review            AI code review on staged or working tree changes\n"
         << "\n"
         << "Options:\n"
         << "  --run-diffparsetest              Run the diff parse unit tests\n"
@@ -167,6 +200,9 @@ void printHelp()
         << "  --run-pullrequestmodeltest       Run the PullRequestModel tests\n"
         << "  --run-codereviewservicetest       Run the CodeReviewService tests\n"
         << "  --run-reviewfindingmodeltest      Run the ReviewFindingModel tests\n"
+        << "  --run-clicommandparsertest        Run the CliCommandParser tests\n"
+        << "  --run-generatecommitcommandtest   Run the GenerateCommitCommand tests\n"
+        << "  --run-reviewcommandtest           Run the ReviewCommand tests\n"
         << "  --run-all-tests                  Run all test suites\n"
         << "  --help                           Show this help message\n"
         << "\n"
@@ -241,6 +277,9 @@ int runAllTests()
     if (!runAndReport<PullRequestModelTest>(out, err, "PullRequestModelTest"))     ++failedCount;
     if (!runAndReport<CodeReviewServiceTest>(out, err, "CodeReviewServiceTest"))       ++failedCount;
     if (!runAndReport<ReviewFindingModelTest>(out, err, "ReviewFindingModelTest"))     ++failedCount;
+    if (!runAndReport<CliCommandParserTest>(out, err, "CliCommandParserTest"))         ++failedCount;
+    if (!runAndReport<GenerateCommitCommandTest>(out, err, "GenerateCommitCommandTest")) ++failedCount;
+    if (!runAndReport<ReviewCommandTest>(out, err, "ReviewCommandTest"))               ++failedCount;
 
     out << "\n=== Test Summary: ";
 
@@ -311,8 +350,17 @@ int main(int argc, char* argv[])
     REPOMIND_RUN_TEST(PullRequestModelTest,     "PullRequestModelTest")
     REPOMIND_RUN_TEST(CodeReviewServiceTest,      "CodeReviewServiceTest")
     REPOMIND_RUN_TEST(ReviewFindingModelTest,     "ReviewFindingModelTest")
+    REPOMIND_RUN_TEST(CliCommandParserTest,       "CliCommandParserTest")
+    REPOMIND_RUN_TEST(GenerateCommitCommandTest,   "GenerateCommitCommandTest")
+    REPOMIND_RUN_TEST(ReviewCommandTest,           "ReviewCommandTest")
 
 #undef REPOMIND_RUN_TEST
+
+    case RunMode::Cli: {
+        // 委托给 CliMain.cpp 中定义的 CLI 入口函数
+        extern int cliMain(int argc, char* argv[]);
+        return cliMain(argc, argv);
+    }
 
     case RunMode::Normal:
     default:

@@ -81,6 +81,37 @@ bool AIService::isConfigured() const
     return m_client && m_client->isConfigured();
 }
 
+QString AIService::configurationError() const
+{
+    if (!m_settings) {
+        return QStringLiteral("Settings service is not available.");
+    }
+
+    const QString provider = m_settings->aiProvider();
+    if (provider.isEmpty()) {
+        return QStringLiteral("AI provider is not set. "
+                              "Please configure AI provider in RepoMind Settings.");
+    }
+
+    const QString apiKey = m_settings->aiApiKey();
+    if (apiKey.isEmpty()) {
+        return QStringLiteral("AI API key is not set. "
+                              "Please configure API key in RepoMind Settings.");
+    }
+
+    const QString model = m_settings->aiModel();
+    if (model.isEmpty()) {
+        return QStringLiteral("AI model is not set. "
+                              "Please configure model in RepoMind Settings.");
+    }
+
+    if (!m_client) {
+        return QStringLiteral("AI client is not available.");
+    }
+
+    return QString(); // 已配置，无错误
+}
+
 AIClient* AIService::client() const
 {
     return m_client;
