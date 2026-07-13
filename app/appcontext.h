@@ -20,7 +20,6 @@ class CodeReviewService;
 class RemoteController;
 class RemoteListModel;
 class RemoteService;
-<<<<<<< HEAD
 class AuthController;
 class AuthService;
 class CredentialStore;
@@ -29,9 +28,7 @@ class HttpClient;
 class PullRequestController;
 class PullRequestModel;
 class PullRequestService;
-=======
 class ReviewFindingModel;
->>>>>>> 7d381e9066f13394fb21e2a8971e2aa555dd6a54
 class StashController;
 class StashListModel;
 class StashService;
@@ -150,17 +147,14 @@ public:
     AICommitController* aiCommitController() const;
     CommitMessageSuggestionModel* commitMessageSuggestionModel() const;
 
-<<<<<<< HEAD
     // 命令行终端
     TerminalService* terminalService() const;
     TerminalController* terminalController() const;
     TerminalOutputModel* terminalOutputModel() const;
-=======
     // AI Code Review（Phase 6）
     CodeReviewService* codeReviewService() const;
     CodeReviewController* codeReviewController() const;
     ReviewFindingModel* reviewFindingModel() const;
->>>>>>> 7d381e9066f13394fb21e2a8971e2aa555dd6a54
 
     // 返回当前主窗口；未设置时为空
     MainWindow* mainWindow() const;
@@ -285,18 +279,14 @@ private:
     std::unique_ptr<CommitMessageService> m_commitMessageService;
     std::unique_ptr<CommitMessageSuggestionModel> m_commitMessageSuggestionModel;
     std::unique_ptr<AICommitController> m_aiCommitController;
-
-<<<<<<< HEAD
     // 命令行终端
     std::unique_ptr<TerminalService> m_terminalService;
     std::unique_ptr<TerminalOutputModel> m_terminalOutputModel;
     std::unique_ptr<TerminalController> m_terminalController;
-=======
     // AI Code Review（Phase 6）
     std::unique_ptr<CodeReviewService> m_codeReviewService;
     std::unique_ptr<ReviewFindingModel> m_reviewFindingModel;
     std::unique_ptr<CodeReviewController> m_codeReviewController;
->>>>>>> 7d381e9066f13394fb21e2a8971e2aa555dd6a54
 
     // 当前主窗口指针，上下文不负责释放
     MainWindow* m_mainWindow;

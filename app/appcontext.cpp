@@ -433,6 +433,7 @@ TerminalController* AppContext::terminalController() const
 TerminalOutputModel* AppContext::terminalOutputModel() const
 {
     return m_terminalOutputModel.get();
+}
 // ============================================================================
 // AI Code Review（Phase 6）
 // ============================================================================
@@ -860,7 +861,8 @@ void AppContext::createDefaultObjects()
     if (!m_pullRequestController) {
         m_pullRequestController = std::make_unique<PullRequestController>(
             m_pullRequestService.get(),
-            m_pullRequestModel.get(),
+            m_pullRequestModel.get());
+    }
     // AI Code Review（Phase 6）
     if (!m_codeReviewService) {
         m_codeReviewService = std::make_unique<CodeReviewService>(

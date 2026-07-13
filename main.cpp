@@ -42,15 +42,12 @@ const char* StashListModelTestArgument     = "--run-stashlistmodeltest";
 const char* RemoteServiceTestArgument      = "--run-remoteservicetest";
 const char* AIServiceTestArgument          = "--run-aiservicetest";
 const char* CommitMessageServiceTestArgument = "--run-commitmessageservicetest";
-<<<<<<< HEAD
 const char* AuthServiceTestArgument        = "--run-authservicetest";
 const char* CredentialStoreTestArgument    = "--run-credentialstoretest";
 const char* PullRequestServiceTestArgument = "--run-pullrequestservicetest";
 const char* PullRequestModelTestArgument   = "--run-pullrequestmodeltest";
-=======
 const char* CodeReviewServiceTestArgument    = "--run-codereviewservicetest";
 const char* ReviewFindingModelTestArgument   = "--run-reviewfindingmodeltest";
->>>>>>> 7d381e9066f13394fb21e2a8971e2aa555dd6a54
 const char* RunAllTestsArgument           = "--run-all-tests";
 const char* HelpArgument                  = "--help";
 
@@ -71,15 +68,12 @@ enum class RunMode {
     RemoteServiceTest,    // 运行 RemoteService 测试
     AIServiceTest,        // 运行 AIService 测试
     CommitMessageServiceTest, // 运行 CommitMessageService 测试
-<<<<<<< HEAD
     AuthServiceTest,      // 运行 AuthService 测试
     CredentialStoreTest,  // 运行 CredentialStore 测试
     PullRequestServiceTest, // 运行 PullRequestService 测试
     PullRequestModelTest,   // 运行 PullRequestModel 测试
-=======
     CodeReviewServiceTest,    // 运行 CodeReviewService 测试
     ReviewFindingModelTest,   // 运行 ReviewFindingModel 测试
->>>>>>> 7d381e9066f13394fb21e2a8971e2aa555dd6a54
     AllTests,            // 运行所有测试
     Help                 // 显示帮助信息
 };
@@ -167,15 +161,12 @@ void printHelp()
         << "  --run-remoteservicetest          Run the RemoteService tests\n"
         << "  --run-aiservicetest              Run the AIService tests\n"
         << "  --run-commitmessageservicetest    Run the CommitMessageService tests\n"
-<<<<<<< HEAD
         << "  --run-authservicetest            Run the AuthService tests\n"
         << "  --run-credentialstoretest        Run the CredentialStore tests\n"
         << "  --run-pullrequestservicetest     Run the PullRequestService tests\n"
         << "  --run-pullrequestmodeltest       Run the PullRequestModel tests\n"
-=======
         << "  --run-codereviewservicetest       Run the CodeReviewService tests\n"
         << "  --run-reviewfindingmodeltest      Run the ReviewFindingModel tests\n"
->>>>>>> 7d381e9066f13394fb21e2a8971e2aa555dd6a54
         << "  --run-all-tests                  Run all test suites\n"
         << "  --help                           Show this help message\n"
         << "\n"
@@ -244,15 +235,12 @@ int runAllTests()
     if (!runAndReport<RemoteServiceTest>(out, err, "RemoteServiceTest"))           ++failedCount;
     if (!runAndReport<AIServiceTest>(out, err, "AIServiceTest"))                 ++failedCount;
     if (!runAndReport<CommitMessageServiceTest>(out, err, "CommitMessageServiceTest")) ++failedCount;
-<<<<<<< HEAD
     if (!runAndReport<AuthServiceTest>(out, err, "AuthServiceTest"))               ++failedCount;
     if (!runAndReport<CredentialStoreTest>(out, err, "CredentialStoreTest"))       ++failedCount;
     if (!runAndReport<PullRequestServiceTest>(out, err, "PullRequestServiceTest")) ++failedCount;
     if (!runAndReport<PullRequestModelTest>(out, err, "PullRequestModelTest"))     ++failedCount;
-=======
     if (!runAndReport<CodeReviewServiceTest>(out, err, "CodeReviewServiceTest"))       ++failedCount;
     if (!runAndReport<ReviewFindingModelTest>(out, err, "ReviewFindingModelTest"))     ++failedCount;
->>>>>>> 7d381e9066f13394fb21e2a8971e2aa555dd6a54
 
     out << "\n=== Test Summary: ";
 
