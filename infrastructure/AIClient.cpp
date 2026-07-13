@@ -16,7 +16,7 @@ AIClient::AIClient(QObject* parent)
 {
     m_networkManager = new QNetworkAccessManager(this);
     m_config.baseUrl = QStringLiteral("https://api.openai.com/v1");
-    m_config.timeoutMs = 30000;
+    m_config.timeoutMs = 120000;
 }
 
 AIClient::~AIClient() = default;
@@ -30,7 +30,7 @@ void AIClient::setConfig(const Config& config)
     }
 
     if (m_config.timeoutMs <= 0) {
-        m_config.timeoutMs = 30000;
+        m_config.timeoutMs = 120000;
     }
 }
 

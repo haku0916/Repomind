@@ -1,11 +1,15 @@
 #include "historypage.h"
+#include "CommitGraphView.h"
 #include "diffviewer.h"
+#include "models/CommitGraphModel.h"
+#include "models/commithistorymodel.h"
 
 #include <QAbstractItemModel>
 #include <QLabel>
 #include <QListView>
 #include <QPlainTextEdit>
 #include <QSizePolicy>
+#include <QScrollArea>
 #include <QSplitter>
 #include <QVBoxLayout>
 
@@ -14,7 +18,8 @@ HistoryPage::HistoryPage(QWidget* parent)
     m_commitListView(nullptr),
     m_commitDetailView(nullptr),
     m_splitter(nullptr),
-    m_diffViewer(nullptr)
+    m_diffViewer(nullptr),
+    m_graphView(nullptr)
 {
     setupUi();
 }
@@ -34,6 +39,15 @@ void HistoryPage::setDiffModel(QAbstractItemModel* model)
     m_diffViewer->setModel(model);
 }
 
+void HistoryPage::setGraphModel(CommitGraphModel* model)
+{
+    m_graphView->setModel(model);
+    // 同时将历史模型传给 graph view（用于点击节点同步列表）
+    if (auto* histModel = qobject_cast<CommitHistoryModel*>(m_commitListView->model())) {
+        m_graphView->setCommitHistoryModel(histModel);
+    }
+}
+
 void HistoryPage::setCommitDetail(const QString& detail)
 {
     m_commitDetailView->setPlainText(detail);
@@ -42,6 +56,11 @@ void HistoryPage::setCommitDetail(const QString& detail)
 DiffViewer* HistoryPage::diffViewer() const
 {
     return m_diffViewer;
+}
+
+CommitGraphView* HistoryPage::graphView() const
+{
+    return m_graphView;
 }
 
 QListView* HistoryPage::listView() const
@@ -53,10 +72,22 @@ void HistoryPage::setupUi()
 {
     auto* rootLayout = new QVBoxLayout(this);
     rootLayout->setContentsMargins(0, 0, 0, 0);
-    rootLayout->setSpacing(10);
+    rootLayout->setSpacing(8);
 
+    // 树形图面板（ScrollArea 包裹，内容超长时可上下滚动）
+    auto* graphScrollArea = new QScrollArea(this);
+    graphScrollArea->setWidgetResizable(false);
+    graphScrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    graphScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+
+    m_graphView = new CommitGraphView(graphScrollArea);
+    m_graphView->setObjectName(QStringLiteral("commitGraphView"));
+    graphScrollArea->setWidget(m_graphView);
+
+    // 整体分栏：上方树形图 + 下方列表/详情/diff
     m_splitter = new QSplitter(Qt::Vertical, this);
     m_splitter->setChildrenCollapsible(false);
+    m_splitter->addWidget(graphScrollArea);
 
     // 上半部分：提交列表 + 详情（左右分栏）
     auto* topSplitter = new QSplitter(Qt::Horizontal, m_splitter);
@@ -102,7 +133,7 @@ void HistoryPage::setupUi()
     topSplitter->setStretchFactor(1, 1);
     topSplitter->setSizes({420, 560});
 
-    // 下半部分：选中 commit 的 diff 查看器
+    // 下半部分：DiffViewer
     m_diffViewer = new DiffViewer(m_splitter);
     m_diffViewer->setPlaceholderText(tr("Select a commit to view its diff"));
 
@@ -113,9 +144,25 @@ void HistoryPage::setupUi()
 
     rootLayout->addWidget(m_splitter, 1);
 
+    // 默认：树形图占 30%，列表/详情/diff 占 70%
+    m_splitter->setSizes({200, 560});
+
     // ---- 信号连接 ----
     connect(m_commitListView, &QListView::activated,
             this, &HistoryPage::commitSelected);
     connect(m_commitListView, &QListView::clicked,
             this, &HistoryPage::commitSelected);
+
+    // 点击图中节点 → 同步下方列表
+    connect(m_graphView, &CommitGraphView::commitNodeClicked, this,
+            [this](const QString& hash) {
+        if (auto* hm = qobject_cast<CommitHistoryModel*>(m_commitListView->model())) {
+            QModelIndex idx = hm->indexForHash(hash);
+            if (idx.isValid()) {
+                m_commitListView->scrollTo(idx);
+                m_commitListView->setCurrentIndex(idx);
+                emit commitSelected(idx);
+            }
+        }
+    });
 }

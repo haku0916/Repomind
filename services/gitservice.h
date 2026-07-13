@@ -10,6 +10,7 @@
 #include "domain/repository.h"
 #include "domain/Remote.h"
 #include "domain/Stash.h"
+#include "domain/Tag.h"
 #include "infrastructure/gitcommandexecutor.h"
 #include "infrastructure/result.h"
 
@@ -60,6 +61,16 @@ public:
     // 读取提交历史列表
     Result<QList<Commit>> commitHistory(const QString& repositoryPath,
                                         int maxCount = 100) const;
+
+    // 读取全部分支的拓扑顺序提交列表（用于提交树形图）
+    Result<QList<Commit>> commitGraph(const QString& repositoryPath,
+                                      int maxCount = 500) const;
+
+    // 读取所有 tag 列表
+    Result<QList<Tag>> tags(const QString& repositoryPath) const;
+
+    // 读取当前 HEAD 指向的提交哈希
+    Result<QString> currentHEAD(const QString& repositoryPath) const;
 
     // 读取本地分支和远程分支列表
     Result<QList<Branch>> branches(const QString& repositoryPath) const;

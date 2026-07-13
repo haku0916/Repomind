@@ -35,6 +35,7 @@ class StashService;
 class TerminalController;
 class TerminalOutputModel;
 class TerminalService;
+class CommitGraphModel;
 class CommitHistoryModel;
 class CommitMessageService;
 class CommitMessageSuggestionModel;
@@ -114,6 +115,10 @@ public:
 
     // 返回提交历史模型；初始化前可能为空
     CommitHistoryModel* commitHistoryModel() const;
+
+    // 返回提交树形图模型；初始化前可能为空
+    CommitGraphModel* commitGraphModel() const;
+
     BranchListModel* branchListModel() const;
     StashListModel* stashListModel() const;
     RemoteListModel* remoteListModel() const;
@@ -247,6 +252,10 @@ private:
 
     // 当前仓库提交历史模型
     std::unique_ptr<CommitHistoryModel> m_commitHistoryModel;
+
+    // 提交树形图模型
+    std::unique_ptr<CommitGraphModel> m_commitGraphModel;
+
     std::unique_ptr<BranchListModel> m_branchListModel;
     std::unique_ptr<StashListModel> m_stashListModel;
     std::unique_ptr<RemoteListModel> m_remoteListModel;

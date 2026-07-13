@@ -212,6 +212,15 @@ PullRequestsPage* MainWindow::pullRequestsPage() const
 {
     return m_pullRequestsPage;
 }
+HistoryPage* MainWindow::historyPage() const
+{
+    return m_historyPage;
+}
+
+BranchesPage* MainWindow::branchesPage() const
+{
+    return m_branchesPage;
+}
 
 // ========== 仓库信息 ==========
 

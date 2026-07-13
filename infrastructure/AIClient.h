@@ -23,7 +23,7 @@ public:
         QString apiKey;        // API 密钥
         QString model;         // 模型名称，如 "gpt-4o", "gpt-4o-mini"
         QString baseUrl;       // API 基础 URL，默认 https://api.openai.com/v1
-        int     timeoutMs = 30000;  // 请求超时，单位毫秒
+        int     timeoutMs = 120000; // 请求超时，单位毫秒
     };
 
     explicit AIClient(QObject* parent = nullptr);

@@ -39,6 +39,7 @@
 #include "ui/ConflictPage.h"
 #include "ui/LoginDialog.h"
 #include "ui/ConflictResolver.h"
+#include "ui/historypage.h"
 #include "ui/mainwindow.h"
 #include "ui/TerminalWidget.h"
 #include "ui/PullRequestsPage.h"
@@ -309,6 +310,11 @@ void Application::bindMainWindowModels()
     m_mainWindow->setRemoteListModel(m_appContext->remoteListModel());
     m_mainWindow->setTerminalModel(m_appContext->terminalOutputModel());
     m_mainWindow->setPullRequestModel(m_appContext->pullRequestModel());
+
+    // 提交树形图模型绑定
+    if (m_mainWindow->historyPage() && m_appContext->commitGraphModel()) {
+        m_mainWindow->historyPage()->setGraphModel(m_appContext->commitGraphModel());
+    }
 
     if (m_mainWindow->conflictPage()) {
         m_mainWindow->conflictPage()->setModel(m_appContext->conflictFileModel());
