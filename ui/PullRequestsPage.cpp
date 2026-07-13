@@ -46,8 +46,13 @@ void PullRequestsPage::setupUi()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(8);
 
-    // 标题
+    // 标题 + 刷新按钮
+    auto* headerLayout = new QHBoxLayout;
     auto* titleLabel = new QLabel(tr("Pull Requests"), this);
+    auto* refreshButton = new QPushButton(tr("Refresh"), this);
+    refreshButton->setFixedWidth(80);
+    headerLayout->addWidget(titleLabel, 1);
+    headerLayout->addWidget(refreshButton);
 
     // PR 列表
     m_prListView = new QListView(this);
@@ -88,11 +93,13 @@ void PullRequestsPage::setupUi()
 
     scrollArea->setWidget(formWidget);
 
-    layout->addWidget(titleLabel);
+    layout->addLayout(headerLayout);
     layout->addWidget(m_prListView, 1);
     layout->addWidget(scrollArea);
 
     // ---- 信号连接 ----
+    connect(refreshButton, &QPushButton::clicked,
+            this, &PullRequestsPage::refreshRequested);
     connect(m_createButton, &QPushButton::clicked,
             this, &PullRequestsPage::handleCreateClicked);
 

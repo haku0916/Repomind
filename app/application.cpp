@@ -40,6 +40,7 @@
 #include "ui/ConflictResolver.h"
 #include "ui/mainwindow.h"
 #include "ui/TerminalWidget.h"
+#include "ui/PullRequestsPage.h"
 #include "ui/preferencesdialog.h"
 #include "ui/toastmanager.h"
 
@@ -807,17 +808,26 @@ void Application::connectMainWindowSignals()
             return;
         }
 
-        // 从当前仓库 URL 提取 owner/repo
-        const Repository repo = m_appContext->currentRepository();
-        const QString remoteUrl = repo.remoteUrl();
-        // 简单解析: https://github.com/owner/repo.git → owner/repo
+        // 实时读取 origin URL（避免缓存的 Repository 对象过期）
+        const QString repoPath = m_appContext->currentRepositoryPath();
+        QString remoteUrl;
+        if (m_appContext && m_appContext->gitService()) {
+            const auto urlResult = m_appContext->gitService()->executor().remoteUrl(repoPath);
+            if (urlResult.isSuccess())
+                remoteUrl = urlResult.value();
+        }
+
+        // 解析 owner/repo（兼容 HTTPS 和 SSH 格式）
+        // HTTPS: https://github.com/owner/repo.git → owner/repo
+        // SSH:   git@github.com:owner/repo.git      → owner/repo
         QString ownerRepo;
         if (remoteUrl.contains(QStringLiteral("github.com"))) {
-            const int startIdx = remoteUrl.indexOf(QStringLiteral("github.com/")) + 11;
-            QString path = remoteUrl.mid(startIdx);
-            if (path.endsWith(QStringLiteral(".git"))) {
+            const int hostEnd = remoteUrl.indexOf(QStringLiteral("github.com")) + 10;
+            QString path = remoteUrl.mid(hostEnd);
+            if (path.startsWith(QLatin1Char('/')) || path.startsWith(QLatin1Char(':')))
+                path = path.mid(1);
+            if (path.endsWith(QStringLiteral(".git")))
                 path.chop(4);
-            }
             ownerRepo = path;
         }
 
@@ -829,6 +839,8 @@ void Application::connectMainWindowSignals()
 
         const int slash = ownerRepo.indexOf(QLatin1Char('/'));
         if (slash < 0) {
+            showError(QStringLiteral("Create PR"),
+                      QStringLiteral("Invalid owner/repo format: %1").arg(ownerRepo));
             return;
         }
 
@@ -840,7 +852,10 @@ void Application::connectMainWindowSignals()
             owner, repoName, title, body, head, base);
         if (result.isFailure()) {
             showError(QStringLiteral("Create PR"), result.errorMessage());
+            return;
         }
+
+        showInfo(QStringLiteral("Pull request created successfully."));
     });
 
     QObject::connect(window, &MainWindow::mergePullRequestRequested, window,
@@ -849,24 +864,38 @@ void Application::connectMainWindowSignals()
             return;
         }
 
-        const Repository repository = m_appContext->currentRepository();
+        // 实时读取 origin URL
+        QString remoteUrl;
+        if (m_appContext && m_appContext->gitService()) {
+            const auto urlResult = m_appContext->gitService()->executor().remoteUrl(
+                m_appContext->currentRepositoryPath());
+            if (urlResult.isSuccess())
+                remoteUrl = urlResult.value();
+        }
+
         QString ownerRepo;
-        const QString remoteUrl = repository.remoteUrl();
         if (remoteUrl.contains(QStringLiteral("github.com"))) {
-            const int startIdx = remoteUrl.indexOf(QStringLiteral("github.com/")) + 11;
-            QString path = remoteUrl.mid(startIdx);
-            if (path.endsWith(QStringLiteral(".git"))) {
+            const int hostEnd = remoteUrl.indexOf(QStringLiteral("github.com")) + 10;
+            QString path = remoteUrl.mid(hostEnd);
+            if (path.startsWith(QLatin1Char('/')) || path.startsWith(QLatin1Char(':')))
+                path = path.mid(1);
+            if (path.endsWith(QStringLiteral(".git")))
                 path.chop(4);
-            }
             ownerRepo = path;
         }
 
         if (ownerRepo.isEmpty()) {
+            showError(QStringLiteral("Merge PR"),
+                      QStringLiteral("Could not determine GitHub repository from remote URL."));
             return;
         }
 
         const int slashIdx = ownerRepo.indexOf(QLatin1Char('/'));
-        if (slashIdx < 0) return;
+        if (slashIdx < 0) {
+            showError(QStringLiteral("Merge PR"),
+                      QStringLiteral("Invalid owner/repo format: %1").arg(ownerRepo));
+            return;
+        }
 
         showInfo(QStringLiteral("Merging pull request..."));
         const auto result = m_appContext->pullRequestController()->mergePullRequest(
@@ -882,30 +911,79 @@ void Application::connectMainWindowSignals()
             return;
         }
 
-        // 检查页面栈索引 — RemotesPageIdx 之后是 PullRequestsPage
         if (!m_appContext->authController()->isLoggedIn()) {
+            m_appContext->authController()->restoreLogin();
+        }
+        if (!m_appContext->authController()->isLoggedIn()) {
+            showInfo(QStringLiteral("Please log in to GitHub first."));
             return;
         }
 
-        const Repository repo = m_appContext->currentRepository();
-        const QString remoteUrl = repo.remoteUrl();
+        // 实时读取 origin URL
+        const QString repoPath = m_appContext->currentRepositoryPath();
+        QString remoteUrl;
+        if (m_appContext && m_appContext->gitService()) {
+            const auto urlResult = m_appContext->gitService()->executor().remoteUrl(repoPath);
+            if (urlResult.isSuccess())
+                remoteUrl = urlResult.value();
+        }
+
         if (!remoteUrl.contains(QStringLiteral("github.com"))) {
+            showInfo(QStringLiteral("No GitHub remote configured."));
             return;
         }
 
-        const int startIdx = remoteUrl.indexOf(QStringLiteral("github.com/")) + 11;
-        QString path = remoteUrl.mid(startIdx);
-        if (path.endsWith(QStringLiteral(".git"))) {
+        const int hostEnd = remoteUrl.indexOf(QStringLiteral("github.com")) + 10;
+        QString path = remoteUrl.mid(hostEnd);
+        if (path.startsWith(QLatin1Char('/')) || path.startsWith(QLatin1Char(':')))
+            path = path.mid(1);
+        if (path.endsWith(QStringLiteral(".git")))
             path.chop(4);
+
+        if (path.isEmpty()) {
+            showError(QStringLiteral("Pull Requests"),
+                      QStringLiteral("Could not parse owner/repo from remote URL."));
+            return;
         }
-        if (path.isEmpty()) return;
 
         const int slash = path.indexOf(QLatin1Char('/'));
-        if (slash < 0) return;
+        if (slash < 0) {
+            showError(QStringLiteral("Pull Requests"),
+                      QStringLiteral("Invalid owner/repo format: %1").arg(path));
+            return;
+        }
 
         m_appContext->pullRequestController()->loadPullRequests(
             path.left(slash), path.mid(slash + 1));
     });
+
+    // PR 页面手动刷新按钮
+    if (m_mainWindow->pullRequestsPage()) {
+        QObject::connect(m_mainWindow->pullRequestsPage(),
+                         &PullRequestsPage::refreshRequested,
+                         window, [this]() {
+            const QString repoPath = m_appContext->currentRepositoryPath();
+            if (repoPath.isEmpty() || !m_appContext->gitService())
+                return;
+            const auto urlResult = m_appContext->gitService()->executor().remoteUrl(repoPath);
+            if (urlResult.isFailure())
+                return;
+            const QString url = urlResult.value();
+            if (!url.contains(QStringLiteral("github.com")))
+                return;
+            const int hostEnd = url.indexOf(QStringLiteral("github.com")) + 10;
+            QString path = url.mid(hostEnd);
+            if (path.startsWith(QLatin1Char('/')) || path.startsWith(QLatin1Char(':')))
+                path = path.mid(1);
+            if (path.endsWith(QStringLiteral(".git")))
+                path.chop(4);
+            const int slash = path.indexOf(QLatin1Char('/'));
+            if (slash > 0) {
+                m_appContext->pullRequestController()->loadPullRequests(
+                    path.left(slash), path.mid(slash + 1));
+            }
+        });
+    }
 }
 
 void Application::connectControllerSignals()
@@ -930,6 +1008,22 @@ void Application::connectControllerSignals()
                      window, [this](const QString& title, const QString& message) {
         showError(title, message);
     });
+
+    // PullRequest 和 Auth 控制器的错误信号（MainController 不管理它们）
+    if (m_appContext->pullRequestController()) {
+        QObject::connect(m_appContext->pullRequestController(),
+                         &PullRequestController::errorOccurred,
+                         window, [this](const QString& op, const QString& msg) {
+            showError(op, msg);
+        });
+    }
+    if (m_appContext->authController()) {
+        QObject::connect(m_appContext->authController(),
+                         &AuthController::errorOccurred,
+                         window, [this](const QString& op, const QString& msg) {
+            showError(op, msg);
+        });
+    }
 
     QObject::connect(m_appContext.get(), &AppContext::currentRepositoryCleared,
                      window, [this]() {
@@ -1106,6 +1200,28 @@ void Application::connectControllerSignals()
     QObject::connect(m_appContext->authController(), &AuthController::loginSucceeded,
                      window, [this](const Account& account) {
         m_mainWindow->setLoggedInUser(account.login());
+
+        // 登录成功后刷新 PR 列表
+        const QString repoPath = m_appContext->currentRepositoryPath();
+        if (!repoPath.isEmpty() && m_appContext->gitService()) {
+            const auto urlResult = m_appContext->gitService()->executor().remoteUrl(repoPath);
+            if (urlResult.isSuccess()) {
+                const QString url = urlResult.value();
+                if (url.contains(QStringLiteral("github.com"))) {
+                    const int hostEnd = url.indexOf(QStringLiteral("github.com")) + 10;
+                    QString path = url.mid(hostEnd);
+                    if (path.startsWith(QLatin1Char('/')) || path.startsWith(QLatin1Char(':')))
+                        path = path.mid(1);
+                    if (path.endsWith(QStringLiteral(".git")))
+                        path.chop(4);
+                    const int slash = path.indexOf(QLatin1Char('/'));
+                    if (slash > 0) {
+                        m_appContext->pullRequestController()->loadPullRequests(
+                            path.left(slash), path.mid(slash + 1));
+                    }
+                }
+            }
+        }
     });
 
     QObject::connect(m_appContext->authController(), &AuthController::logoutCompleted,

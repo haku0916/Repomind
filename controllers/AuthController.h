@@ -1,15 +1,15 @@
 #ifndef AUTHCONTROLLER_H
 #define AUTHCONTROLLER_H
 
+#include "BaseController.h"
 #include "domain/Account.h"
 #include "infrastructure/result.h"
 
-#include <QObject>
 #include <QString>
 
 class AuthService;
 
-class AuthController : public QObject
+class AuthController : public BaseController
 {
     Q_OBJECT
 
@@ -27,7 +27,6 @@ signals:
     void loginSucceeded(const Account& account);
     void loginFailed(const QString& errorMessage);
     void logoutCompleted();
-    void errorOccurred(const QString& operation, const QString& errorMessage);
 
 private:
     AuthService* m_authService;

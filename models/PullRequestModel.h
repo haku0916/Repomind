@@ -35,7 +35,7 @@ public:
     void clear();
 
 private:
-    std::vector<PullRequest> prs_;
+    std::vector<PullRequest> m_prs;
 };
 
 #endif // PULLREQUESTMODEL_H

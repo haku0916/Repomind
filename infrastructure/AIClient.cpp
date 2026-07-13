@@ -155,7 +155,11 @@ Result<QString> AIClient::chatComplete(const QString& systemPrompt,
 
     const QJsonObject firstChoice = choices.first().toObject();
     const QJsonObject message = firstChoice.value(QStringLiteral("message")).toObject();
-    const QString content = message.value(QStringLiteral("content")).toString();
+
+    QString content = message.value(QStringLiteral("content")).toString();
+    if (content.isEmpty()) {
+        content = message.value(QStringLiteral("reasoning_content")).toString();
+    }
 
     if (content.isEmpty()) {
         return Result<QString>::failure(
@@ -199,8 +203,6 @@ QByteArray AIClient::buildRequestBody(const QString& systemPrompt,
 
     root[QStringLiteral("messages")] = messages;
 
-    // 控制生成长度
-    root[QStringLiteral("max_tokens")] = 500;
     root[QStringLiteral("temperature")] = 0.3;
 
     return QJsonDocument(root).toJson(QJsonDocument::Compact);

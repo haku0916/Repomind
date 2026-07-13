@@ -6,7 +6,7 @@
 PullRequestController::PullRequestController(PullRequestService* prService,
                                              PullRequestModel* prModel,
                                              QObject* parent)
-    : QObject(parent),
+    : BaseController(parent),
     m_prService(prService),
     m_prModel(prModel)
 {

@@ -1,16 +1,16 @@
 #ifndef PULLREQUESTCONTROLLER_H
 #define PULLREQUESTCONTROLLER_H
 
+#include "BaseController.h"
 #include "domain/PullRequest.h"
 #include "infrastructure/result.h"
 
-#include <QObject>
 #include <QString>
 
 class PullRequestModel;
 class PullRequestService;
 
-class PullRequestController : public QObject
+class PullRequestController : public BaseController
 {
     Q_OBJECT
 
@@ -32,9 +32,6 @@ public:
 
 signals:
     void pullRequestsLoaded(bool success, const QString& errorMessage);
-    void operationFinished(const QString& operation, bool success,
-                           const QString& errorMessage);
-    void errorOccurred(const QString& operation, const QString& errorMessage);
 
 private:
     PullRequestService* m_prService;

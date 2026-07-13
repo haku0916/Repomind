@@ -11,7 +11,7 @@ int PullRequestModel::rowCount(const QModelIndex& parent) const
         return 0;
     }
 
-    return static_cast<int>(prs_.size());
+    return static_cast<int>(m_prs.size());
 }
 
 QVariant PullRequestModel::data(const QModelIndex& index, int role) const
@@ -21,11 +21,11 @@ QVariant PullRequestModel::data(const QModelIndex& index, int role) const
     }
 
     const int row = index.row();
-    if (row < 0 || row >= static_cast<int>(prs_.size())) {
+    if (row < 0 || row >= static_cast<int>(m_prs.size())) {
         return QVariant();
     }
 
-    const PullRequest& pr = prs_.at(row);
+    const PullRequest& pr = m_prs.at(row);
 
     switch (role) {
     case Qt::DisplayRole:
@@ -63,17 +63,17 @@ QHash<int, QByteArray> PullRequestModel::roleNames() const
 void PullRequestModel::setPullRequests(const std::vector<PullRequest>& prs)
 {
     beginResetModel();
-    prs_ = prs;
+    m_prs = prs;
     endResetModel();
 }
 
 PullRequest PullRequestModel::pullRequestAt(int row) const
 {
-    if (row < 0 || row >= static_cast<int>(prs_.size())) {
+    if (row < 0 || row >= static_cast<int>(m_prs.size())) {
         return PullRequest();
     }
 
-    return prs_.at(row);
+    return m_prs.at(row);
 }
 
 int PullRequestModel::pullRequestNumberAt(int row) const
@@ -83,11 +83,11 @@ int PullRequestModel::pullRequestNumberAt(int row) const
 
 void PullRequestModel::clear()
 {
-    if (prs_.empty()) {
+    if (m_prs.empty()) {
         return;
     }
 
     beginResetModel();
-    prs_.clear();
+    m_prs.clear();
     endResetModel();
 }

@@ -4,7 +4,7 @@
 
 AuthController::AuthController(AuthService* authService,
                                QObject* parent)
-    : QObject(parent),
+    : BaseController(parent),
     m_authService(authService)
 {
 }
