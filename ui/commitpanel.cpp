@@ -12,6 +12,7 @@ CommitPanel::CommitPanel(QWidget* parent)
     m_commitMessageEdit(nullptr),
     m_commitButton(nullptr),
     m_aiGenerateButton(nullptr),
+    m_reviewButton(nullptr),
     m_aiStatusLabel(nullptr)
 {
     setObjectName(QStringLiteral("commitPanel"));
@@ -36,6 +37,13 @@ CommitPanel::CommitPanel(QWidget* parent)
         tr("Generate a commit message from staged changes using AI"));
     m_aiGenerateButton->setMinimumWidth(110);
 
+    // Code Review 按钮（Phase 6）
+    m_reviewButton = new QPushButton(tr("Review"), this);
+    m_reviewButton->setObjectName(QStringLiteral("reviewButton"));
+    m_reviewButton->setToolTip(
+        tr("Review staged changes using AI before committing"));
+    m_reviewButton->setMinimumWidth(80);
+
     m_commitButton = new QPushButton(
         style()->standardIcon(QStyle::SP_DialogApplyButton),
         tr("Commit"), this);
@@ -43,6 +51,7 @@ CommitPanel::CommitPanel(QWidget* parent)
     m_commitButton->setEnabled(false);
 
     headerLayout->addWidget(titleLabel, 1);
+    headerLayout->addWidget(m_reviewButton);
     headerLayout->addWidget(m_aiGenerateButton);
     headerLayout->addWidget(m_commitButton);
 
@@ -66,6 +75,8 @@ CommitPanel::CommitPanel(QWidget* parent)
             this, &CommitPanel::handleCommitClicked);
     connect(m_aiGenerateButton, &QPushButton::clicked,
             this, &CommitPanel::handleAIGenerateClicked);
+    connect(m_reviewButton, &QPushButton::clicked,
+            this, &CommitPanel::handleReviewClicked);
     connect(m_commitMessageEdit, &QPlainTextEdit::textChanged,
             this, &CommitPanel::handleTextChanged);
 }
@@ -166,4 +177,9 @@ void CommitPanel::handleTextChanged()
 void CommitPanel::handleAIGenerateClicked()
 {
     emit generateAIRequested();
+}
+
+void CommitPanel::handleReviewClicked()
+{
+    emit reviewRequested();
 }

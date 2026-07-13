@@ -53,7 +53,8 @@ void AIService::reloadConfig()
 }
 
 Result<QString> AIService::complete(const QString& systemPrompt,
-                                     const QString& userPrompt)
+                                     const QString& userPrompt,
+                                     int maxTokens)
 {
     if (!m_client) {
         return Result<QString>::failure(QStringLiteral("AI client is not available."));
@@ -72,7 +73,7 @@ Result<QString> AIService::complete(const QString& systemPrompt,
                            "Please set AI provider, API key, and model in Preferences."));
     }
 
-    return m_client->chatComplete(systemPrompt, userPrompt);
+    return m_client->chatComplete(systemPrompt, userPrompt, maxTokens);
 }
 
 bool AIService::isConfigured() const

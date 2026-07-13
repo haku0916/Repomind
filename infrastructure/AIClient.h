@@ -36,9 +36,11 @@ public:
     // 发送聊天补全请求（同步风格，内部使用事件循环等待）
     // systemPrompt: 系统指令
     // userMessage:  用户消息（diff 内容）
+    // maxTokens:    最大生成 token 数，默认 500
     // 返回 AI 响应文本；失败时返回错误信息
     Result<QString> chatComplete(const QString& systemPrompt,
-                                  const QString& userMessage);
+                                  const QString& userMessage,
+                                  int maxTokens = 0);
 
     // 检查配置是否有效（provider、apiKey、model 均非空）
     bool isConfigured() const;
@@ -46,7 +48,8 @@ public:
 private:
     // 构建 OpenAI 兼容的请求体 JSON
     QByteArray buildRequestBody(const QString& systemPrompt,
-                                 const QString& userMessage) const;
+                                 const QString& userMessage,
+                                 int maxTokens) const;
 
     // 构建请求 URL（baseUrl + /chat/completions）
     QString buildRequestUrl() const;

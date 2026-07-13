@@ -40,7 +40,8 @@ AIClient::Config AIClient::config() const
 }
 
 Result<QString> AIClient::chatComplete(const QString& systemPrompt,
-                                        const QString& userMessage)
+                                        const QString& userMessage,
+                                        int maxTokens)
 {
     if (!isConfigured()) {
         return Result<QString>::failure(
@@ -73,7 +74,7 @@ Result<QString> AIClient::chatComplete(const QString& systemPrompt,
         request.setRawHeader("Authorization", authHeader.toUtf8());
     }
 
-    const QByteArray body = buildRequestBody(systemPrompt, userMessage);
+    const QByteArray body = buildRequestBody(systemPrompt, userMessage, maxTokens);
 
     QNetworkReply* reply = m_networkManager->post(request, body);
 
@@ -177,7 +178,8 @@ bool AIClient::isConfigured() const
 }
 
 QByteArray AIClient::buildRequestBody(const QString& systemPrompt,
-                                       const QString& userMessage) const
+                                       const QString& userMessage,
+                                       int maxTokens) const
 {
     QJsonObject root;
 
@@ -203,6 +205,10 @@ QByteArray AIClient::buildRequestBody(const QString& systemPrompt,
 
     root[QStringLiteral("messages")] = messages;
 
+    // max_tokens > 0 时才设限，0 表示不限制（由 API 使用模型默认值）
+    if (maxTokens > 0) {
+        root[QStringLiteral("max_tokens")] = maxTokens;
+    }
     root[QStringLiteral("temperature")] = 0.3;
 
     return QJsonDocument(root).toJson(QJsonDocument::Compact);

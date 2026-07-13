@@ -3,6 +3,7 @@
 #include "commitpanel.h"
 #include "ConflictResolver.h"
 #include "diffviewer.h"
+#include "ReviewPanel.h"
 #include "models/filechangemodel.h"
 
 #include <QAbstractItemModel>
@@ -80,6 +81,7 @@ ChangesPage::ChangesPage(QWidget* parent)
     m_rightPanelStack(nullptr),
     m_diffViewer(nullptr),
     m_conflictResolver(nullptr),
+    m_reviewPanel(nullptr),
     m_commitPanel(nullptr)
 {
     setupUi();
@@ -111,6 +113,11 @@ ConflictResolver* ChangesPage::conflictResolver() const
     return m_conflictResolver;
 }
 
+ReviewPanel* ChangesPage::reviewPanel() const
+{
+    return m_reviewPanel;
+}
+
 CommitPanel* ChangesPage::commitPanel() const
 {
     return m_commitPanel;
@@ -132,6 +139,11 @@ void ChangesPage::showConflictFile(const QString& repoPath, const QString& fileP
 void ChangesPage::showDiffView()
 {
     m_rightPanelStack->setCurrentIndex(0); // DiffViewer
+}
+
+void ChangesPage::showReviewPanel()
+{
+    m_rightPanelStack->setCurrentIndex(2); // ReviewPanel
 }
 
 void ChangesPage::setupUi()
@@ -199,6 +211,12 @@ void ChangesPage::setupUi()
     m_conflictResolver = new ConflictResolver(m_rightPanelStack);
     m_conflictResolver->setPlaceholderText(tr("Select a conflicted file to resolve"));
     m_rightPanelStack->addWidget(m_conflictResolver); // index 1
+
+    // AI Code Review 面板（Phase 6）
+    m_reviewPanel = new ReviewPanel(m_rightPanelStack);
+    m_reviewPanel->setPlaceholderText(
+        tr("Click 'Review Staged' or 'Review Changes' to start an AI-powered code review."));
+    m_rightPanelStack->addWidget(m_reviewPanel); // index 2
 
     m_rightPanelStack->setCurrentIndex(0); // 默认显示 DiffViewer
 

@@ -3,6 +3,7 @@
 #include "controllers/AICommitController.h"
 #include "controllers/branchcontroller.h"
 #include "controllers/changescontroller.h"
+#include "controllers/CodeReviewController.h"
 #include "controllers/ConflictController.h"
 #include "controllers/historycontroller.h"
 #include "controllers/maincontroller.h"
@@ -26,11 +27,13 @@
 #include "models/PullRequestModel.h"
 #include "models/RemoteListModel.h"
 #include "models/repositorylistmodel.h"
+#include "models/ReviewFindingModel.h"
 #include "models/StashListModel.h"
 #include "services/AIService.h"
 #include "services/AuthService.h"
 #include "services/branchservice.h"
 #include "services/CommitMessageService.h"
+#include "services/CodeReviewService.h"
 #include "services/ConflictService.h"
 #include "services/CredentialStore.h"
 #include "services/gitservice.h"
@@ -117,7 +120,10 @@ void AppContext::shutdown()
         && !m_aiService
         && !m_commitMessageService
         && !m_commitMessageSuggestionModel
-        && !m_aiCommitController) {
+        && !m_aiCommitController
+        && !m_codeReviewService
+        && !m_reviewFindingModel
+        && !m_codeReviewController) {
         return;
     }
 
@@ -141,6 +147,7 @@ void AppContext::shutdown()
     m_conflictCtrl.reset();
     m_mergeToolController.reset();
     m_aiCommitController.reset();
+    m_codeReviewController.reset();
 
     m_remoteListModel.reset();
     m_pullRequestModel.reset();
@@ -150,6 +157,7 @@ void AppContext::shutdown()
     m_conflictFileModel.reset();
     m_mergeLineModel.reset();
     m_commitMessageSuggestionModel.reset();
+    m_reviewFindingModel.reset();
     m_diffLineModel.reset();
     m_fileChangeModel.reset();
     m_repositoryListModel.reset();
@@ -168,6 +176,7 @@ void AppContext::shutdown()
     m_conflictService.reset();
     m_mergeToolService.reset();
     m_commitMessageService.reset();
+    m_codeReviewService.reset();
     m_aiService.reset();
     m_aiClient.reset();
     m_terminalController.reset();
@@ -424,6 +433,23 @@ TerminalController* AppContext::terminalController() const
 TerminalOutputModel* AppContext::terminalOutputModel() const
 {
     return m_terminalOutputModel.get();
+// ============================================================================
+// AI Code Review（Phase 6）
+// ============================================================================
+
+CodeReviewService* AppContext::codeReviewService() const
+{
+    return m_codeReviewService.get();
+}
+
+CodeReviewController* AppContext::codeReviewController() const
+{
+    return m_codeReviewController.get();
+}
+
+ReviewFindingModel* AppContext::reviewFindingModel() const
+{
+    return m_reviewFindingModel.get();
 }
 
 MainWindow* AppContext::mainWindow() const
@@ -835,6 +861,21 @@ void AppContext::createDefaultObjects()
         m_pullRequestController = std::make_unique<PullRequestController>(
             m_pullRequestService.get(),
             m_pullRequestModel.get(),
+    // AI Code Review（Phase 6）
+    if (!m_codeReviewService) {
+        m_codeReviewService = std::make_unique<CodeReviewService>(
+            m_gitService.get(),
+            m_aiService.get());
+    }
+
+    if (!m_reviewFindingModel) {
+        m_reviewFindingModel = std::make_unique<ReviewFindingModel>(this);
+    }
+
+    if (!m_codeReviewController) {
+        m_codeReviewController = std::make_unique<CodeReviewController>(
+            m_codeReviewService.get(),
+            m_reviewFindingModel.get(),
             this);
     }
 
