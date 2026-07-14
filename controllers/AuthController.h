@@ -8,6 +8,7 @@
 #include <QString>
 
 class AuthService;
+class ICodeHostingProvider;
 
 class AuthController : public BaseController
 {
@@ -17,9 +18,10 @@ public:
     explicit AuthController(AuthService* authService,
                             QObject* parent = nullptr);
 
-    Result<Account> login(const QString& token);
-    Result<void> logout();
-    Result<Account> restoreLogin();
+    // 登录指定平台
+    Result<Account> login(ICodeHostingProvider* provider, const QString& token);
+    Result<void> logout(ICodeHostingProvider* provider);
+    Result<Account> restoreLogin(ICodeHostingProvider* provider);
     bool isLoggedIn() const;
     Account currentAccount() const;
 

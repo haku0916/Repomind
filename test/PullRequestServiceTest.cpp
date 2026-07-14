@@ -2,7 +2,7 @@
 
 #include "domain/PullRequest.h"
 #include "infrastructure/HttpClient.h"
-#include "services/GitHubApiClient.h"
+#include "services/providers/GitHubProvider.h"
 #include "services/PullRequestService.h"
 
 #include <QJsonArray>
@@ -111,11 +111,12 @@ bool PullRequestServiceTest::runAll(QString* errorMessage)
 bool PullRequestServiceTest::listPullRequestsTest(QString* errorMessage)
 {
     MockHttpClient* mockHttp = new MockHttpClient(200, PR_LIST_JSON);
-    GitHubApiClient apiClient(mockHttp);
-    PullRequestService service(&apiClient);
+    GitHubProvider provider(mockHttp);
+    PullRequestService service;
 
     const Result<std::vector<PullRequest>> result =
-        service.listPullRequests(QStringLiteral("test"), QStringLiteral("repo"));
+        service.listPullRequests(&provider,
+                                 QStringLiteral("test"), QStringLiteral("repo"));
 
     if (result.isFailure()) {
         return fail(errorMessage,
@@ -143,10 +144,11 @@ bool PullRequestServiceTest::listPullRequestsTest(QString* errorMessage)
 bool PullRequestServiceTest::createPullRequestTest(QString* errorMessage)
 {
     MockHttpClient* mockHttp = new MockHttpClient(201, CREATE_PR_JSON);
-    GitHubApiClient apiClient(mockHttp);
-    PullRequestService service(&apiClient);
+    GitHubProvider provider(mockHttp);
+    PullRequestService service;
 
     const Result<PullRequest> result = service.createPullRequest(
+        &provider,
         QStringLiteral("test"), QStringLiteral("repo"),
         QStringLiteral("New feature"),
         QStringLiteral("A brand new feature"),
@@ -174,11 +176,11 @@ bool PullRequestServiceTest::createPullRequestTest(QString* errorMessage)
 bool PullRequestServiceTest::mergePullRequestTest(QString* errorMessage)
 {
     MockHttpClient* mockHttp = new MockHttpClient(200, MERGE_PR_JSON);
-    GitHubApiClient apiClient(mockHttp);
-    PullRequestService service(&apiClient);
+    GitHubProvider provider(mockHttp);
+    PullRequestService service;
 
     const Result<void> result = service.mergePullRequest(
-        QStringLiteral("test"), QStringLiteral("repo"), 1);
+        &provider, QStringLiteral("test"), QStringLiteral("repo"), 1);
 
     if (result.isFailure()) {
         return fail(errorMessage,
@@ -192,11 +194,12 @@ bool PullRequestServiceTest::mergePullRequestTest(QString* errorMessage)
 bool PullRequestServiceTest::networkErrorTest(QString* errorMessage)
 {
     MockHttpClient* mockHttp = new MockHttpClient(0, QByteArray(), true);
-    GitHubApiClient apiClient(mockHttp);
-    PullRequestService service(&apiClient);
+    GitHubProvider provider(mockHttp);
+    PullRequestService service;
 
     const Result<std::vector<PullRequest>> result =
-        service.listPullRequests(QStringLiteral("test"), QStringLiteral("repo"));
+        service.listPullRequests(&provider,
+                                 QStringLiteral("test"), QStringLiteral("repo"));
 
     if (result.isSuccess()) {
         return fail(errorMessage,

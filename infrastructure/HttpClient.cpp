@@ -37,6 +37,11 @@ QString HttpClient::baseUrl() const
     return m_baseUrl;
 }
 
+void HttpClient::setCustomHeaders(const QMap<QString, QString>& headers)
+{
+    m_customHeaders = headers;
+}
+
 int HttpClient::lastStatusCode() const
 {
     return m_lastStatusCode;
@@ -83,8 +88,11 @@ QNetworkRequest HttpClient::makeRequest(const QString& fullUrl) const
                       QStringLiteral("application/json"));
     request.setHeader(QNetworkRequest::UserAgentHeader,
                       QStringLiteral("RepoMind/1.0"));
-    request.setRawHeader("Accept", "application/vnd.github+json");
-    request.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
+
+    // 应用平台自定义请求头
+    for (auto it = m_customHeaders.begin(); it != m_customHeaders.end(); ++it) {
+        request.setRawHeader(it.key().toUtf8(), it.value().toUtf8());
+    }
 
     if (!m_authToken.isEmpty()) {
         request.setRawHeader("Authorization",

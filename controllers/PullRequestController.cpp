@@ -2,6 +2,7 @@
 
 #include "models/PullRequestModel.h"
 #include "services/PullRequestService.h"
+#include "infrastructure/ICodeHostingProvider.h"
 
 PullRequestController::PullRequestController(PullRequestService* prService,
                                              PullRequestModel* prModel,
@@ -12,7 +13,8 @@ PullRequestController::PullRequestController(PullRequestService* prService,
 {
 }
 
-void PullRequestController::loadPullRequests(const QString& owner,
+void PullRequestController::loadPullRequests(ICodeHostingProvider* provider,
+                                              const QString& owner,
                                               const QString& repo)
 {
     if (!m_prService) {
@@ -20,8 +22,13 @@ void PullRequestController::loadPullRequests(const QString& owner,
         return;
     }
 
+    if (!provider) {
+        emit pullRequestsLoaded(false, QStringLiteral("Provider is not available."));
+        return;
+    }
+
     const Result<std::vector<PullRequest>> result =
-        m_prService->listPullRequests(owner, repo);
+        m_prService->listPullRequests(provider, owner, repo);
 
     if (result.isFailure()) {
         emit pullRequestsLoaded(false, result.errorMessage());
@@ -37,6 +44,7 @@ void PullRequestController::loadPullRequests(const QString& owner,
 }
 
 Result<PullRequest> PullRequestController::createPullRequest(
+    ICodeHostingProvider* provider,
     const QString& owner, const QString& repo,
     const QString& title, const QString& body,
     const QString& head, const QString& base)
@@ -47,8 +55,14 @@ Result<PullRequest> PullRequestController::createPullRequest(
         return Result<PullRequest>::failure(errorMessage);
     }
 
+    if (!provider) {
+        const QString errorMessage = QStringLiteral("Provider is not available.");
+        emit operationFinished(QStringLiteral("createPullRequest"), false, errorMessage);
+        return Result<PullRequest>::failure(errorMessage);
+    }
+
     const Result<PullRequest> result =
-        m_prService->createPullRequest(owner, repo, title, body, head, base);
+        m_prService->createPullRequest(provider, owner, repo, title, body, head, base);
 
     if (result.isFailure()) {
         emit operationFinished(QStringLiteral("createPullRequest"), false,
@@ -58,13 +72,14 @@ Result<PullRequest> PullRequestController::createPullRequest(
     }
 
     // 刷新列表
-    loadPullRequests(owner, repo);
+    loadPullRequests(provider, owner, repo);
 
     emit operationFinished(QStringLiteral("createPullRequest"), true, QString());
     return result;
 }
 
 Result<void> PullRequestController::mergePullRequest(
+    ICodeHostingProvider* provider,
     const QString& owner, const QString& repo, int number)
 {
     if (!m_prService) {
@@ -73,7 +88,13 @@ Result<void> PullRequestController::mergePullRequest(
         return Result<void>::failure(errorMessage);
     }
 
-    const Result<void> result = m_prService->mergePullRequest(owner, repo, number);
+    if (!provider) {
+        const QString errorMessage = QStringLiteral("Provider is not available.");
+        emit operationFinished(QStringLiteral("mergePullRequest"), false, errorMessage);
+        return Result<void>::failure(errorMessage);
+    }
+
+    const Result<void> result = m_prService->mergePullRequest(provider, owner, repo, number);
 
     if (result.isFailure()) {
         emit operationFinished(QStringLiteral("mergePullRequest"), false,
@@ -83,7 +104,7 @@ Result<void> PullRequestController::mergePullRequest(
     }
 
     // 刷新列表
-    loadPullRequests(owner, repo);
+    loadPullRequests(provider, owner, repo);
 
     emit operationFinished(QStringLiteral("mergePullRequest"), true, QString());
     return Result<void>::success();

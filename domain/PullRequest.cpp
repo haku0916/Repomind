@@ -2,7 +2,8 @@
 
 PullRequest::PullRequest()
     : m_number(-1),
-    m_state(QStringLiteral("unknown"))
+    m_state(QStringLiteral("unknown")),
+    m_platform(CodeHostingPlatform::Unknown)
 {
 }
 
@@ -86,6 +87,26 @@ void PullRequest::setUrl(const QString& url)
     m_url = url.trimmed();
 }
 
+QString PullRequest::sourceId() const
+{
+    return m_sourceId;
+}
+
+void PullRequest::setSourceId(const QString& sourceId)
+{
+    m_sourceId = sourceId.trimmed();
+}
+
+CodeHostingPlatform PullRequest::platform() const
+{
+    return m_platform;
+}
+
+void PullRequest::setPlatform(CodeHostingPlatform platform)
+{
+    m_platform = platform;
+}
+
 QDateTime PullRequest::createdAt() const
 {
     return m_createdAt;
@@ -147,9 +168,15 @@ QString PullRequest::displayState() const
     return m_state;
 }
 
+QString PullRequest::platformDisplayName() const
+{
+    return QStringLiteral("[%1] %2")
+        .arg(codeHostingPlatformName(m_platform), displayTitle());
+}
+
 bool PullRequest::operator==(const PullRequest& other) const
 {
-    return m_number == other.m_number;
+    return m_number == other.m_number && m_platform == other.m_platform;
 }
 
 bool PullRequest::operator!=(const PullRequest& other) const

@@ -4,7 +4,7 @@
 #include "infrastructure/HttpClient.h"
 #include "services/AuthService.h"
 #include "services/CredentialStore.h"
-#include "services/GitHubApiClient.h"
+#include "services/providers/GitHubProvider.h"
 #include "services/settingsservice.h"
 
 #include <QCoreApplication>
@@ -81,14 +81,15 @@ bool AuthServiceTest::loginSuccessTest(QString* errorMessage)
     QCoreApplication::setApplicationName(QStringLiteral("RepoMindTest_Auth1"));
 
     MockHttpClient* mockHttp = new MockHttpClient(200, VALID_USER_JSON);
-    GitHubApiClient apiClient(mockHttp);
+    GitHubProvider provider(mockHttp);
 
     SettingsService settings(QCoreApplication::organizationName(),
                              QCoreApplication::applicationName());
     CredentialStore credentialStore(&settings);
-    AuthService authService(&apiClient, &credentialStore);
+    AuthService authService(&credentialStore);
 
-    const Result<Account> result = authService.login(QStringLiteral("ghp_testvalidtoken123"));
+    const Result<Account> result = authService.login(
+        &provider, QStringLiteral("ghp_testvalidtoken123"));
 
     if (result.isFailure()) {
         return fail(errorMessage,
@@ -123,14 +124,15 @@ bool AuthServiceTest::loginFailureTest(QString* errorMessage)
     QCoreApplication::setApplicationName(QStringLiteral("RepoMindTest_Auth2"));
 
     MockHttpClient* mockHttp = new MockHttpClient(401, ERROR_JSON);
-    GitHubApiClient apiClient(mockHttp);
+    GitHubProvider provider(mockHttp);
 
     SettingsService settings(QCoreApplication::organizationName(),
                              QCoreApplication::applicationName());
     CredentialStore credentialStore(&settings);
-    AuthService authService(&apiClient, &credentialStore);
+    AuthService authService(&credentialStore);
 
-    const Result<Account> result = authService.login(QStringLiteral("ghp_invalidtoken"));
+    const Result<Account> result = authService.login(
+        &provider, QStringLiteral("ghp_invalidtoken"));
 
     if (result.isSuccess()) {
         return fail(errorMessage, QStringLiteral("login with invalid token should fail"));

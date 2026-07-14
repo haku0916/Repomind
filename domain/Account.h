@@ -1,6 +1,8 @@
 #ifndef ACCOUNT_H
 #define ACCOUNT_H
 
+#include "domain/CodeHostingPlatform.h"
+
 #include <QDateTime>
 #include <QMetaType>
 #include <QString>
@@ -19,6 +21,9 @@ public:
     QString token() const;
     void setToken(const QString& token);
 
+    CodeHostingPlatform platform() const;
+    void setPlatform(CodeHostingPlatform platform);
+
     bool isLoggedIn() const;
     void setLoggedIn(bool loggedIn);
 
@@ -28,6 +33,7 @@ public:
     bool isValid() const;
 
     QString displayName() const;
+    QString platformDisplayName() const;   // 例如 "GitHub: dev1"
 
     bool operator==(const Account& other) const;
     bool operator!=(const Account& other) const;
@@ -36,6 +42,7 @@ private:
     QString m_login;
     QString m_avatarUrl;
     QString m_token;
+    CodeHostingPlatform m_platform;
     bool m_loggedIn;
     QDateTime m_lastLoginAt;
 };
