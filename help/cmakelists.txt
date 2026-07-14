@@ -185,9 +185,9 @@ qt_add_executable(RepoMind
     src/cli/CliResult.h
     src/cli/GenerateCommitCommand.h src/cli/GenerateCommitCommand.cpp
     src/cli/ReviewCommand.h src/cli/ReviewCommand.cpp
-    tests/cli/CliCommandParserTest.h tests/cli/CliCommandParserTest.cpp
-    tests/cli/GenerateCommitCommandTest.h tests/cli/GenerateCommitCommandTest.cpp
-    tests/cli/ReviewCommandTest.h tests/cli/ReviewCommandTest.cpp
+    src/test/CliCommandParserTest.h src/test/CliCommandParserTest.cpp
+    src/test/GenerateCommitCommandTest.h src/test/GenerateCommitCommandTest.cpp
+    src/test/ReviewCommandTest.h tests/cli/ReviewCommandTest.cpp
 )
 
 target_include_directories(RepoMind PRIVATE
