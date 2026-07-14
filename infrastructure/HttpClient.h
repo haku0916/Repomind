@@ -5,12 +5,14 @@
 
 #include <QByteArray>
 #include <QJsonDocument>
+#include <QMap>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QString>
 
-// HTTP 客户端封装——用于调用 GitHub REST API。
+// 通用 HTTP 客户端封装——支持调用任意 REST API。
 // 支持 GET / POST / PATCH / PUT，自动处理 JSON 请求头与认证。
+// 可通过 setCustomHeaders() 设置平台专属请求头。
 class HttpClient : public QObject
 {
     Q_OBJECT
@@ -19,14 +21,17 @@ public:
     explicit HttpClient(QObject* parent = nullptr);
     virtual ~HttpClient() override;
 
-    // 设置认证 token（GitHub Personal Access Token）
+    // 设置认证 token（Bearer Token）
     void setAuthToken(const QString& token);
 
-    // 设置基础 URL（默认为 https://api.github.com）
+    // 设置基础 URL（默认为 https://api.github.com，保持向后兼容）
     void setBaseUrl(const QString& baseUrl);
 
     // 返回当前基础 URL
     QString baseUrl() const;
+
+    // 设置自定义请求头（各平台 API 要求不同，如 Accept / API-Version 等）
+    void setCustomHeaders(const QMap<QString, QString>& headers);
 
     // HTTP 方法（同步阻塞，内部使用 QEventLoop）
     virtual Result<QJsonDocument> get(const QString& path,
@@ -59,6 +64,7 @@ private:
     QNetworkAccessManager* m_manager;
     QString m_authToken;
     QString m_baseUrl;
+    QMap<QString, QString> m_customHeaders;
     int m_lastStatusCode;
     QString m_lastResponseBody;
 };

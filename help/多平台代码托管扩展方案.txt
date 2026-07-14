@@ -1,0 +1,132 @@
+==============================================================================
+  RepoMind 多平台代码托管扩展方案
+  基于"二五计划"阶段 9（GitHub 登录与 Pull Request）的全平台通用化设计
+==============================================================================
+
+一、当前实现状态
+─────────────────
+阶段 9 已完整实现，包括：
+  - GitHub Personal Access Token 登录/登出
+  - Token 安全存储（Base64 混淆）
+  - Pull Request 列表查看、创建、合并
+  - LoginDialog UI + PullRequestsPage UI
+  - 完整的分层架构：Controller → Service → GitHubApiClient → HttpClient
+  - 单元测试覆盖（AuthService, CredentialStore, PullRequestService, PullRequestModel）
+
+但所有代码紧密耦合于 GitHub，共 7 处硬编码：
+  1. HttpClient::m_baseUrl = "https://api.github.com"
+  2. HttpClient::makeRequest() 中的 GitHub 专属请求头（Accept, X-GitHub-Api-Version）
+  3. CredentialStore 密钥固定为 "github/token"
+  4. LoginDialog UI 窗口标题/帮助文案/Token 格式仅提及 GitHub
+  5. application.cpp 中 3 处 remoteUrl.contains("github.com") 硬编码
+  6. PullRequestService::fromJsonObject 假设 GitHub JSON 字段名
+  7. Account 领域模型无 platform 字段
+
+二、总体架构设计
+─────────────────
+
+                       ┌──────────────────────────┐
+                       │       UI Layer            │
+                       │  LoginDialog (平台选择)    │
+                       │  PullRequestsPage         │
+                       └───────────┬──────────────┘
+                                   │
+                       ┌───────────▼──────────────┐
+                       │  Controllers              │
+                       │  AuthController           │
+                       │  PullRequestController    │
+                       └───────────┬──────────────┘
+                                   │
+                       ┌───────────▼──────────────┐
+                       │  Services                 │
+                       │  AuthService              │
+                       │  PullRequestService       │
+                       │  (依赖接口，不依赖实现)     │
+                       └───────────┬──────────────┘
+                                   │
+                       ┌───────────▼──────────────┐
+                       │ <<interface>>             │
+                       │ ICodeHostingProvider      │
+                       │ + platformName()          │
+                       │ + apiBaseUrl()            │
+                       │ + getUserInfo()           │
+                       │ + listPullRequests()      │
+                       │ + createPullRequest()     │
+                       │ + mergePullRequest()      │
+                       │ + canHandleRemote()       │
+                       │ + parseRemoteUrl()        │
+                       │ + parsePullRequest()      │
+                       └───────┬──────────────────┘
+                               │
+               ┌───────────────┼───────────────┐
+               │               │               │
+       ┌───────▼──────┐ ┌──────▼──────┐ ┌──────▼──────┐
+       │ GitHub       │ │ Gitee       │ │ GitLab      │
+       │ Provider     │ │ Provider    │ │ Provider    │
+       │ api.github   │ │ gitee.com   │ │ gitlab.com  │
+       │ .com         │ │ /api/v5     │ │ /api/v4     │
+       └──────────────┘ └─────────────┘ └─────────────┘
+
+三、各平台 API 差异对比
+─────────────────────────
+
+  特性           GitHub                  Gitee                    GitLab
+  ────           ──────                  ─────                    ──────
+  API 根地址     api.github.com          gitee.com/api/v5         gitlab.com/api/v4
+  Token 格式     ghp_/gho_ 开头          无固定前缀                glpat- 开头
+  PR 路径        /repos/{o}/{r}/pulls    /repos/{o}/{r}/pulls    /projects/{id}/merge_requests
+  PR 字段名      pull_request            pull_request             merge_request
+  PR URL 字段    html_url                html_url                 web_url
+  用户接口       /user                   /user                    /user
+  认证方式       Bearer Token            Bearer Token             Bearer/Private-Token
+  自托管         GitHub Enterprise       Gitee Enterprise         ✓ 任意域名
+  SSH 域名       github.com              gitee.com                gitlab.com/自定义
+
+四、新增文件清单
+─────────────────
+
+  src/domain/CodeHostingPlatform.h       — 平台枚举
+  src/infrastructure/ICodeHostingProvider.h — Provider 抽象接口
+  src/services/providers/GitHubProvider.h    — GitHub 实现
+  src/services/providers/GitHubProvider.cpp
+  src/services/providers/GiteeProvider.h     — Gitee 实现
+  src/services/providers/GiteeProvider.cpp
+  src/services/providers/GitLabProvider.h    — GitLab 实现
+  src/services/providers/GitLabProvider.cpp
+  src/services/ProviderFactory.h             — 工厂方法
+  src/services/ProviderFactory.cpp
+
+五、修改文件清单
+─────────────────
+
+  src/domain/Account.h / .cpp            — +platform 字段
+  src/domain/PullRequest.h / .cpp        — +platform, +sourceUrl 字段
+  src/infrastructure/HttpClient.h / .cpp — 移除 GitHub 专属 header，参数化
+  src/services/CredentialStore.h / .cpp  — 支持 {platform}/token 多套凭据
+  src/services/AuthService.h / .cpp      — 依赖 ICodeHostingProvider 接口
+  src/services/PullRequestService.h/.cpp — 同上
+  src/ui/LoginDialog.h / .cpp            — 增加平台选择下拉框
+  src/app/AppContext.h / .cpp            — 管理 Provider 实例
+  src/app/application.cpp               — 移除 github.com 硬编码
+  CMakeLists.txt                         — 新增文件
+
+六、实施步骤
+─────────────
+
+  1. 定义 CodeHostingPlatform 枚举 + ICodeHostingProvider 接口
+  2. 修改 HttpClient（参数化 baseUrl 和 headers）
+  3. 修改 Account / PullRequest 领域模型
+  4. 修改 CredentialStore 支持多平台
+  5. 从 GitHubApiClient 提取 GitHubProvider
+  6. 实现 GiteeProvider
+  7. 实现 GitLabProvider
+  8. 创建 ProviderFactory
+  9. 重构 PullRequestService / AuthService 依赖接口
+  10. 更新 LoginDialog（平台选择）
+  11. 更新 AppContext
+  12. 更新 application.cpp
+  13. 更新 CMakeLists.txt
+
+==============================================================================
+  生成日期：2026-07-14
+==============================================================================

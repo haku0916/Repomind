@@ -7,6 +7,7 @@
 
 #include <QString>
 
+class ICodeHostingProvider;
 class PullRequestModel;
 class PullRequestService;
 
@@ -19,12 +20,15 @@ public:
                                    PullRequestModel* prModel,
                                    QObject* parent = nullptr);
 
-    void loadPullRequests(const QString& owner, const QString& repo);
+    void loadPullRequests(ICodeHostingProvider* provider,
+                          const QString& owner, const QString& repo);
     Result<PullRequest> createPullRequest(
+        ICodeHostingProvider* provider,
         const QString& owner, const QString& repo,
         const QString& title, const QString& body,
         const QString& head, const QString& base);
     Result<void> mergePullRequest(
+        ICodeHostingProvider* provider,
         const QString& owner, const QString& repo, int number);
 
     PullRequestModel* pullRequestModel() const;

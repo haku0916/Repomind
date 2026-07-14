@@ -1,6 +1,8 @@
 #ifndef PULLREQUEST_H
 #define PULLREQUEST_H
 
+#include "domain/CodeHostingPlatform.h"
+
 #include <QDateTime>
 #include <QMetaType>
 #include <QString>
@@ -34,6 +36,13 @@ public:
     QString url() const;
     void setUrl(const QString& url);
 
+    // 平台原始标识（如 GitHub PR 编号对应的 API URL），用于内部追踪
+    QString sourceId() const;
+    void setSourceId(const QString& sourceId);
+
+    CodeHostingPlatform platform() const;
+    void setPlatform(CodeHostingPlatform platform);
+
     QDateTime createdAt() const;
     void setCreatedAt(const QDateTime& createdAt);
 
@@ -46,6 +55,7 @@ public:
 
     QString displayTitle() const;
     QString displayState() const;
+    QString platformDisplayName() const;    // 例如 "[GitHub] #42 Fix bug"
 
     bool operator==(const PullRequest& other) const;
     bool operator!=(const PullRequest& other) const;
@@ -59,6 +69,8 @@ private:
     QString m_head;
     QString m_base;
     QString m_url;
+    QString m_sourceId;
+    CodeHostingPlatform m_platform;
     QDateTime m_createdAt;
     QDateTime m_updatedAt;
 };

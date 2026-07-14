@@ -31,7 +31,9 @@
 #include "models/StashListModel.h"
 #include "controllers/AuthController.h"
 #include "controllers/PullRequestController.h"
+#include "infrastructure/ICodeHostingProvider.h"
 #include "services/gitservice.h"
+#include "services/ProviderFactory.h"
 #include "services/settingsservice.h"
 #include "ui/changespage.h"
 #include "ui/clonedialog.h"
@@ -59,6 +61,38 @@
 
 namespace {
 const char* OrganizationName = "RepoMind";
+
+// 用于从 git remote URL 解析 owner / repo / provider 的辅助结构
+struct RemoteRepoInfo {
+    QString owner;
+    QString repoName;
+    ICodeHostingProvider* provider = nullptr;
+
+    bool isValid() const { return provider != nullptr && !owner.isEmpty(); }
+};
+
+// 根据仓库路径从 origin remote URL 解析出平台、owner 和 repo 名称
+RemoteRepoInfo resolveRemoteRepo(AppContext* ctx, const QString& repoPath)
+{
+    RemoteRepoInfo info;
+    if (!ctx || !ctx->gitService()) return info;
+
+    const auto urlResult = ctx->gitService()->executor().remoteUrl(repoPath);
+    if (urlResult.isFailure()) return info;
+
+    const QString remoteUrl = urlResult.value();
+    info.provider = ctx->providerForRemote(remoteUrl);
+    if (!info.provider) return info;
+
+    const auto parseResult = info.provider->parseRemoteUrl(remoteUrl);
+    if (parseResult.isSuccess()) {
+        info.owner = parseResult.value().owner;
+        info.repoName = parseResult.value().repoName;
+    }
+
+    return info;
+}
+
 const char* ApplicationName = "RepoMind";
 const char* ApplicationVersion = "0.1.0";
 
@@ -289,8 +323,14 @@ void Application::initializeMainWindow()
     connectMainWindowSignals();
     connectControllerSignals();
 
-    // 尝试恢复上次登录状态（失败时静默忽略，用户可手动登录）
-    m_appContext->authController()->restoreLogin();
+    // 尝试恢复上次登录状态（依次尝试各平台，失败时静默忽略，用户可手动登录）
+    if (m_appContext->providerFactory()) {
+        const auto providers = m_appContext->providerFactory()->allProviders();
+        for (auto* p : providers) {
+            const auto result = m_appContext->authController()->restoreLogin(p);
+            if (result.isSuccess()) break;
+        }
+    }
 
     restoreMainWindowState();
 }
@@ -797,10 +837,18 @@ void Application::connectMainWindowSignals()
     QObject::connect(window, &MainWindow::loginRequested, window, [this]() {
         LoginDialog dialog(m_mainWindow.get());
         QObject::connect(&dialog, &LoginDialog::loginRequested, &dialog,
-                         [this, &dialog](const QString& token) {
-            const auto result = m_appContext->authController()->login(token);
+                         [this, &dialog](CodeHostingPlatform platform, const QString& token) {
+            ICodeHostingProvider* provider = m_appContext->providerFactory()
+                ? m_appContext->providerFactory()->provider(platform) : nullptr;
+            if (!provider) {
+                showError(QStringLiteral("Login failed"),
+                          QStringLiteral("Unsupported platform."));
+                return;
+            }
+            const auto result = m_appContext->authController()->login(provider, token);
             if (result.isSuccess()) {
-                showInfo(QStringLiteral("Logged in as %1.").arg(result.value().login()));
+                showInfo(QStringLiteral("Logged in as %1.").arg(
+                    result.value().platformDisplayName()));
                 dialog.accept();
             } else {
                 showError(QStringLiteral("Login failed"), result.errorMessage());
@@ -817,48 +865,20 @@ void Application::connectMainWindowSignals()
             return;
         }
 
-        // 实时读取 origin URL（避免缓存的 Repository 对象过期）
-        const QString repoPath = m_appContext->currentRepositoryPath();
-        QString remoteUrl;
-        if (m_appContext && m_appContext->gitService()) {
-            const auto urlResult = m_appContext->gitService()->executor().remoteUrl(repoPath);
-            if (urlResult.isSuccess())
-                remoteUrl = urlResult.value();
-        }
+        const RemoteRepoInfo repo = resolveRemoteRepo(
+            m_appContext.get(), m_appContext->currentRepositoryPath());
 
-        // 解析 owner/repo（兼容 HTTPS 和 SSH 格式）
-        // HTTPS: https://github.com/owner/repo.git → owner/repo
-        // SSH:   git@github.com:owner/repo.git      → owner/repo
-        QString ownerRepo;
-        if (remoteUrl.contains(QStringLiteral("github.com"))) {
-            const int hostEnd = remoteUrl.indexOf(QStringLiteral("github.com")) + 10;
-            QString path = remoteUrl.mid(hostEnd);
-            if (path.startsWith(QLatin1Char('/')) || path.startsWith(QLatin1Char(':')))
-                path = path.mid(1);
-            if (path.endsWith(QStringLiteral(".git")))
-                path.chop(4);
-            ownerRepo = path;
-        }
-
-        if (ownerRepo.isEmpty()) {
+        if (!repo.isValid()) {
             showError(QStringLiteral("Create PR"),
-                      QStringLiteral("Could not determine GitHub repository from remote URL."));
+                      QStringLiteral("Could not determine code hosting platform from remote URL. "
+                                     "Make sure a remote is configured."));
             return;
         }
 
-        const int slash = ownerRepo.indexOf(QLatin1Char('/'));
-        if (slash < 0) {
-            showError(QStringLiteral("Create PR"),
-                      QStringLiteral("Invalid owner/repo format: %1").arg(ownerRepo));
-            return;
-        }
-
-        const QString owner = ownerRepo.left(slash);
-        const QString repoName = ownerRepo.mid(slash + 1);
-
-        showInfo(QStringLiteral("Creating pull request..."));
+        showInfo(QStringLiteral("Creating pull request on %1...")
+                     .arg(codeHostingPlatformName(repo.provider->platform())));
         const auto result = m_appContext->pullRequestController()->createPullRequest(
-            owner, repoName, title, body, head, base);
+            repo.provider, repo.owner, repo.repoName, title, body, head, base);
         if (result.isFailure()) {
             showError(QStringLiteral("Create PR"), result.errorMessage());
             return;
@@ -873,42 +893,18 @@ void Application::connectMainWindowSignals()
             return;
         }
 
-        // 实时读取 origin URL
-        QString remoteUrl;
-        if (m_appContext && m_appContext->gitService()) {
-            const auto urlResult = m_appContext->gitService()->executor().remoteUrl(
-                m_appContext->currentRepositoryPath());
-            if (urlResult.isSuccess())
-                remoteUrl = urlResult.value();
-        }
+        const RemoteRepoInfo repo = resolveRemoteRepo(
+            m_appContext.get(), m_appContext->currentRepositoryPath());
 
-        QString ownerRepo;
-        if (remoteUrl.contains(QStringLiteral("github.com"))) {
-            const int hostEnd = remoteUrl.indexOf(QStringLiteral("github.com")) + 10;
-            QString path = remoteUrl.mid(hostEnd);
-            if (path.startsWith(QLatin1Char('/')) || path.startsWith(QLatin1Char(':')))
-                path = path.mid(1);
-            if (path.endsWith(QStringLiteral(".git")))
-                path.chop(4);
-            ownerRepo = path;
-        }
-
-        if (ownerRepo.isEmpty()) {
+        if (!repo.isValid()) {
             showError(QStringLiteral("Merge PR"),
-                      QStringLiteral("Could not determine GitHub repository from remote URL."));
-            return;
-        }
-
-        const int slashIdx = ownerRepo.indexOf(QLatin1Char('/'));
-        if (slashIdx < 0) {
-            showError(QStringLiteral("Merge PR"),
-                      QStringLiteral("Invalid owner/repo format: %1").arg(ownerRepo));
+                      QStringLiteral("Could not determine code hosting platform from remote URL."));
             return;
         }
 
         showInfo(QStringLiteral("Merging pull request..."));
         const auto result = m_appContext->pullRequestController()->mergePullRequest(
-            ownerRepo.left(slashIdx), ownerRepo.mid(slashIdx + 1), prNumber);
+            repo.provider, repo.owner, repo.repoName, prNumber);
         if (result.isFailure()) {
             showError(QStringLiteral("Merge PR"), result.errorMessage());
         }
@@ -920,50 +916,31 @@ void Application::connectMainWindowSignals()
             return;
         }
 
+        // 尝试恢复登录（遍历各平台已保存的 token）
         if (!m_appContext->authController()->isLoggedIn()) {
-            m_appContext->authController()->restoreLogin();
+            if (m_appContext->providerFactory()) {
+                const auto providers = m_appContext->providerFactory()->allProviders();
+                for (auto* p : providers) {
+                    const auto result = m_appContext->authController()->restoreLogin(p);
+                    if (result.isSuccess()) break;
+                }
+            }
         }
         if (!m_appContext->authController()->isLoggedIn()) {
-            showInfo(QStringLiteral("Please log in to GitHub first."));
+            showInfo(QStringLiteral("Please log in to a code hosting platform first."));
             return;
         }
 
-        // 实时读取 origin URL
-        const QString repoPath = m_appContext->currentRepositoryPath();
-        QString remoteUrl;
-        if (m_appContext && m_appContext->gitService()) {
-            const auto urlResult = m_appContext->gitService()->executor().remoteUrl(repoPath);
-            if (urlResult.isSuccess())
-                remoteUrl = urlResult.value();
-        }
+        const RemoteRepoInfo repo = resolveRemoteRepo(
+            m_appContext.get(), m_appContext->currentRepositoryPath());
 
-        if (!remoteUrl.contains(QStringLiteral("github.com"))) {
-            showInfo(QStringLiteral("No GitHub remote configured."));
-            return;
-        }
-
-        const int hostEnd = remoteUrl.indexOf(QStringLiteral("github.com")) + 10;
-        QString path = remoteUrl.mid(hostEnd);
-        if (path.startsWith(QLatin1Char('/')) || path.startsWith(QLatin1Char(':')))
-            path = path.mid(1);
-        if (path.endsWith(QStringLiteral(".git")))
-            path.chop(4);
-
-        if (path.isEmpty()) {
-            showError(QStringLiteral("Pull Requests"),
-                      QStringLiteral("Could not parse owner/repo from remote URL."));
-            return;
-        }
-
-        const int slash = path.indexOf(QLatin1Char('/'));
-        if (slash < 0) {
-            showError(QStringLiteral("Pull Requests"),
-                      QStringLiteral("Invalid owner/repo format: %1").arg(path));
+        if (!repo.isValid()) {
+            showInfo(QStringLiteral("No supported code hosting remote configured."));
             return;
         }
 
         m_appContext->pullRequestController()->loadPullRequests(
-            path.left(slash), path.mid(slash + 1));
+            repo.provider, repo.owner, repo.repoName);
     });
 
     // PR 页面手动刷新按钮
@@ -971,26 +948,12 @@ void Application::connectMainWindowSignals()
         QObject::connect(m_mainWindow->pullRequestsPage(),
                          &PullRequestsPage::refreshRequested,
                          window, [this]() {
-            const QString repoPath = m_appContext->currentRepositoryPath();
-            if (repoPath.isEmpty() || !m_appContext->gitService())
-                return;
-            const auto urlResult = m_appContext->gitService()->executor().remoteUrl(repoPath);
-            if (urlResult.isFailure())
-                return;
-            const QString url = urlResult.value();
-            if (!url.contains(QStringLiteral("github.com")))
-                return;
-            const int hostEnd = url.indexOf(QStringLiteral("github.com")) + 10;
-            QString path = url.mid(hostEnd);
-            if (path.startsWith(QLatin1Char('/')) || path.startsWith(QLatin1Char(':')))
-                path = path.mid(1);
-            if (path.endsWith(QStringLiteral(".git")))
-                path.chop(4);
-            const int slash = path.indexOf(QLatin1Char('/'));
-            if (slash > 0) {
-                m_appContext->pullRequestController()->loadPullRequests(
-                    path.left(slash), path.mid(slash + 1));
-            }
+            const RemoteRepoInfo repo = resolveRemoteRepo(
+                m_appContext.get(), m_appContext->currentRepositoryPath());
+            if (!repo.isValid()) return;
+
+            m_appContext->pullRequestController()->loadPullRequests(
+                repo.provider, repo.owner, repo.repoName);
         });
     }
 
@@ -1308,28 +1271,14 @@ void Application::connectControllerSignals()
     // ---- Auth 控制器信号 ----
     QObject::connect(m_appContext->authController(), &AuthController::loginSucceeded,
                      window, [this](const Account& account) {
-        m_mainWindow->setLoggedInUser(account.login());
+        m_mainWindow->setLoggedInUser(account.platformDisplayName());
 
         // 登录成功后刷新 PR 列表
-        const QString repoPath = m_appContext->currentRepositoryPath();
-        if (!repoPath.isEmpty() && m_appContext->gitService()) {
-            const auto urlResult = m_appContext->gitService()->executor().remoteUrl(repoPath);
-            if (urlResult.isSuccess()) {
-                const QString url = urlResult.value();
-                if (url.contains(QStringLiteral("github.com"))) {
-                    const int hostEnd = url.indexOf(QStringLiteral("github.com")) + 10;
-                    QString path = url.mid(hostEnd);
-                    if (path.startsWith(QLatin1Char('/')) || path.startsWith(QLatin1Char(':')))
-                        path = path.mid(1);
-                    if (path.endsWith(QStringLiteral(".git")))
-                        path.chop(4);
-                    const int slash = path.indexOf(QLatin1Char('/'));
-                    if (slash > 0) {
-                        m_appContext->pullRequestController()->loadPullRequests(
-                            path.left(slash), path.mid(slash + 1));
-                    }
-                }
-            }
+        const RemoteRepoInfo repo = resolveRemoteRepo(
+            m_appContext.get(), m_appContext->currentRepositoryPath());
+        if (repo.isValid()) {
+            m_appContext->pullRequestController()->loadPullRequests(
+                repo.provider, repo.owner, repo.repoName);
         }
     });
 

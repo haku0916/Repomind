@@ -1,6 +1,7 @@
 #include "AuthController.h"
 
 #include "services/AuthService.h"
+#include "infrastructure/ICodeHostingProvider.h"
 
 AuthController::AuthController(AuthService* authService,
                                QObject* parent)
@@ -9,7 +10,8 @@ AuthController::AuthController(AuthService* authService,
 {
 }
 
-Result<Account> AuthController::login(const QString& token)
+Result<Account> AuthController::login(ICodeHostingProvider* provider,
+                                       const QString& token)
 {
     qDebug() << "[AuthController] Login requested...";
 
@@ -19,7 +21,13 @@ Result<Account> AuthController::login(const QString& token)
         return Result<Account>::failure(errorMessage);
     }
 
-    const Result<Account> result = m_authService->login(token);
+    if (!provider) {
+        const QString errorMessage = QStringLiteral("Provider is not available.");
+        emit loginFailed(errorMessage);
+        return Result<Account>::failure(errorMessage);
+    }
+
+    const Result<Account> result = m_authService->login(provider, token);
 
     if (result.isFailure()) {
         qDebug() << "[AuthController] Login failed:" << result.errorMessage();
@@ -29,12 +37,12 @@ Result<Account> AuthController::login(const QString& token)
     }
 
     m_currentAccount = result.value();
-    qDebug() << "[AuthController] Login complete — account:" << m_currentAccount.login();
+    qDebug() << "[AuthController] Login complete — account:" << m_currentAccount.platformDisplayName();
     emit loginSucceeded(m_currentAccount);
     return result;
 }
 
-Result<void> AuthController::logout()
+Result<void> AuthController::logout(ICodeHostingProvider* provider)
 {
     if (!m_authService) {
         const QString errorMessage = QStringLiteral("AuthService is not available.");
@@ -42,7 +50,7 @@ Result<void> AuthController::logout()
         return Result<void>::failure(errorMessage);
     }
 
-    const Result<void> result = m_authService->logout();
+    const Result<void> result = m_authService->logout(provider);
 
     if (result.isFailure()) {
         emit errorOccurred(QStringLiteral("logout"), result.errorMessage());
@@ -54,7 +62,7 @@ Result<void> AuthController::logout()
     return Result<void>::success();
 }
 
-Result<Account> AuthController::restoreLogin()
+Result<Account> AuthController::restoreLogin(ICodeHostingProvider* provider)
 {
     qDebug() << "[AuthController] Restoring saved login...";
 
@@ -62,11 +70,12 @@ Result<Account> AuthController::restoreLogin()
         return Result<Account>::failure(QStringLiteral("AuthService is not available."));
     }
 
-    const Result<Account> result = m_authService->restoreLogin();
+    const Result<Account> result = m_authService->restoreLogin(provider);
 
     if (result.isSuccess()) {
         m_currentAccount = result.value();
-        qDebug() << "[AuthController] Restored login — user:" << m_currentAccount.login();
+        qDebug() << "[AuthController] Restored login — user:"
+                 << m_currentAccount.platformDisplayName();
         emit loginSucceeded(m_currentAccount);
     } else {
         qDebug() << "[AuthController] No saved login:" << result.errorMessage();
