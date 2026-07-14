@@ -177,10 +177,22 @@ qt_add_executable(RepoMind
     src/domain/Tag.h
     src/models/CommitGraphModel.cpp src/models/CommitGraphModel.h
     src/ui/CommitGraphView.h src/ui/CommitGraphView.cpp
+    # Phase 7: CLI / Git Hook
+    src/cli/CliMain.cpp
+    src/cli/CliApplication.h src/cli/CliApplication.cpp
+    src/cli/CliCommand.h
+    src/cli/CliCommandParser.h src/cli/CliCommandParser.cpp
+    src/cli/CliResult.h
+    src/cli/GenerateCommitCommand.h src/cli/GenerateCommitCommand.cpp
+    src/cli/ReviewCommand.h src/cli/ReviewCommand.cpp
+    tests/cli/CliCommandParserTest.h tests/cli/CliCommandParserTest.cpp
+    tests/cli/GenerateCommitCommandTest.h tests/cli/GenerateCommitCommandTest.cpp
+    tests/cli/ReviewCommandTest.h tests/cli/ReviewCommandTest.cpp
 )
 
 target_include_directories(RepoMind PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests
 )
 
 target_link_libraries(RepoMind
