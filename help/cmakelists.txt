@@ -186,6 +186,7 @@ qt_add_executable(RepoMind
     src/domain/Tag.h
     src/models/CommitGraphModel.cpp src/models/CommitGraphModel.h
     src/ui/CommitGraphView.h src/ui/CommitGraphView.cpp
+<<<<<<< HEAD
     # === Phase 7: CLI / Git Hook（source files not yet created, pending implementation） ===
     # src/cli/CliMain.cpp
     # src/cli/CliApplication.h src/cli/CliApplication.cpp
@@ -197,6 +198,19 @@ qt_add_executable(RepoMind
     # tests/cli/CliCommandParserTest.h tests/cli/CliCommandParserTest.cpp
     # tests/cli/GenerateCommitCommandTest.h tests/cli/GenerateCommitCommandTest.cpp
     # tests/cli/ReviewCommandTest.h tests/cli/ReviewCommandTest.cpp
+=======
+    # Phase 7: CLI / Git Hook
+    src/cli/CliMain.cpp
+    src/cli/CliApplication.h src/cli/CliApplication.cpp
+    src/cli/CliCommand.h
+    src/cli/CliCommandParser.h src/cli/CliCommandParser.cpp
+    src/cli/CliResult.h
+    src/cli/GenerateCommitCommand.h src/cli/GenerateCommitCommand.cpp
+    src/cli/ReviewCommand.h src/cli/ReviewCommand.cpp
+    src/test/CliCommandParserTest.h src/test/CliCommandParserTest.cpp
+    src/test/GenerateCommitCommandTest.h src/test/GenerateCommitCommandTest.cpp
+    src/test/ReviewCommandTest.h tests/cli/ReviewCommandTest.cpp
+>>>>>>> 9bfe76e43943b27c39a7398320c1ef03abfc0cc4
 )
 
 target_include_directories(RepoMind PRIVATE

@@ -18,11 +18,13 @@ class CodeReviewService
 public:
     CodeReviewService(GitService* gitService, AIService* aiService);
 
-    // 审查暂存区变更
+    // 审查暂存区变更。
+    // 对应 CLI: repomind review --repo . --staged
     Result<std::vector<ReviewFinding>> reviewStagedDiff(
         const QString& repoPath);
 
-    // 审查工作区变更（未暂存）
+    // 审查工作区变更（未暂存）。
+    // 对应 CLI: repomind review --repo .
     Result<std::vector<ReviewFinding>> reviewWorkingTreeDiff(
         const QString& repoPath);
 
@@ -30,7 +32,9 @@ public:
     Result<std::vector<ReviewFinding>> reviewCommit(
         const QString& repoPath, const QString& commitHash);
 
-    // 审查任意 diff 文本（用于 CLI 和测试）
+    // 审查任意 diff 文本。
+    // CLI 入口点：支持从 stdin 管道或文件读取 diff 后直接调用，
+    // 绕过 GitService 依赖，适用于脚本、Git Hook 和 CI 流水线。
     Result<std::vector<ReviewFinding>> reviewDiff(
         const QString& diffText);
 

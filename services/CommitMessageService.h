@@ -17,11 +17,14 @@ class CommitMessageService
 public:
     CommitMessageService(GitService* gitService, AIService* aiService);
 
-    // 核心方法：从暂存区 diff 生成提交信息建议
+    // 核心方法：从暂存区 diff 生成提交信息建议。
+    // 供 GUI（AICommitController）和 CLI（GenerateCommitCommand）复用。
     Result<CommitMessageSuggestion> generateFromStagedDiff(
         const QString& repoPath);
 
-    // 从指定的 diff 文本生成提交信息（用于测试和灵活场景）
+    // 从指定的 diff 文本生成提交信息。
+    // CLI 入口点：支持从 stdin 管道或文件读取 diff 后直接调用，
+    // 绕过 GitService 依赖，适用于脚本和 CI 流水线。
     Result<CommitMessageSuggestion> generateFromDiff(
         const QString& diffText);
 

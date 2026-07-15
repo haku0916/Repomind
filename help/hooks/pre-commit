@@ -1,0 +1,78 @@
+#!/bin/bash
+# ============================================================================
+# RepoMind Git Hook: pre-commit
+#
+# 在提交前对暂存区代码进行 AI 审查。
+# 如果有 critical 或 high 级别的问题（--strict 模式），则阻止提交。
+#
+# 安装方式：
+#   cp help/hooks/pre-commit .git/hooks/pre-commit
+#   chmod +x .git/hooks/pre-commit
+#
+# 跳过审查：
+#   git commit --no-verify
+# ============================================================================
+
+REPOMIND_CMD="repomind"
+if ! command -v "$REPOMIND_CMD" &> /dev/null; then
+    # 如果 repomind 不在 PATH 中，尝试 RepoMind
+    REPOMIND_CMD="RepoMind"
+fi
+
+echo "=============================================="
+echo "  RepoMind AI Code Review (pre-commit)"
+echo "=============================================="
+
+# 检查是否有暂存的变更
+STAGED_FILES=$(git diff --cached --name-only 2>/dev/null)
+if [ -z "$STAGED_FILES" ]; then
+    echo "No staged changes. Skipping review."
+    exit 0
+fi
+
+FILE_COUNT=$(echo "$STAGED_FILES" | wc -l | tr -d ' ')
+echo "Found $FILE_COUNT staged file(s) to review..."
+
+# 执行 AI 代码审查（--strict 模式：有 critical/high 问题时返回非零）
+RESULT=$("$REPOMIND_CMD" review --repo . --staged --strict 2>&1)
+EXIT_CODE=$?
+
+if [ $EXIT_CODE -ne 0 ]; then
+    echo ""
+    echo "=============================================="
+    echo "  AI Code Review Found Issues"
+    echo "=============================================="
+    echo ""
+
+    # 尝试用 jq 格式化输出
+    if command -v jq &> /dev/null; then
+        echo "$RESULT" | jq -r '
+            .findings[]? |
+            select(.severity == "critical" or .severity == "high") |
+            "  [\(.severity | ascii_upcase)] \(.file):\(.line) - \(.title)"
+        ' 2>/dev/null
+    else
+        echo "$RESULT"
+    fi
+
+    echo ""
+    echo "=============================================="
+    echo "  Please fix the issues above before committing."
+    echo "  Use 'git commit --no-verify' to bypass this check."
+    echo "=============================================="
+    exit 1
+fi
+
+# 显示通过信息
+FINDING_COUNT=0
+if command -v jq &> /dev/null; then
+    FINDING_COUNT=$(echo "$RESULT" | jq -r '.summary.total // 0' 2>/dev/null)
+fi
+
+echo ""
+echo "  AI Code Review: PASSED"
+if [ "$FINDING_COUNT" -gt 0 ] 2>/dev/null; then
+    echo "  Found $FINDING_COUNT low-severity suggestion(s) (non-blocking)"
+fi
+echo ""
+exit 0

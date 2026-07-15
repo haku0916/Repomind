@@ -29,6 +29,10 @@ public:
     // 检查 AI 服务是否已配置（API key、model 等均已设置）
     bool isConfigured() const;
 
+    // 返回配置错误详情（供 CLI / Git Hook 使用）。
+    // 若已配置则返回空字符串；否则返回描述缺少哪些配置项的消息。
+    QString configurationError() const;
+
     // 返回当前使用的 AIClient
     AIClient* client() const;
 
