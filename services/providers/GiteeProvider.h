@@ -51,6 +51,7 @@ private:
     void applyHeaders();
 
     HttpClient* m_httpClient;
+    QString m_authToken;
 };
 
 #endif // GITEEPROVIDER_H

@@ -58,6 +58,7 @@ private:
     void applyHeaders();
 
     HttpClient* m_httpClient;
+    QString m_authToken;
     QString m_hostDomain;   // 默认 "gitlab.com"，自托管时可自定义
 };
 

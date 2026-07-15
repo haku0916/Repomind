@@ -33,6 +33,9 @@ void GitLabProvider::applyHeaders()
     m_httpClient->setBaseUrl(
         QStringLiteral("https://%1/api/v4").arg(m_hostDomain));
 
+    m_httpClient->setAuthHeaderName(QStringLiteral("PRIVATE-TOKEN"));
+    m_httpClient->setAuthToken(m_authToken);
+
     QMap<QString, QString> headers;
     headers.insert(QStringLiteral("Accept"), QStringLiteral("application/json"));
     m_httpClient->setCustomHeaders(headers);
@@ -50,15 +53,13 @@ QString GitLabProvider::apiBaseUrl() const
 
 void GitLabProvider::setAuthToken(const QString& token)
 {
-    if (m_httpClient) {
-        applyHeaders();
-        m_httpClient->setAuthToken(token);
-    }
+    m_authToken = token.trimmed();
+    applyHeaders();
 }
 
 QString GitLabProvider::authToken() const
 {
-    return QString();
+    return m_authToken;
 }
 
 int GitLabProvider::lastStatusCode() const

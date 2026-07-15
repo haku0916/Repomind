@@ -16,6 +16,8 @@ void GitHubProvider::applyHeaders()
     if (!m_httpClient) return;
 
     m_httpClient->setBaseUrl(QStringLiteral("https://api.github.com"));
+    m_httpClient->setAuthHeaderName(QStringLiteral("Authorization"));
+    m_httpClient->setAuthToken(m_authToken);
 
     QMap<QString, QString> headers;
     headers.insert(QStringLiteral("Accept"), QStringLiteral("application/vnd.github+json"));
@@ -35,15 +37,13 @@ QString GitHubProvider::apiBaseUrl() const
 
 void GitHubProvider::setAuthToken(const QString& token)
 {
-    if (m_httpClient) {
-        applyHeaders();
-        m_httpClient->setAuthToken(token);
-    }
+    m_authToken = token.trimmed();
+    applyHeaders();
 }
 
 QString GitHubProvider::authToken() const
 {
-    return QString(); // Token 由 HttpClient 管理，此处仅做接口桥接
+    return m_authToken;
 }
 
 int GitHubProvider::lastStatusCode() const

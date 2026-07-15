@@ -15,6 +15,8 @@ void GiteeProvider::applyHeaders()
     if (!m_httpClient) return;
 
     m_httpClient->setBaseUrl(QStringLiteral("https://gitee.com/api/v5"));
+    m_httpClient->setAuthHeaderName(QStringLiteral("Authorization"));
+    m_httpClient->setAuthToken(m_authToken);
 
     QMap<QString, QString> headers;
     headers.insert(QStringLiteral("Accept"), QStringLiteral("application/json"));
@@ -33,15 +35,13 @@ QString GiteeProvider::apiBaseUrl() const
 
 void GiteeProvider::setAuthToken(const QString& token)
 {
-    if (m_httpClient) {
-        applyHeaders();
-        m_httpClient->setAuthToken(token);
-    }
+    m_authToken = token.trimmed();
+    applyHeaders();
 }
 
 QString GiteeProvider::authToken() const
 {
-    return QString();
+    return m_authToken;
 }
 
 int GiteeProvider::lastStatusCode() const

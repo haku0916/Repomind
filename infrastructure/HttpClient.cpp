@@ -14,6 +14,7 @@ HttpClient::HttpClient(QObject* parent)
     : QObject(parent),
     m_manager(new QNetworkAccessManager(this)),
     m_baseUrl(QStringLiteral("https://api.github.com")),
+    m_authHeaderName(QStringLiteral("Authorization")),
     m_lastStatusCode(0)
 {
 }
@@ -25,6 +26,14 @@ HttpClient::~HttpClient()
 void HttpClient::setAuthToken(const QString& token)
 {
     m_authToken = token.trimmed();
+}
+
+void HttpClient::setAuthHeaderName(const QString& headerName)
+{
+    m_authHeaderName = headerName.trimmed();
+    if (m_authHeaderName.isEmpty()) {
+        m_authHeaderName = QStringLiteral("Authorization");
+    }
 }
 
 void HttpClient::setBaseUrl(const QString& baseUrl)
@@ -95,8 +104,10 @@ QNetworkRequest HttpClient::makeRequest(const QString& fullUrl) const
     }
 
     if (!m_authToken.isEmpty()) {
-        request.setRawHeader("Authorization",
-                             ("Bearer " + m_authToken).toUtf8());
+        const QString tokenValue = (m_authHeaderName == QStringLiteral("Authorization"))
+            ? QStringLiteral("Bearer ") + m_authToken
+            : m_authToken;
+        request.setRawHeader(m_authHeaderName.toUtf8(), tokenValue.toUtf8());
     }
 
     return request;

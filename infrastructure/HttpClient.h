@@ -21,8 +21,11 @@ public:
     explicit HttpClient(QObject* parent = nullptr);
     virtual ~HttpClient() override;
 
-    // 设置认证 token（Bearer Token）
+    // 设置认证 token；默认以 Authorization: Bearer <token> 发送
     void setAuthToken(const QString& token);
+
+    // 设置认证头名称（默认 "Authorization"，GitLab 等平台使用 "PRIVATE-TOKEN"）
+    void setAuthHeaderName(const QString& headerName);
 
     // 设置基础 URL（默认为 https://api.github.com，保持向后兼容）
     void setBaseUrl(const QString& baseUrl);
@@ -63,6 +66,7 @@ private:
 
     QNetworkAccessManager* m_manager;
     QString m_authToken;
+    QString m_authHeaderName;  // 默认 "Authorization"
     QString m_baseUrl;
     QMap<QString, QString> m_customHeaders;
     int m_lastStatusCode;
