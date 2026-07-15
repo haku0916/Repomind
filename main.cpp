@@ -20,9 +20,9 @@
 #include "test/ReviewFindingModelTest.h"
 #include "test/StashServiceTest.h"
 #include "test/SyncServiceTest.h"
-#include "cli/CliCommandParserTest.h"
-#include "cli/GenerateCommitCommandTest.h"
-#include "cli/ReviewCommandTest.h"
+#include "test/CliCommandParserTest.h"
+#include "test/GenerateCommitCommandTest.h"
+#include "test/ReviewCommandTest.h"
 
 #include <QApplication>
 #include <QCoreApplication>
