@@ -162,11 +162,13 @@ pipeline {
         // ============================================================
             steps {
                 script {
-                    // 测试需要 Qt DLL 在 PATH 中（已在 stage 1 设置）
                     bat """
                         @echo ============================================
                         @echo   运行测试套件
                         @echo ============================================
+
+                        REM 确保 Qt DLL 和 MinGW 运行时在 PATH 中
+                        set PATH=%QT_BASE%\\bin;%MINGW_BASE%\\bin;%PATH%
 
                         cd %BUILD_DIR%
                         RepoMind.exe --run-all-tests
