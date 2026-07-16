@@ -149,7 +149,7 @@ pipeline {
             }
             post {
                 success {
-                    echo "编译成功: %BUILD_DIR%\\rep.exe"
+                    echo "编译成功: %BUILD_DIR%\\RepoMind.exe"
                 }
                 failure {
                     echo '编译失败，请查看上方的错误输出'
@@ -169,7 +169,7 @@ pipeline {
                         @echo ============================================
 
                         cd %BUILD_DIR%
-                        rep.exe --run-all-tests
+                        RepoMind.exe --run-all-tests
                     """
                 }
             }
@@ -194,10 +194,10 @@ pipeline {
                         @echo ============================================
 
                         if not exist artifacts mkdir artifacts
-                        copy %BUILD_DIR%\\rep.exe artifacts\\
+                        copy %BUILD_DIR%\\RepoMind.exe artifacts\\
                     """
 
-                    archiveArtifacts artifacts: 'artifacts/rep.exe', fingerprint: true
+                    archiveArtifacts artifacts: 'artifacts/RepoMind.exe', fingerprint: true
                     archiveArtifacts artifacts: "${BUILD_DIR}/CMakeCache.txt", fingerprint: true
                 }
             }
