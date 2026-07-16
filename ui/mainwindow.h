@@ -133,7 +133,6 @@ signals:
 
     // 仓库列表右键
     void removeRepositoryRequested(const QModelIndex& index);
-    void favoriteRepositoryRequested(const QModelIndex& index, bool favorite);
 
     // 分支操作（由顶栏分支下拉菜单发起）
     void createBranchRequested(const QString& name);

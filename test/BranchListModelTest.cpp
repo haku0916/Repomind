@@ -115,10 +115,6 @@ bool BranchListModelTest::runAll(QString* errorMessage)
         return false;
     }
 
-    if (!repositoryListModelSetFavorite(errorMessage)) {
-        return false;
-    }
-
     if (!repositoryListModelRepositoriesGetter(errorMessage)) {
         return false;
     }
@@ -587,14 +583,6 @@ bool BranchListModelTest::repositoryListModelData(QString* errorMessage) const
         }
     }
 
-    // CheckStateRole（FavoriteRole 对应的 Qt 角色）
-    {
-        const QVariant v = model.data(idx, Qt::CheckStateRole);
-        if (v.toInt() != Qt::Unchecked) {
-            return TestUtils::fail(errorMessage, QStringLiteral("default CheckStateRole should be Unchecked"));
-        }
-    }
-
     // 无效索引
     {
         const QModelIndex invalidIdx;
@@ -632,7 +620,6 @@ bool BranchListModelTest::repositoryListModelCustomRoleData(QString* errorMessag
     repo.setRemoteUrl(QStringLiteral("https://github.com/user/my-repo.git"));
     repo.setState(GitTypes::RepositoryState::Ready);
     repo.setLastOpenedAt(QDateTime(QDate(2025, 6, 1), QTime(12, 0, 0)));
-    repo.setFavorite(true);
 
     model.setRepositories({repo});
 
@@ -724,14 +711,6 @@ bool BranchListModelTest::repositoryListModelCustomRoleData(QString* errorMessag
         const QVariant v = model.data(idx, RepositoryListModel::LastOpenedAtRole);
         if (!v.canConvert<QDateTime>()) {
             return TestUtils::fail(errorMessage, QStringLiteral("LastOpenedAtRole should return QDateTime"));
-        }
-    }
-
-    // FavoriteRole
-    {
-        const QVariant v = model.data(idx, RepositoryListModel::FavoriteRole);
-        if (v.toBool() != true) {
-            return TestUtils::fail(errorMessage, QStringLiteral("FavoriteRole should be true"));
         }
     }
 
@@ -834,10 +813,6 @@ bool BranchListModelTest::repositoryListModelRoleNames(QString* errorMessage) co
         return TestUtils::fail(errorMessage, QStringLiteral("roleNames should contain RepositoryRole"));
     }
 
-    if (!roles.contains(RepositoryListModel::FavoriteRole)) {
-        return TestUtils::fail(errorMessage, QStringLiteral("roleNames should contain FavoriteRole"));
-    }
-
     if (!roles.contains(RepositoryListModel::ValidRole)) {
         return TestUtils::fail(errorMessage, QStringLiteral("roleNames should contain ValidRole"));
     }
@@ -891,42 +866,6 @@ bool BranchListModelTest::repositoryListModelSetData(QString* errorMessage) cons
         const bool ok = model.setData(idx, QStringLiteral("edit-name"), Qt::EditRole);
         if (!ok) {
             return TestUtils::fail(errorMessage, QStringLiteral("setData with EditRole should succeed"));
-        }
-    }
-
-    // 通过 FavoriteRole 设置收藏
-    {
-        const bool ok = model.setData(idx, true, RepositoryListModel::FavoriteRole);
-        if (!ok) {
-            return TestUtils::fail(errorMessage, QStringLiteral("setData with FavoriteRole should succeed"));
-        }
-
-        const QVariant fav = model.data(idx, RepositoryListModel::FavoriteRole);
-        if (fav.toBool() != true) {
-            return TestUtils::fail(errorMessage, QStringLiteral("FavoriteRole setData not applied"));
-        }
-    }
-
-    // CheckStateRole 设置收藏（先重置为 false，确保变化有意义）
-    {
-        // 先取消收藏，再通过 CheckStateRole 设置
-        model.setData(idx, false, RepositoryListModel::FavoriteRole);
-
-        const bool ok = model.setData(idx, Qt::Checked, Qt::CheckStateRole);
-        if (!ok) {
-            return TestUtils::fail(errorMessage, QStringLiteral("setData with CheckStateRole should succeed"));
-        }
-
-        const QVariant fav = model.data(idx, RepositoryListModel::FavoriteRole);
-        if (fav.toBool() != true) {
-            return TestUtils::fail(errorMessage, QStringLiteral("CheckStateRole should set favorite"));
-        }
-
-        // Uncheck 取消收藏
-        model.setData(idx, Qt::Unchecked, Qt::CheckStateRole);
-        const QVariant unfav = model.data(idx, RepositoryListModel::FavoriteRole);
-        if (unfav.toBool() != false) {
-            return TestUtils::fail(errorMessage, QStringLiteral("Uncheck should unset favorite"));
         }
     }
 
@@ -1524,64 +1463,6 @@ bool BranchListModelTest::repositoryListModelPathLookup(QString* errorMessage) c
 }
 
 // ============================================================================
-// RepositoryListModel - setFavorite
-// ============================================================================
-
-bool BranchListModelTest::repositoryListModelSetFavorite(QString* errorMessage) const
-{
-    RepositoryListModel model;
-
-    model.setRepositories({
-        makeRepository(QStringLiteral("C:/r1"), QStringLiteral("R1")),
-    });
-
-    // 设置为收藏
-    {
-        const bool ok = model.setFavorite(QStringLiteral("C:/r1"), true);
-        if (!ok) {
-            return TestUtils::fail(errorMessage, QStringLiteral("setFavorite(true) should succeed"));
-        }
-
-        const QModelIndex idx = model.index(0);
-        const QVariant fav = model.data(idx, RepositoryListModel::FavoriteRole);
-        if (fav.toBool() != true) {
-            return TestUtils::fail(errorMessage, QStringLiteral("setFavorite(true) did not persist"));
-        }
-    }
-
-    // 取消收藏
-    {
-        const bool ok = model.setFavorite(QStringLiteral("C:/r1"), false);
-        if (!ok) {
-            return TestUtils::fail(errorMessage, QStringLiteral("setFavorite(false) should succeed"));
-        }
-
-        const QModelIndex idx = model.index(0);
-        const QVariant fav = model.data(idx, RepositoryListModel::FavoriteRole);
-        if (fav.toBool() != false) {
-            return TestUtils::fail(errorMessage, QStringLiteral("setFavorite(false) did not persist"));
-        }
-    }
-
-    // 无变化不触发更新
-    {
-        const bool ok = model.setFavorite(QStringLiteral("C:/r1"), false);
-        if (ok) {
-            return TestUtils::fail(errorMessage, QStringLiteral("setFavorite with no change should return false"));
-        }
-    }
-
-    // 路径不存在
-    {
-        const bool ok = model.setFavorite(QStringLiteral("C:/nonexistent"), true);
-        if (ok) {
-            return TestUtils::fail(errorMessage, QStringLiteral("setFavorite for nonexistent path should fail"));
-        }
-    }
-
-    return true;
-}
-
 // ============================================================================
 // RepositoryListModel - repositories() getter
 // ============================================================================

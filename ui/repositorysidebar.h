@@ -80,9 +80,6 @@ signals:
     // 请求移除指定仓库
     void removeRepositoryRequested(const QModelIndex& sourceIndex);
 
-    // 请求收藏或取消收藏指定仓库
-    void favoriteRepositoryRequested(const QModelIndex& sourceIndex, bool favorite);
-
     // 过滤关键字发生变化
     void filterTextChanged(const QString& text);
 
@@ -101,9 +98,6 @@ private slots:
 
     // 处理移除仓库动作
     void handleRemoveAction();
-
-    // 处理收藏仓库动作
-    void handleFavoriteAction();
 
     // 更新空状态提示
     void updateEmptyState();
@@ -151,9 +145,6 @@ private:
 
     // 移除仓库动作
     QAction* m_removeAction;
-
-    // 收藏仓库动作
-    QAction* m_favoriteAction;
 
     // 仓库过滤代理模型
     QSortFilterProxyModel* m_proxyModel;

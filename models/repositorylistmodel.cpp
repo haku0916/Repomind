@@ -44,8 +44,6 @@ QVariant RepositoryListModel::data(const QModelIndex& index, int role) const
         return repository.name();
     case Qt::ToolTipRole:
         return repository.localPath();
-    case Qt::CheckStateRole:
-        return repository.isFavorite() ? Qt::Checked : Qt::Unchecked;
     case RepositoryRole:
         return QVariant::fromValue(repository);
     case IdRole:
@@ -70,8 +68,6 @@ QVariant RepositoryListModel::data(const QModelIndex& index, int role) const
         return GitTypes::toString(repository.state());
     case LastOpenedAtRole:
         return repository.lastOpenedAt();
-    case FavoriteRole:
-        return repository.isFavorite();
     case ValidRole:
         return repository.isValid();
     case MissingRole:
@@ -98,17 +94,6 @@ bool RepositoryListModel::setData(const QModelIndex& index, const QVariant& valu
         const QString name = value.toString().trimmed();
         if (repository.name() != name) {
             repository.setName(name);
-            changed = true;
-        }
-        break;
-    }
-    case Qt::CheckStateRole:
-    case FavoriteRole: {
-        const bool favorite = role == Qt::CheckStateRole
-                                  ? value.toInt() == Qt::Checked
-                                  : value.toBool();
-        if (repository.isFavorite() != favorite) {
-            repository.setFavorite(favorite);
             changed = true;
         }
         break;
@@ -196,9 +181,7 @@ Qt::ItemFlags RepositoryListModel::flags(const QModelIndex& index) const
     }
 
     return Qt::ItemIsEnabled
-           | Qt::ItemIsSelectable
-           | Qt::ItemIsEditable
-           | Qt::ItemIsUserCheckable;
+           | Qt::ItemIsSelectable;
 }
 
 QHash<int, QByteArray> RepositoryListModel::roleNames() const
@@ -218,7 +201,6 @@ QHash<int, QByteArray> RepositoryListModel::roleNames() const
     roles.insert(StateRole, "state");
     roles.insert(StateTextRole, "stateText");
     roles.insert(LastOpenedAtRole, "lastOpenedAt");
-    roles.insert(FavoriteRole, "favorite");
     roles.insert(ValidRole, "valid");
     roles.insert(MissingRole, "missing");
     roles.insert(HasRemoteRole, "hasRemote");
@@ -399,22 +381,6 @@ bool RepositoryListModel::removeRepositoryAt(int row)
 
     emit repositoryRemoved(removedPath);
     emit repositoriesChanged();
-    return true;
-}
-
-bool RepositoryListModel::setFavorite(const QString& localPath, bool favorite)
-{
-    const int row = indexOfPath(localPath);
-    if (row < 0) {
-        return false;
-    }
-
-    if (m_repositories[row].isFavorite() == favorite) {
-        return false;
-    }
-
-    m_repositories[row].setFavorite(favorite);
-    emitRepositoryChanged(row);
     return true;
 }
 

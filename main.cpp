@@ -1,28 +1,35 @@
 #include "app/application.h"
 #include "infrastructure/logger.h"
+
+// ============================================================================
+// [TEST_INCLUDES_BEGIN] — 删除此区块可移除所有测试功能
+// ============================================================================
+#include "test/AIServiceTest.h"
+#include "test/AuthServiceTest.h"
 #include "test/BranchListModelTest.h"
 #include "test/BranchServiceTest.h"
+#include "test/CliCommandParserTest.h"
+#include "test/CodeReviewServiceTest.h"
 #include "test/CommitHistoryModelTest.h"
+#include "test/CommitMessageServiceTest.h"
+#include "test/CredentialStoreTest.h"
 #include "test/diffparsetest.h"
 #include "test/FileChangeModelTest.h"
+#include "test/GenerateCommitCommandTest.h"
 #include "test/gitcommandexecutortest.h"
-#include "test/RepositoryServiceTest.h"
-#include "test/SettingServiceTest.h"
-#include "test/AIServiceTest.h"
-#include "test/CodeReviewServiceTest.h"
-#include "test/CommitMessageServiceTest.h"
-#include "test/StashListModelTest.h"
-#include "test/AuthServiceTest.h"
-#include "test/CredentialStoreTest.h"
 #include "test/PullRequestModelTest.h"
 #include "test/PullRequestServiceTest.h"
 #include "test/RemoteServiceTest.h"
+#include "test/RepositoryServiceTest.h"
+#include "test/ReviewCommandTest.h"
 #include "test/ReviewFindingModelTest.h"
+#include "test/SettingServiceTest.h"
+#include "test/StashListModelTest.h"
 #include "test/StashServiceTest.h"
 #include "test/SyncServiceTest.h"
-#include "test/CliCommandParserTest.h"
-#include "test/GenerateCommitCommandTest.h"
-#include "test/ReviewCommandTest.h"
+// ============================================================================
+// [TEST_INCLUDES_END]
+// ============================================================================
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -30,14 +37,16 @@
 
 namespace {
 
-// 命令行参数常量
-const char* GitCommandExecutorTestArgument = "--run-gitcommandexecutortest";
-const char* DiffParseTestArgument         = "--run-diffparsetest";
-const char* RepositoryServiceTestArgument = "--run-repositoryservicetest";
-const char* BranchServiceTestArgument     = "--run-branchservicetest";
-const char* SyncServiceTestArgument       = "--run-syncservicetest";
-const char* SettingServiceTestArgument    = "--run-settingsservicetest";
-const char* FileChangeModelTestArgument   = "--run-filechangemodeltest";
+// ============================================================================
+// [TEST_CONSTANTS_BEGIN] — 删除此区块可移除所有测试功能
+// ============================================================================
+const char* GitCommandExecutorTestArgument  = "--run-gitcommandexecutortest";
+const char* DiffParseTestArgument          = "--run-diffparsetest";
+const char* RepositoryServiceTestArgument  = "--run-repositoryservicetest";
+const char* BranchServiceTestArgument      = "--run-branchservicetest";
+const char* SyncServiceTestArgument        = "--run-syncservicetest";
+const char* SettingServiceTestArgument     = "--run-settingsservicetest";
+const char* FileChangeModelTestArgument    = "--run-filechangemodeltest";
 const char* CommitHistoryModelTestArgument = "--run-commithistorymodeltest";
 const char* BranchListModelTestArgument    = "--run-branchlistmodeltest";
 const char* StashServiceTestArgument       = "--run-stashservicetest";
@@ -54,49 +63,52 @@ const char* ReviewFindingModelTestArgument   = "--run-reviewfindingmodeltest";
 const char* CliCommandParserTestArgument     = "--run-clicommandparsertest";
 const char* GenerateCommitCommandTestArgument = "--run-generatecommitcommandtest";
 const char* ReviewCommandTestArgument         = "--run-reviewcommandtest";
-const char* RunAllTestsArgument           = "--run-all-tests";
-const char* HelpArgument                  = "--help";
+const char* RunAllTestsArgument            = "--run-all-tests";
+const char* HelpArgument                   = "--help";
+// ============================================================================
+// [TEST_CONSTANTS_END]
+// ============================================================================
 
-// 测试模式：不需要完整 GUI 支持
 enum class RunMode {
-    Normal,              // 正常运行图形界面
+    Normal,                  // 正常运行图形界面
+    Cli,                     // CLI 模式（commit-message / review 子命令）
+    Help,                    // 显示帮助信息
+    // ========================================================================
+    // [TEST_RUNMODES_BEGIN] — 删除此区块可移除所有测试功能
+    // ========================================================================
     GitCommandExecutorTest,  // 运行 Git 命令执行器测试
-    DiffParseTest,       // 运行 Diff 解析测试
-    RepositoryServiceTest, // 运行 RepositoryService 测试
-    BranchServiceTest,   // 运行 BranchService 测试
-    SyncServiceTest,     // 运行 SyncService 测试
-    SettingServiceTest,  // 运行 SettingService 测试
-    FileChangeModelTest,  // 运行 FileChangeModel / DiffLineModel 测试
-    CommitHistoryModelTest, // 运行 CommitHistoryModel 测试
-    BranchListModelTest,   // 运行 BranchListModel / RepositoryListModel 测试
-    StashServiceTest,     // 运行 StashService 测试
-    StashListModelTest,   // 运行 StashListModel 测试
-    RemoteServiceTest,    // 运行 RemoteService 测试
-    AIServiceTest,        // 运行 AIService 测试
-    CommitMessageServiceTest, // 运行 CommitMessageService 测试
-    AuthServiceTest,      // 运行 AuthService 测试
-    CredentialStoreTest,  // 运行 CredentialStore 测试
-    PullRequestServiceTest, // 运行 PullRequestService 测试
-    PullRequestModelTest,   // 运行 PullRequestModel 测试
-    CodeReviewServiceTest,    // 运行 CodeReviewService 测试
-    ReviewFindingModelTest,   // 运行 ReviewFindingModel 测试
-    CliCommandParserTest,     // 运行 CliCommandParser 测试
-    GenerateCommitCommandTest, // 运行 GenerateCommitCommand 测试
-    ReviewCommandTest,         // 运行 ReviewCommand 测试
-    Cli,                   // CLI 模式（commit-message / review 子命令）
-    AllTests,            // 运行所有测试
-    Help                 // 显示帮助信息
+    DiffParseTest,           // 运行 Diff 解析测试
+    RepositoryServiceTest,   // 运行 RepositoryService 测试
+    BranchServiceTest,       // 运行 BranchService 测试
+    SyncServiceTest,         // 运行 SyncService 测试
+    SettingServiceTest,      // 运行 SettingService 测试
+    FileChangeModelTest,     // 运行 FileChangeModel / DiffLineModel 测试
+    CommitHistoryModelTest,  // 运行 CommitHistoryModel 测试
+    BranchListModelTest,     // 运行 BranchListModel / RepositoryListModel 测试
+    StashServiceTest,        // 运行 StashService 测试
+    StashListModelTest,      // 运行 StashListModel 测试
+    RemoteServiceTest,       // 运行 RemoteService 测试
+    AIServiceTest,           // 运行 AIService 测试
+    CommitMessageServiceTest,// 运行 CommitMessageService 测试
+    AuthServiceTest,         // 运行 AuthService 测试
+    CredentialStoreTest,     // 运行 CredentialStore 测试
+    PullRequestServiceTest,  // 运行 PullRequestService 测试
+    PullRequestModelTest,    // 运行 PullRequestModel 测试
+    CodeReviewServiceTest,   // 运行 CodeReviewService 测试
+    ReviewFindingModelTest,  // 运行 ReviewFindingModel 测试
+    CliCommandParserTest,    // 运行 CliCommandParser 测试
+    GenerateCommitCommandTest,// 运行 GenerateCommitCommand 测试
+    ReviewCommandTest,       // 运行 ReviewCommand 测试
+    AllTests,                // 运行所有测试
+    // ========================================================================
+    // [TEST_RUNMODES_END]
+    // ========================================================================
 };
 
 RunMode detectRunMode(const QStringList& arguments)
 {
     // =========================================================================
-    // CLI 子命令检测（必要的前置步骤）
-    //
-    // 注：二五计划阶段 7 将 CliMain.cpp 列为单独文件，意在构建独立的 CLI
-    // 可执行文件。但由于 Qt AUTOMOC 在多目标共享头文件时的 CMake 限制，
-    // 当前采用单一可执行文件方案：main.cpp 检测 CLI 子命令后委托给
-    // CliApplication 处理。main.cpp 的这一修改是实现 CLI 功能所需的最小改动。
+    // CLI 子命令检测（生产代码，勿删）
     // =========================================================================
     if (arguments.size() >= 2) {
         const QString firstArg = arguments.at(1);
@@ -109,6 +121,9 @@ RunMode detectRunMode(const QStringList& arguments)
         return RunMode::Help;
     }
 
+    // =========================================================================
+    // [TEST_DETECT_BEGIN] — 删除此区块可移除所有测试功能
+    // =========================================================================
     if (arguments.contains(QString::fromLatin1(RunAllTestsArgument))) {
         return RunMode::AllTests;
     }
@@ -147,22 +162,21 @@ RunMode detectRunMode(const QStringList& arguments)
     if (arguments.contains(QString::fromLatin1(RemoteServiceTestArgument))) {
         return RunMode::RemoteServiceTest;
     }
-
     if (arguments.contains(QString::fromLatin1(AuthServiceTestArgument))) {
         return RunMode::AuthServiceTest;
     }
-
     if (arguments.contains(QString::fromLatin1(CredentialStoreTestArgument))) {
         return RunMode::CredentialStoreTest;
     }
-
     if (arguments.contains(QString::fromLatin1(PullRequestServiceTestArgument))) {
         return RunMode::PullRequestServiceTest;
     }
-
     if (arguments.contains(QString::fromLatin1(PullRequestModelTestArgument))) {
         return RunMode::PullRequestModelTest;
     }
+    // =========================================================================
+    // [TEST_DETECT_END]
+    // =========================================================================
 
     return RunMode::Normal;
 }
@@ -180,6 +194,10 @@ void printHelp()
         << "  review            AI code review on staged or working tree changes\n"
         << "\n"
         << "Options:\n"
+        << "  --help                           Show this help message\n"
+        // ====================================================================
+        // [TEST_HELP_BEGIN] — 删除此区块可移除所有测试功能
+        // ====================================================================
         << "  --run-diffparsetest              Run the diff parse unit tests\n"
         << "  --run-gitcommandexecutortest     Run the Git command executor tests\n"
         << "  --run-repositoryservicetest      Run the RepositoryService tests\n"
@@ -204,12 +222,17 @@ void printHelp()
         << "  --run-generatecommitcommandtest   Run the GenerateCommitCommand tests\n"
         << "  --run-reviewcommandtest           Run the ReviewCommand tests\n"
         << "  --run-all-tests                  Run all test suites\n"
-        << "  --help                           Show this help message\n"
+        // ====================================================================
+        // [TEST_HELP_END]
+        // ====================================================================
         << "\n"
         << "Without any test options, RepoMind launches the graphical interface.\n";
 }
 
-// 模板函数：运行单个测试类，消除 9 个几乎相同的 runXxxTest() 函数
+// ============================================================================
+// [TEST_FUNCTIONS_BEGIN] — 删除此区块可移除所有测试功能
+// ============================================================================
+
 template<typename TestClass>
 int runSingleTest(const char* testName)
 {
@@ -231,7 +254,6 @@ int runSingleTest(const char* testName)
     return 0;
 }
 
-// 模板函数：在 runAllTests 中运行并报告单个测试
 template<typename TestClass>
 bool runAndReport(QTextStream& out, QTextStream& err, const char* name)
 {
@@ -269,7 +291,7 @@ int runAllTests()
     if (!runAndReport<StashServiceTest>(out, err, "StashServiceTest"))             ++failedCount;
     if (!runAndReport<StashListModelTest>(out, err, "StashListModelTest"))         ++failedCount;
     if (!runAndReport<RemoteServiceTest>(out, err, "RemoteServiceTest"))           ++failedCount;
-    if (!runAndReport<AIServiceTest>(out, err, "AIServiceTest"))                 ++failedCount;
+    if (!runAndReport<AIServiceTest>(out, err, "AIServiceTest"))                   ++failedCount;
     if (!runAndReport<CommitMessageServiceTest>(out, err, "CommitMessageServiceTest")) ++failedCount;
     if (!runAndReport<AuthServiceTest>(out, err, "AuthServiceTest"))               ++failedCount;
     if (!runAndReport<CredentialStoreTest>(out, err, "CredentialStoreTest"))       ++failedCount;
@@ -292,17 +314,15 @@ int runAllTests()
     return 1;
 }
 
+// ============================================================================
+// [TEST_FUNCTIONS_END]
+// ============================================================================
+
 } // anonymous namespace
 
 int main(int argc, char* argv[])
 {
-    // 在创建 QApplication 之前检查运行模式，
-    // 测试模式使用 QCoreApplication（无需 GUI 支持），
-    // 正常模式使用 QApplication（完整图形界面）。
-    const QStringList rawArguments = QCoreApplication::arguments();
-
-    // QCoreApplication::arguments() 在构造前调用时可能为空，
-    // 这里直接从 argv 构建参数列表
+    // 直接从 argv 构建参数列表（在 QCoreApplication 构造前使用）
     QStringList arguments;
     arguments.reserve(argc);
     for (int i = 0; i < argc; ++i) {
@@ -312,18 +332,31 @@ int main(int argc, char* argv[])
     const RunMode mode = detectRunMode(arguments);
 
     switch (mode) {
+
+    // =========================================================================
+    // Production modes（生产代码，勿删）
+    // =========================================================================
+
     case RunMode::Help: {
         QCoreApplication coreApp(argc, argv);
         printHelp();
         return 0;
     }
 
+    case RunMode::Cli: {
+        extern int cliMain(int argc, char* argv[]);
+        return cliMain(argc, argv);
+    }
+
+    // =========================================================================
+    // [TEST_SWITCH_BEGIN] — 删除此区块可移除所有测试功能
+    // =========================================================================
+
     case RunMode::AllTests: {
         QCoreApplication coreApp(argc, argv);
         return runAllTests();
     }
 
-    // 测试模式统一通过模板宏展开
 #define REPOMIND_RUN_TEST(TestClass, TestName) \
     case RunMode::TestClass: { \
         QCoreApplication coreApp(argc, argv); \
@@ -356,22 +389,18 @@ int main(int argc, char* argv[])
 
 #undef REPOMIND_RUN_TEST
 
-    case RunMode::Cli: {
-        // 委托给 CliMain.cpp 中定义的 CLI 入口函数
-        extern int cliMain(int argc, char* argv[]);
-        return cliMain(argc, argv);
-    }
+    // =========================================================================
+    // [TEST_SWITCH_END]
+    // =========================================================================
 
     case RunMode::Normal:
     default:
-        break; // 在 switch 之后处理
+        break;
     }
 
-    // Normal 模式：启动图形界面
+    // Production: 启动图形界面
     {
         QApplication qtApplication(argc, argv);
-
-        // 运行正常的图形界面应用
         Application application(qtApplication);
 
         const int exitCode = application.run();

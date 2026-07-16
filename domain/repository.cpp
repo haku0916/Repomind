@@ -6,8 +6,7 @@
 
 Repository::Repository()
     : m_provider(GitTypes::RemoteProvider::Unknown),
-    m_state(GitTypes::RepositoryState::Unknown),
-    m_favorite(false)
+    m_state(GitTypes::RepositoryState::Unknown)
 {
 }
 
@@ -132,16 +131,6 @@ QDateTime Repository::lastOpenedAt() const
 void Repository::setLastOpenedAt(const QDateTime& lastOpenedAt)
 {
     m_lastOpenedAt = lastOpenedAt;
-}
-
-bool Repository::isFavorite() const
-{
-    return m_favorite;
-}
-
-void Repository::setFavorite(bool favorite)
-{
-    m_favorite = favorite;
 }
 
 bool Repository::isValid() const

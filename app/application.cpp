@@ -497,19 +497,6 @@ void Application::connectMainWindowSignals()
         }
     });
 
-    QObject::connect(window, &MainWindow::favoriteRepositoryRequested, window,
-                     [this](const QModelIndex& index, bool favorite) {
-        RepositoryListModel* model = m_appContext ? m_appContext->repositoryListModel() : nullptr;
-        if (!model || !index.isValid()) {
-            return;
-        }
-
-        const Repository repository = model->repositoryAt(index.row());
-        if (!repository.localPath().isEmpty() && model->setFavorite(repository.localPath(), favorite)) {
-            m_appContext->saveRecentRepositories();
-        }
-    });
-
     QObject::connect(window, &MainWindow::fileChangeActivated, window, [this](const QModelIndex& index, bool staged) {
         if (!ensureCurrentRepository(QStringLiteral("Load diff"))) {
             return;

@@ -534,21 +534,19 @@ void MainWindow::setupCentralArea()
             if (srcIdx.isValid()) emit repositoryActivated(srcIdx);
         });
 
-        // Right-click context menu: Remove, Favorite
+        // Right-click context menu: Remove
         repoList->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(repoList, &QListView::customContextMenuRequested, this,
                 [this, proxyModel, repoList](const QPoint& pos) {
             const QModelIndex proxyIdx = repoList->indexAt(pos);
             if (!proxyIdx.isValid()) return;
             const QModelIndex srcIdx = proxyModel->mapToSource(proxyIdx);
-            const bool isFav = srcIdx.data(Qt::UserRole + 10).toBool();
 
             QMenu ctxMenu(this);
             QAction* openAct = ctxMenu.addAction(tr("Open"));
             QAction* cloneAct = ctxMenu.addAction(tr("Clone"));
             QAction* refreshAct = ctxMenu.addAction(tr("Refresh"));
             ctxMenu.addSeparator();
-            QAction* favAct = ctxMenu.addAction(isFav ? tr("Unfavorite") : tr("Favorite"));
             QAction* removeAct = ctxMenu.addAction(tr("Remove"));
 
             QAction* chosen = ctxMenu.exec(repoList->viewport()->mapToGlobal(pos));
@@ -560,8 +558,6 @@ void MainWindow::setupCentralArea()
                 emit refreshRequested();
             } else if (chosen == removeAct) {
                 emit removeRepositoryRequested(srcIdx);
-            } else if (chosen == favAct) {
-                emit favoriteRepositoryRequested(srcIdx, !isFav);
             }
         });
 
@@ -1029,9 +1025,6 @@ QWidget* MainWindow::createRepositorySidebar()
             this, &MainWindow::repositoryActivated);
     connect(m_repositorySidebar, &RepositorySidebar::removeRepositoryRequested,
             this, &MainWindow::removeRepositoryRequested);
-    connect(m_repositorySidebar, &RepositorySidebar::favoriteRepositoryRequested,
-            this, &MainWindow::favoriteRepositoryRequested);
-
     return m_repositorySidebar;
 }
 

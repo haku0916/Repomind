@@ -26,7 +26,6 @@ RepositorySidebar::RepositorySidebar(QWidget* parent)
     m_cloneAction(nullptr),
     m_refreshAction(nullptr),
     m_removeAction(nullptr),
-    m_favoriteAction(nullptr),
     m_proxyModel(new QSortFilterProxyModel(this)),
     m_emptyText(tr("No repositories")),
     m_busy(false)
@@ -175,15 +174,6 @@ void RepositorySidebar::showContextMenu(const QPoint& position)
     const bool hasRepository = m_contextProxyIndex.isValid();
 
     m_removeAction->setEnabled(hasRepository && !m_busy);
-    m_favoriteAction->setEnabled(hasRepository && !m_busy);
-
-    if (hasRepository) {
-        const QModelIndex sourceIndex = contextSourceIndex();
-        const bool favorite = sourceIndex.data(RepositoryListModel::FavoriteRole).toBool();
-        m_favoriteAction->setText(favorite ? tr("Unfavorite") : tr("Favorite"));
-    } else {
-        m_favoriteAction->setText(tr("Favorite"));
-    }
 
     m_contextMenu->exec(m_listView->viewport()->mapToGlobal(position));
 }
@@ -195,18 +185,6 @@ void RepositorySidebar::handleRemoveAction()
     if (sourceIndex.isValid()) {
         emit removeRepositoryRequested(sourceIndex);
     }
-}
-
-void RepositorySidebar::handleFavoriteAction()
-{
-    const QModelIndex sourceIndex = contextSourceIndex();
-
-    if (!sourceIndex.isValid()) {
-        return;
-    }
-
-    const bool favorite = sourceIndex.data(RepositoryListModel::FavoriteRole).toBool();
-    emit favoriteRepositoryRequested(sourceIndex, !favorite);
 }
 
 void RepositorySidebar::updateEmptyState()
@@ -226,7 +204,7 @@ void RepositorySidebar::setupUi()
 
     m_proxyModel->setFilterCaseSensitivity(Qt::CaseInsensitive);
     m_proxyModel->setFilterRole(RepositoryListModel::DisplayNameRole);
-    m_proxyModel->setDynamicSortFilter(true);
+    // 不使用 dynamicSortFilter，避免 dataChanged 信号被代理模型的全量重排吞掉
 
     auto* rootLayout = new QVBoxLayout(this);
     rootLayout->setContentsMargins(8, 8, 8, 8);
@@ -286,14 +264,12 @@ void RepositorySidebar::setupActions()
     m_cloneAction = new QAction(tr("Clone"), this);
     m_refreshAction = new QAction(tr("Refresh"), this);
     m_removeAction = new QAction(tr("Remove"), this);
-    m_favoriteAction = new QAction(tr("Favorite"), this);
 
     m_contextMenu = new QMenu(this);
     m_contextMenu->addAction(m_openAction);
     m_contextMenu->addAction(m_cloneAction);
     m_contextMenu->addAction(m_refreshAction);
     m_contextMenu->addSeparator();
-    m_contextMenu->addAction(m_favoriteAction);
     m_contextMenu->addAction(m_removeAction);
 
     // Bottom bar buttons: Add → open, Clone → clone
@@ -318,8 +294,6 @@ void RepositorySidebar::setupActions()
             this, &RepositorySidebar::refreshRequested);
     connect(m_removeAction, &QAction::triggered,
             this, &RepositorySidebar::handleRemoveAction);
-    connect(m_favoriteAction, &QAction::triggered,
-            this, &RepositorySidebar::handleFavoriteAction);
 
     connect(m_filterEdit, &QLineEdit::textChanged,
             this, &RepositorySidebar::handleFilterTextChanged);
@@ -369,7 +343,6 @@ void RepositorySidebar::updateBusyState()
     m_cloneAction->setEnabled(!m_busy);
     m_refreshAction->setEnabled(!m_busy);
     m_removeAction->setEnabled(!m_busy);
-    m_favoriteAction->setEnabled(!m_busy);
 
     QToolButton* addBtn = findChild<QToolButton*>(QStringLiteral("sidebarAddButton"));
     QToolButton* cloneBtn = findChild<QToolButton*>(QStringLiteral("sidebarCloneButton"));

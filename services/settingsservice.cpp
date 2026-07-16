@@ -334,7 +334,6 @@ void SettingsService::writeRepository(const Repository& repository)
     m_settings.setValue(QStringLiteral("provider"), GitTypes::toString(repository.provider()));
     m_settings.setValue(QStringLiteral("state"), GitTypes::toString(repository.state()));
     m_settings.setValue(QStringLiteral("lastOpenedAt"), repository.lastOpenedAt());
-    m_settings.setValue(QStringLiteral("favorite"), repository.isFavorite());
 }
 
 Repository SettingsService::readRepository() const
@@ -349,7 +348,6 @@ Repository SettingsService::readRepository() const
     repository.setRemoteName(m_settings.value(QStringLiteral("remoteName")).toString());
     repository.setRemoteUrl(m_settings.value(QStringLiteral("remoteUrl")).toString());
     repository.setLastOpenedAt(m_settings.value(QStringLiteral("lastOpenedAt")).toDateTime());
-    repository.setFavorite(m_settings.value(QStringLiteral("favorite"), false).toBool());
 
     const QString state = m_settings.value(QStringLiteral("state")).toString();
 
