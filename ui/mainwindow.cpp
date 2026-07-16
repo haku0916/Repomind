@@ -1,23 +1,31 @@
 #include "mainwindow.h"
-#include "branchespage.h"
 #include "changespage.h"
 #include "commitpanel.h"
 #include "ConflictPage.h"
 #include "diffviewer.h"
 #include "historypage.h"
 #include "repositorysidebar.h"
-#include "RemoteSettingsPage.h"
 #include "PullRequestsPage.h"
 #include "StashPage.h"
+#include "services/settingsservice.h"
 #include "TerminalWidget.h"
 
 #include <QAbstractItemModel>
 #include <QAction>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QScrollArea>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QInputDialog>
 #include <QKeySequence>
 #include <QLabel>
+#include <QLineEdit>
 #include <QList>
 #include <QListView>
 #include <QMenu>
@@ -25,18 +33,32 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSizePolicy>
+#include <QSortFilterProxyModel>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QTimer>
+#include <QToolButton>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTabBar>
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QWidgetAction>
 
 namespace {
-constexpr int SidebarWidth = 280;
-constexpr int HeaderHeight = 88;
+
+// Two-line header button: label on top, value below
+QPushButton* makeHeaderButton(const QString& label, const QString& value,
+                               const QString& objName, int width, QWidget* parent)
+{
+    auto* btn = new QPushButton(label + QStringLiteral("\n") + value, parent);
+    btn->setObjectName(objName);
+    btn->setFixedWidth(width);
+    btn->setFlat(true);
+    btn->setCursor(Qt::PointingHandCursor);
+    return btn;
+}
 
 QLabel* createSectionLabel(const QString& text)
 {
@@ -68,7 +90,6 @@ MainWindow::MainWindow(QWidget* parent)
     m_preferencesAction(nullptr),
     m_loginAction(nullptr),
     m_repositoryNameLabel(nullptr),
-    m_repositoryPathLabel(nullptr),
     m_repositoryBranchLabel(nullptr),
     m_statusLabel(nullptr),
     m_busyLabel(nullptr),
@@ -80,9 +101,7 @@ MainWindow::MainWindow(QWidget* parent)
     m_changesPage(nullptr),
     m_conflictPage(nullptr),
     m_historyPage(nullptr),
-    m_branchesPage(nullptr),
     m_stashPage(nullptr),
-    m_remoteSettingsPage(nullptr),
     m_pullRequestsPage(nullptr),
     m_fileChangeListView(nullptr),
     m_commitHistoryListView(nullptr),
@@ -90,7 +109,8 @@ MainWindow::MainWindow(QWidget* parent)
     m_commitDetailView(nullptr),
     m_commitMessageEdit(nullptr),
     m_commitButton(nullptr),
-    m_busy(false)
+    m_busy(false),
+    m_settingsService(nullptr)
 {
     setupUi();
 }
@@ -147,14 +167,14 @@ QAbstractItemModel* MainWindow::commitHistoryModel() const
     return m_historyPage->model();
 }
 
-void MainWindow::setBranchListModel(QAbstractItemModel* model)
+void MainWindow::setBranchModel(QAbstractItemModel* model)
 {
-    m_branchesPage->setModel(model);
+    m_branchModel = model;
 }
 
-QAbstractItemModel* MainWindow::branchListModel() const
+QAbstractItemModel* MainWindow::branchModel() const
 {
-    return m_branchesPage->model();
+    return m_branchModel;
 }
 
 void MainWindow::setStashListModel(QAbstractItemModel* model)
@@ -167,16 +187,14 @@ QAbstractItemModel* MainWindow::stashListModel() const
     return m_stashPage->model();
 }
 
-void MainWindow::setRemoteListModel(QAbstractItemModel* model)
+void MainWindow::setRemoteModel(QAbstractItemModel* model)
 {
-    if (m_remoteSettingsPage) {
-        m_remoteSettingsPage->setModel(model);
-    }
+    m_remoteModel = model;
 }
 
-QAbstractItemModel* MainWindow::remoteListModel() const
+QAbstractItemModel* MainWindow::remoteModel() const
 {
-    return m_remoteSettingsPage ? m_remoteSettingsPage->model() : nullptr;
+    return m_remoteModel;
 }
 
 void MainWindow::setTerminalModel(QAbstractItemModel* model)
@@ -215,11 +233,6 @@ PullRequestsPage* MainWindow::pullRequestsPage() const
 HistoryPage* MainWindow::historyPage() const
 {
     return m_historyPage;
-}
-
-BranchesPage* MainWindow::branchesPage() const
-{
-    return m_branchesPage;
 }
 
 // ========== 仓库信息 ==========
@@ -300,17 +313,29 @@ bool MainWindow::isBusy() const
 void MainWindow::setLoggedInUser(const QString& login)
 {
     if (login.isEmpty()) {
+        m_loginStatusLabel->setText(QString());
         m_loginStatusLabel->setVisible(false);
+        // Also update settings page status
+        auto* sl = findChild<QLabel*>(QStringLiteral("settingsLoginStatus"));
+        if (sl) sl->setText(tr("Not logged in"));
         return;
     }
     m_loginStatusLabel->setText(QStringLiteral("GitHub: %1").arg(login));
     m_loginStatusLabel->setStyleSheet(QStringLiteral("color: #2da44e; font-weight: bold; padding-right: 12px;"));
     m_loginStatusLabel->setVisible(true);
+    // Also update settings page status
+    auto* sl = findChild<QLabel*>(QStringLiteral("settingsLoginStatus"));
+    if (sl) sl->setText(tr("Logged in as: %1").arg(login));
 }
 
 void MainWindow::clearLoggedInUser()
 {
     m_loginStatusLabel->setVisible(false);
+}
+
+void MainWindow::setSettingsService(SettingsService* settings)
+{
+    m_settingsService = settings;
 }
 
 // ========== 内部槽 ==========
@@ -351,7 +376,6 @@ void MainWindow::setupUi()
     resize(1180, 760);
 
     setupActions();
-    setupToolBar();
     setupCentralArea();
     setupStatusBar();
     updateRepositoryHeader();
@@ -361,29 +385,29 @@ void MainWindow::setupUi()
 void MainWindow::setupActions()
 {
     m_openRepositoryAction = new QAction(
-        style()->standardIcon(QStyle::SP_DirOpenIcon), tr("Open"), this);
+        QIcon(QStringLiteral(":/icons/action_open.svg")), tr("Open"), this);
     m_openRepositoryAction->setShortcut(QKeySequence::Open);
 
     m_cloneRepositoryAction = new QAction(
-        style()->standardIcon(QStyle::SP_DriveNetIcon), tr("Clone"), this);
+        QIcon(QStringLiteral(":/icons/action_clone.svg")), tr("Clone"), this);
 
     m_refreshAction = new QAction(
-        style()->standardIcon(QStyle::SP_BrowserReload), tr("Refresh"), this);
+        QIcon(QStringLiteral(":/icons/action_refresh.svg")), tr("Refresh"), this);
     m_refreshAction->setShortcut(QKeySequence::Refresh);
 
     m_fetchAction = new QAction(
-        style()->standardIcon(QStyle::SP_ArrowDown), tr("Fetch"), this);
+        QIcon(QStringLiteral(":/icons/action_fetch.svg")), tr("Fetch"), this);
 
     m_pullAction = new QAction(
-        style()->standardIcon(QStyle::SP_ArrowDown), tr("Pull"), this);
+        QIcon(QStringLiteral(":/icons/action_pull.svg")), tr("Pull"), this);
 
     m_pushAction = new QAction(
-        style()->standardIcon(QStyle::SP_ArrowUp), tr("Push"), this);
+        QIcon(QStringLiteral(":/icons/action_push.svg")), tr("Push"), this);
 
     m_preferencesAction = new QAction(
-        style()->standardIcon(QStyle::SP_FileDialogDetailedView), tr("Preferences"), this);
+        QIcon(QStringLiteral(":/icons/action_preferences.svg")), tr("Preferences"), this);
     m_loginAction = new QAction(
-        style()->standardIcon(QStyle::SP_ComputerIcon), tr("GitHub Login"), this);
+        QIcon(QStringLiteral(":/icons/action_login.svg")), tr("GitHub Login"), this);
 
     connect(m_openRepositoryAction, &QAction::triggered,
             this, &MainWindow::openRepositoryRequested);
@@ -417,23 +441,9 @@ void MainWindow::setupActions()
 
     QMenu* gitHubMenu = menuBar()->addMenu(tr("GitHub"));
     gitHubMenu->addAction(m_loginAction);
-}
 
-void MainWindow::setupToolBar()
-{
-    QToolBar* toolBar = addToolBar(tr("Main"));
-    toolBar->setObjectName(QStringLiteral("mainToolBar"));
-    toolBar->setMovable(false);
-    toolBar->addAction(m_openRepositoryAction);
-    toolBar->addAction(m_cloneRepositoryAction);
-    toolBar->addSeparator();
-    toolBar->addAction(m_refreshAction);
-    toolBar->addSeparator();
-    toolBar->addAction(m_fetchAction);
-    toolBar->addAction(m_pullAction);
-    toolBar->addAction(m_pushAction);
-    toolBar->addSeparator();
-    toolBar->addAction(m_loginAction);
+    // Hide the traditional menu bar — actions are accessible via hamburger menu
+    menuBar()->setVisible(false);
 }
 
 void MainWindow::setupCentralArea()
@@ -443,50 +453,455 @@ void MainWindow::setupCentralArea()
     rootLayout->setContentsMargins(0, 0, 0, 0);
     rootLayout->setSpacing(0);
 
-    // 仓库标题头
-    auto* header = new QWidget(central);
-    header->setObjectName(QStringLiteral("repositoryHeader"));
-    header->setMinimumHeight(HeaderHeight);
+    // ===== GitHub Desktop-style Unified Top Bar (48px) =====
+    auto* topBar = new QWidget(central);
+    topBar->setObjectName(QStringLiteral("topHeaderBar"));
+    topBar->setFixedHeight(48);
 
-    auto* headerLayout = new QVBoxLayout(header);
-    headerLayout->setContentsMargins(16, 10, 16, 10);
-    headerLayout->setSpacing(4);
+    auto* topBarLayout = new QHBoxLayout(topBar);
+    topBarLayout->setContentsMargins(8, 4, 12, 4);
+    topBarLayout->setSpacing(6);
 
-    m_repositoryNameLabel = new QLabel(header);
-    m_repositoryNameLabel->setObjectName(QStringLiteral("repositoryNameLabel"));
+    // Hamburger menu button (replaces menubar)
+    // Merged repo button: repo name + hamburger menu (Open/Clone)
+    m_repositoryNameLabel = nullptr; // replaced by repoBtn below
+    auto* repoBtn = new QPushButton(topBar);
+    repoBtn->setObjectName(QStringLiteral("repoMenuButton"));
+    repoBtn->setText(tr("Repository\nNo repository"));
+    repoBtn->setFixedWidth(155);
+    repoBtn->setFlat(true);
+    QMenu* repoMenu = new QMenu(repoBtn);
+    repoBtn->setMenu(repoMenu);
 
-    m_repositoryPathLabel = new QLabel(header);
-    m_repositoryPathLabel->setObjectName(QStringLiteral("repositoryPathLabel"));
-    m_repositoryPathLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    connect(repoMenu, &QMenu::aboutToShow, this, [this, repoMenu]() {
+        repoMenu->clear();
+        QAbstractItemModel* repoModel = m_repositorySidebar
+            ? m_repositorySidebar->repositoryModel() : nullptr;
+        const int rowCount = repoModel ? repoModel->rowCount() : 0;
 
-    m_repositoryBranchLabel = new QLabel(header);
-    m_repositoryBranchLabel->setObjectName(QStringLiteral("repositoryBranchLabel"));
-    m_repositoryBranchLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        // Container: filter + header + list
+        auto* container = new QWidget;
+        auto* cl = new QVBoxLayout(container);
+        cl->setContentsMargins(6, 4, 6, 4);
+        cl->setSpacing(4);
 
-    headerLayout->addWidget(m_repositoryNameLabel);
-    headerLayout->addWidget(m_repositoryPathLabel);
-    headerLayout->addWidget(m_repositoryBranchLabel);
+        // Filter input
+        auto* filterEdit = new QLineEdit;
+        filterEdit->setPlaceholderText(tr("Filter repositories..."));
+        filterEdit->setClearButtonEnabled(true);
+        filterEdit->setObjectName(QStringLiteral("repoFilterEdit"));
+        cl->addWidget(filterEdit);
 
-    // 左右分割器
-    m_rootSplitter = new QSplitter(Qt::Horizontal, central);
-    m_rootSplitter->setChildrenCollapsible(false);
-    m_rootSplitter->addWidget(createRepositorySidebar());
+        // Section label + count
+        auto* headerLabel = new QLabel(tr("Recent Repositories"));
+        headerLabel->setObjectName(QStringLiteral("repoPopupHeader"));
+        cl->addWidget(headerLabel);
 
-    // 右侧内容区
-    auto* content = new QWidget(m_rootSplitter);
+        // Repository list with proxy for filtering
+        auto* repoList = new QListView;
+        repoList->setObjectName(QStringLiteral("repoPopupList"));
+        auto* proxyModel = new QSortFilterProxyModel(repoList);
+        if (repoModel) {
+            proxyModel->setSourceModel(repoModel);
+            proxyModel->setFilterCaseSensitivity(Qt::CaseInsensitive);
+            proxyModel->setFilterRole(Qt::DisplayRole);
+        }
+        repoList->setModel(proxyModel);
+        repoList->setEditTriggers(QListView::NoEditTriggers);
+        repoList->setSelectionMode(QListView::SingleSelection);
+        repoList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        repoList->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        repoList->setUniformItemSizes(true);
+        const int vis = qMin(qMax(rowCount, 1), 8);
+        repoList->setFixedHeight(vis * 28 + 4);
+        cl->addWidget(repoList);
+
+        connect(filterEdit, &QLineEdit::textChanged, proxyModel,
+                &QSortFilterProxyModel::setFilterFixedString);
+
+        auto* ca = new QWidgetAction(repoMenu);
+        ca->setDefaultWidget(container);
+        repoMenu->addAction(ca);
+
+        if (rowCount == 0) {
+            repoList->setVisible(false);
+        }
+
+        // Left-click → activate repository
+        connect(repoList, &QListView::clicked, this,
+                [this, proxyModel](const QModelIndex& proxyIdx) {
+            const QModelIndex srcIdx = proxyModel->mapToSource(proxyIdx);
+            if (srcIdx.isValid()) emit repositoryActivated(srcIdx);
+        });
+
+        // Right-click context menu: Remove, Favorite
+        repoList->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(repoList, &QListView::customContextMenuRequested, this,
+                [this, proxyModel, repoList](const QPoint& pos) {
+            const QModelIndex proxyIdx = repoList->indexAt(pos);
+            if (!proxyIdx.isValid()) return;
+            const QModelIndex srcIdx = proxyModel->mapToSource(proxyIdx);
+            const bool isFav = srcIdx.data(Qt::UserRole + 10).toBool();
+
+            QMenu ctxMenu(this);
+            QAction* openAct = ctxMenu.addAction(tr("Open"));
+            QAction* cloneAct = ctxMenu.addAction(tr("Clone"));
+            QAction* refreshAct = ctxMenu.addAction(tr("Refresh"));
+            ctxMenu.addSeparator();
+            QAction* favAct = ctxMenu.addAction(isFav ? tr("Unfavorite") : tr("Favorite"));
+            QAction* removeAct = ctxMenu.addAction(tr("Remove"));
+
+            QAction* chosen = ctxMenu.exec(repoList->viewport()->mapToGlobal(pos));
+            if (chosen == openAct) {
+                emit openRepositoryRequested();
+            } else if (chosen == cloneAct) {
+                emit cloneRepositoryRequested();
+            } else if (chosen == refreshAct) {
+                emit refreshRequested();
+            } else if (chosen == removeAct) {
+                emit removeRepositoryRequested(srcIdx);
+            } else if (chosen == favAct) {
+                emit favoriteRepositoryRequested(srcIdx, !isFav);
+            }
+        });
+
+        // Auto-focus filter
+        QTimer::singleShot(0, filterEdit, [filterEdit]() { filterEdit->setFocus(); });
+
+        // Bottom actions
+        repoMenu->addSeparator();
+        repoMenu->addAction(m_openRepositoryAction);
+        repoMenu->addAction(m_cloneRepositoryAction);
+    });
+
+    // Branch dropdown button
+    auto* branchBtn = new QPushButton(topBar);
+    branchBtn->setObjectName(QStringLiteral("branchDropdownButton"));
+    branchBtn->setText(QStringLiteral("Branch\n-"));
+    branchBtn->setFixedWidth(130);
+    branchBtn->setFlat(true);
+
+    m_repositoryBranchLabel = nullptr; // no longer a QLabel
+    QMenu* branchMenu = new QMenu(branchBtn);
+    branchBtn->setMenu(branchMenu);
+
+    // Build branch menu with scrollable QListView + action buttons
+    connect(branchMenu, &QMenu::aboutToShow, this, [this, branchMenu]() {
+        branchMenu->clear();
+        if (!m_branchModel || m_currentRepositoryPath.isEmpty()) {
+            branchMenu->addAction(tr("No repository"))->setEnabled(false);
+            return;
+        }
+
+        // Container widget: filter input + branch list
+        auto* container = new QWidget;
+        container->setObjectName(QStringLiteral("branchPopupContainer"));
+        auto* containerLayout = new QVBoxLayout(container);
+        containerLayout->setContentsMargins(6, 4, 6, 4);
+        containerLayout->setSpacing(4);
+
+        // Filter input
+        auto* filterEdit = new QLineEdit;
+        filterEdit->setPlaceholderText(tr("Filter branches..."));
+        filterEdit->setClearButtonEnabled(true);
+        filterEdit->setObjectName(QStringLiteral("branchFilterEdit"));
+        containerLayout->addWidget(filterEdit);
+
+        // Branch list with proxy model for filtering
+        auto* branchList = new QListView;
+        branchList->setObjectName(QStringLiteral("branchPopupList"));
+        auto* proxyModel = new QSortFilterProxyModel(branchList);
+        proxyModel->setSourceModel(m_branchModel);
+        proxyModel->setFilterCaseSensitivity(Qt::CaseInsensitive);
+        proxyModel->setFilterRole(Qt::DisplayRole);
+        branchList->setModel(proxyModel);
+        branchList->setEditTriggers(QListView::NoEditTriggers);
+        branchList->setSelectionMode(QListView::SingleSelection);
+        branchList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        branchList->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        branchList->setUniformItemSizes(true);
+
+        // Connect filter
+        connect(filterEdit, &QLineEdit::textChanged, proxyModel,
+                &QSortFilterProxyModel::setFilterFixedString);
+
+        // Fixed height: show ~8 branches, scroll beyond
+        const int rowCount = m_branchModel->rowCount();
+        const int visibleRows = qMin(rowCount, 8);
+        branchList->setFixedHeight(visibleRows * 28 + 4);
+        containerLayout->addWidget(branchList);
+
+        // Pre-select current branch (find in source, map to proxy)
+        for (int r = 0; r < proxyModel->rowCount(); ++r) {
+            const QModelIndex srcIdx = proxyModel->mapToSource(proxyModel->index(r, 0));
+            if (m_branchModel->data(srcIdx,
+                    static_cast<int>(Qt::UserRole + 2)).toBool()) {
+                branchList->setCurrentIndex(proxyModel->index(r, 0));
+                break;
+            }
+        }
+
+        auto* containerAction = new QWidgetAction(branchMenu);
+        containerAction->setDefaultWidget(container);
+        branchMenu->addAction(containerAction);
+
+        // Auto-focus the filter input when menu opens
+        QTimer::singleShot(0, filterEdit, [filterEdit]() {
+            filterEdit->setFocus();
+        });
+
+        // Left-click → checkout (map through proxy model)
+        connect(branchList, &QListView::clicked, this,
+                [this, branchList, proxyModel](const QModelIndex& proxyIdx) {
+            const QModelIndex srcIdx = proxyModel->mapToSource(proxyIdx);
+            const QString name = m_branchModel->data(srcIdx, Qt::DisplayRole).toString();
+            if (!name.isEmpty()) emit checkoutRequested(name);
+        });
+
+        // Right-click → context menu with branch operations (map through proxy)
+        branchList->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(branchList, &QListView::customContextMenuRequested,
+                this, [this, branchList, proxyModel](const QPoint& pos) {
+            const QModelIndex proxyIdx = branchList->indexAt(pos);
+            if (!proxyIdx.isValid()) return;
+            const QModelIndex srcIdx = proxyModel->mapToSource(proxyIdx);
+            const QString name = m_branchModel->data(srcIdx, Qt::DisplayRole).toString();
+            const bool isCurrent = m_branchModel->data(srcIdx,
+                static_cast<int>(Qt::UserRole + 2)).toBool();
+
+            QMenu ctxMenu(this);
+            QAction* checkoutAct = ctxMenu.addAction(tr("Checkout"));
+            checkoutAct->setEnabled(!isCurrent);
+            ctxMenu.addSeparator();
+            QAction* mergeAct = ctxMenu.addAction(tr("Merge into current branch..."));
+            QAction* rebaseAct = ctxMenu.addAction(tr("Rebase current branch onto..."));
+            ctxMenu.addSeparator();
+            QAction* deleteAct = ctxMenu.addAction(tr("Delete"));
+            deleteAct->setEnabled(!isCurrent);
+
+            QAction* chosen = ctxMenu.exec(branchList->viewport()->mapToGlobal(pos));
+            if (chosen == checkoutAct) {
+                emit checkoutRequested(name);
+            } else if (chosen == mergeAct) {
+                emit mergeRequested(name);
+            } else if (chosen == rebaseAct) {
+                emit rebaseRequested(name);
+            } else if (chosen == deleteAct) {
+                emit deleteBranchRequested(name);
+            }
+        });
+
+        // Separator + action buttons below the list
+        branchMenu->addSeparator();
+        QAction* createAct = branchMenu->addAction(tr("Create Branch..."));
+        connect(createAct, &QAction::triggered, this, [this]() {
+            bool ok;
+            const QString name = QInputDialog::getText(this, tr("Create Branch"),
+                tr("Branch name:"), QLineEdit::Normal, QString(), &ok);
+            if (ok && !name.trimmed().isEmpty())
+                emit createBranchRequested(name.trimmed());
+        });
+        QAction* mergeAct = branchMenu->addAction(tr("Merge into current branch..."));
+        connect(mergeAct, &QAction::triggered, this, [this]() {
+            emit mergeRequested(QString());
+        });
+        QAction* rebaseAct = branchMenu->addAction(tr("Rebase current branch onto..."));
+        connect(rebaseAct, &QAction::triggered, this, [this]() {
+            emit rebaseRequested(QString());
+        });
+    });
+
+    // Update button text when branch changes
+    connect(branchMenu, &QMenu::aboutToHide, this, [this, branchBtn]() {
+        if (!m_currentRepositoryBranch.isEmpty())
+            branchBtn->setText(tr("Branch\n%1").arg(m_currentRepositoryBranch));
+    });
+
+    topBarLayout->addWidget(repoBtn);
+    topBarLayout->addWidget(branchBtn);
+
+    // Remote dropdown button (scrollable QListView + context menu)
+    auto* remoteBtn = new QPushButton(topBar);
+    remoteBtn->setObjectName(QStringLiteral("remoteDropdownButton"));
+    remoteBtn->setText(tr("Remote\nremote"));
+    remoteBtn->setFixedWidth(110);
+    remoteBtn->setFlat(true);
+    QMenu* remoteMenu = new QMenu(remoteBtn);
+    remoteBtn->setMenu(remoteMenu);
+
+    connect(remoteMenu, &QMenu::aboutToShow, this, [this, remoteBtn, remoteMenu]() {
+        remoteMenu->clear();
+        if (!m_remoteModel || m_currentRepositoryPath.isEmpty()) {
+            remoteMenu->addAction(tr("No repository"))->setEnabled(false);
+            return;
+        }
+        const int rowCount = m_remoteModel->rowCount();
+        if (rowCount == 0) {
+            remoteMenu->addAction(tr("No remotes configured"))->setEnabled(false);
+        }
+
+        // Scrollable remote list
+        auto* container = new QWidget;
+        container->setObjectName(QStringLiteral("remotePopupContainer"));
+        auto* containerLayout = new QVBoxLayout(container);
+        containerLayout->setContentsMargins(6, 4, 6, 4);
+        containerLayout->setSpacing(4);
+
+        auto* remoteList = new QListView;
+        remoteList->setObjectName(QStringLiteral("remotePopupList"));
+        remoteList->setModel(m_remoteModel);
+        remoteList->setEditTriggers(QListView::NoEditTriggers);
+        remoteList->setSelectionMode(QListView::SingleSelection);
+        remoteList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        remoteList->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        remoteList->setUniformItemSizes(true);
+        const int visRows = qMin(qMax(rowCount, 1), 6);
+        remoteList->setFixedHeight(visRows * 28 + 4);
+        containerLayout->addWidget(remoteList);
+
+        auto* containerAction = new QWidgetAction(remoteMenu);
+        containerAction->setDefaultWidget(container);
+        remoteMenu->addAction(containerAction);
+
+        // Left-click → switch current remote (update button text)
+        connect(remoteList, &QListView::clicked, this, [remoteBtn](const QModelIndex& idx) {
+            const QString name = idx.data(Qt::DisplayRole).toString();
+            if (!name.isEmpty()) remoteBtn->setText(tr("Remote\n%1").arg(name));
+        });
+
+        // Right-click context menu: Rename, Change URL, Remove
+        remoteList->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(remoteList, &QListView::customContextMenuRequested,
+                this, [this, remoteList](const QPoint& pos) {
+            const QModelIndex idx = remoteList->indexAt(pos);
+            if (!idx.isValid()) return;
+            const QString name = m_remoteModel->data(idx, Qt::DisplayRole).toString();
+            const QString url = m_remoteModel->data(idx, static_cast<int>(Qt::UserRole + 2)).toString();
+
+            QMenu ctxMenu(this);
+            QAction* renameAct = ctxMenu.addAction(tr("Rename..."));
+            QAction* setUrlAct = ctxMenu.addAction(tr("Change URL..."));
+            ctxMenu.addSeparator();
+            QAction* removeAct = ctxMenu.addAction(tr("Remove"));
+
+            QAction* chosen = ctxMenu.exec(remoteList->viewport()->mapToGlobal(pos));
+            if (chosen == renameAct) {
+                bool ok;
+                const QString newName = QInputDialog::getText(this, tr("Rename Remote"),
+                    tr("New name for '%1':").arg(name), QLineEdit::Normal, name, &ok);
+                if (ok && !newName.trimmed().isEmpty() && newName.trimmed() != name)
+                    emit renameRemoteRequested(name, newName.trimmed());
+            } else if (chosen == setUrlAct) {
+                bool ok;
+                const QString newUrl = QInputDialog::getText(this, tr("Change Remote URL"),
+                    tr("New URL for '%1':").arg(name), QLineEdit::Normal, url, &ok);
+                if (ok && !newUrl.trimmed().isEmpty())
+                    emit setRemoteUrlRequested(name, newUrl.trimmed());
+            } else if (chosen == removeAct) {
+                emit removeRemoteRequested(name);
+            }
+        });
+
+        // Add Remote button at bottom
+        remoteMenu->addSeparator();
+        QAction* addAct = remoteMenu->addAction(tr("Add Remote..."));
+        connect(addAct, &QAction::triggered, this, [this]() {
+            QDialog dlg(this);
+            dlg.setWindowTitle(tr("Add Remote"));
+            dlg.setMinimumWidth(400);
+            auto* form = new QFormLayout(&dlg);
+            form->setContentsMargins(16, 12, 16, 12);
+            form->setSpacing(10);
+
+            auto* nameEdit = new QLineEdit(&dlg);
+            nameEdit->setPlaceholderText(tr("e.g. origin"));
+            nameEdit->setText(QStringLiteral("origin"));
+            form->addRow(tr("Name:"), nameEdit);
+
+            auto* urlEdit = new QLineEdit(&dlg);
+            urlEdit->setPlaceholderText(tr("e.g. https://github.com/user/repo.git"));
+            form->addRow(tr("URL:"), urlEdit);
+
+            auto* btnBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+            form->addRow(btnBox);
+            connect(btnBox, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+            connect(btnBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+
+            if (dlg.exec() == QDialog::Accepted) {
+                const QString name = nameEdit->text().trimmed();
+                const QString url = urlEdit->text().trimmed();
+                if (!name.isEmpty() && !url.isEmpty())
+                    emit addRemoteRequested(name, url);
+            }
+        });
+    });
+
+    // Update remote button text on open (default if none selected)
+    connect(remoteMenu, &QMenu::aboutToShow, this, [this, remoteBtn]() {
+        if (!m_remoteModel || m_remoteModel->rowCount() == 0) {
+            remoteBtn->setText(tr("Remote\nremote"));
+            return;
+        }
+        // Only set default if button still shows placeholder
+        if (remoteBtn->text() == tr("Remote\nremote")) {
+            const QString first = m_remoteModel->data(m_remoteModel->index(0, 0), Qt::DisplayRole).toString();
+            if (!first.isEmpty()) remoteBtn->setText(tr("Remote\n%1").arg(first));
+        }
+    });
+
+    // One-click Fetch button next to remote dropdown
+    auto* remoteFetchBtn = new QToolButton(topBar);
+    remoteFetchBtn->setDefaultAction(m_fetchAction);
+    remoteFetchBtn->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    remoteFetchBtn->setObjectName(QStringLiteral("remoteFetchButton"));
+
+    topBarLayout->addWidget(remoteBtn);
+    topBarLayout->addWidget(remoteFetchBtn);
+    topBarLayout->addStretch(1);
+
+    // Action buttons (reuse QActions from setupActions)
+    auto* fetchBtn = new QToolButton(topBar);
+    fetchBtn->setDefaultAction(m_fetchAction);
+    fetchBtn->setToolButtonStyle(Qt::ToolButtonIconOnly);
+
+    auto* pullBtn = new QToolButton(topBar);
+    pullBtn->setDefaultAction(m_pullAction);
+    pullBtn->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    pullBtn->setObjectName(QStringLiteral("topBarActionBtn"));
+
+    auto* pushBtn = new QToolButton(topBar);
+    pushBtn->setDefaultAction(m_pushAction);
+    pushBtn->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    pushBtn->setObjectName(QStringLiteral("topBarActionBtn"));
+
+    auto* refreshBtn = new QToolButton(topBar);
+    refreshBtn->setDefaultAction(m_refreshAction);
+    refreshBtn->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    refreshBtn->setObjectName(QStringLiteral("topBarActionBtn"));
+
+    fetchBtn->setObjectName(QStringLiteral("topBarActionBtn"));
+
+    topBarLayout->addWidget(fetchBtn);
+    topBarLayout->addWidget(pullBtn);
+    topBarLayout->addWidget(pushBtn);
+    topBarLayout->addWidget(refreshBtn);
+
+    // ===== Content area (full width, sidebar removed) =====
+    // Sidebar still created for its model, but not added to layout
+    createRepositorySidebar()->setVisible(false);
+
+    auto* content = new QWidget(central);
     auto* contentLayout = new QVBoxLayout(content);
-    contentLayout->setContentsMargins(12, 12, 12, 12);
-    contentLayout->setSpacing(10);
+    contentLayout->setContentsMargins(8, 8, 8, 8);
+    contentLayout->setSpacing(6);
 
     m_pageTabs = new QTabBar(content);
+    m_pageTabs->setObjectName(QStringLiteral("pageTabs"));
     m_pageTabs->setExpanding(false);
     m_pageTabs->addTab(tr("Changes"));
     m_pageTabs->addTab(tr("History"));
-    m_pageTabs->addTab(tr("Branches"));
     m_pageTabs->addTab(tr("Stashes"));
     m_pageTabs->addTab(tr("Conflicts"));
-    m_pageTabs->addTab(tr("Remotes"));
-    m_pageTabs->addTab(tr("Terminal"));
     m_pageTabs->addTab(tr("Pull Requests"));
     m_pageTabs->addTab(tr("Settings"));
 
@@ -499,19 +914,11 @@ void MainWindow::setupCentralArea()
     m_historyPage = new HistoryPage(m_pageStack);
     m_pageStack->addWidget(m_historyPage);
 
-    m_branchesPage = new BranchesPage(m_pageStack);
-    m_pageStack->addWidget(m_branchesPage);
-
     m_stashPage = new StashPage(m_pageStack);
     m_pageStack->addWidget(m_stashPage);
     m_conflictPage = new ConflictPage(m_pageStack);
     m_pageStack->addWidget(m_conflictPage);
 
-    m_remoteSettingsPage = new RemoteSettingsPage(m_pageStack);
-    m_pageStack->addWidget(m_remoteSettingsPage);
-
-    m_terminalWidget = new TerminalWidget(m_pageStack);
-    m_pageStack->addWidget(m_terminalWidget);
     m_pullRequestsPage = new PullRequestsPage(m_pageStack);
     m_pageStack->addWidget(m_pullRequestsPage);
 
@@ -528,14 +935,23 @@ void MainWindow::setupCentralArea()
     contentLayout->addWidget(m_pageTabs);
     contentLayout->addWidget(m_pageStack, 1);
 
-    m_rootSplitter->addWidget(content);
-    m_rootSplitter->setStretchFactor(0, 0);
-    m_rootSplitter->setStretchFactor(1, 1);
-    m_rootSplitter->setSizes(QList<int>() << SidebarWidth << 900);
+    // Terminal panel — fixed on the right side
+    m_terminalWidget = new TerminalWidget(central);
+    m_terminalWidget->setObjectName(QStringLiteral("rightTerminalPanel"));
+    m_terminalWidget->setMinimumWidth(200);
+    m_terminalWidget->setMaximumWidth(500);
 
-    rootLayout->addWidget(header);
+    auto* bodySplitter = new QSplitter(Qt::Horizontal, central);
+    bodySplitter->setChildrenCollapsible(false);
+    bodySplitter->addWidget(content);
+    bodySplitter->addWidget(m_terminalWidget);
+    bodySplitter->setStretchFactor(0, 1);
+    bodySplitter->setStretchFactor(1, 0);
+    bodySplitter->setSizes(QList<int>() << 900 << 300);
+
+    rootLayout->addWidget(topBar);
     rootLayout->addWidget(createSeparator());
-    rootLayout->addWidget(m_rootSplitter, 1);
+    rootLayout->addWidget(bodySplitter, 1);
 
     setCentralWidget(central);
 
@@ -565,16 +981,6 @@ void MainWindow::setupCentralArea()
     connect(m_historyPage, &HistoryPage::commitSelected,
             this, &MainWindow::commitActivated);
 
-    // BranchesPage → MainWindow
-    connect(m_branchesPage, &BranchesPage::createBranchRequested,
-            this, &MainWindow::createBranchRequested);
-    connect(m_branchesPage, &BranchesPage::deleteBranchRequested,
-            this, &MainWindow::deleteBranchRequested);
-    connect(m_branchesPage, &BranchesPage::checkoutRequested,
-            this, &MainWindow::checkoutRequested);
-    connect(m_branchesPage, &BranchesPage::mergeRequested,
-            this, &MainWindow::mergeRequested);
-
     // StashPage → MainWindow
     connect(m_stashPage, &StashPage::saveStashRequested,
             this, &MainWindow::saveStashRequested);
@@ -586,20 +992,6 @@ void MainWindow::setupCentralArea()
             this, &MainWindow::showStashDiffRequested);
     connect(m_stashPage, &StashPage::refreshRequested,
             this, &MainWindow::refreshRequested);
-
-    // RemoteSettingsPage → MainWindow
-    connect(m_remoteSettingsPage, &RemoteSettingsPage::addRequested,
-            this, &MainWindow::addRemoteRequested);
-    connect(m_remoteSettingsPage, &RemoteSettingsPage::removeRequested,
-            this, &MainWindow::removeRemoteRequested);
-    connect(m_remoteSettingsPage, &RemoteSettingsPage::renameRequested,
-            this, &MainWindow::renameRemoteRequested);
-    connect(m_remoteSettingsPage, &RemoteSettingsPage::setUrlRequested,
-            this, &MainWindow::setRemoteUrlRequested);
-
-    // BranchesPage → MainWindow (Rebase)
-    connect(m_branchesPage, &BranchesPage::rebaseRequested,
-            this, &MainWindow::rebaseRequested);
 
     // PullRequestsPage → MainWindow
     connect(m_pullRequestsPage, &PullRequestsPage::createPullRequestRequested,
@@ -624,8 +1016,8 @@ QWidget* MainWindow::createRepositorySidebar()
 {
     m_repositorySidebar = new RepositorySidebar(this);
     m_repositorySidebar->setObjectName(QStringLiteral("repositorySidebar"));
-    m_repositorySidebar->setMinimumWidth(220);
-    m_repositorySidebar->setMaximumWidth(360);
+    m_repositorySidebar->setMinimumWidth(180);
+    m_repositorySidebar->setMaximumWidth(300);
 
     connect(m_repositorySidebar, &RepositorySidebar::openRepositoryRequested,
             m_openRepositoryAction, &QAction::trigger);
@@ -645,21 +1037,133 @@ QWidget* MainWindow::createRepositorySidebar()
 
 QWidget* MainWindow::createSettingsPage()
 {
-    auto* page = new QWidget(this);
+    auto* scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+
+    auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(8);
+    layout->setContentsMargins(16, 12, 16, 12);
+    layout->setSpacing(16);
 
-    auto* label = createSectionLabel(tr("Settings"));
-    auto* infoLabel = new QLabel(
-        tr("Use File → Preferences to configure Git identity, default paths, and AI settings."), page);
-    infoLabel->setWordWrap(true);
+    // ===== Git Identity =====
+    auto* gitGroup = new QGroupBox(tr("Git Identity"));
+    auto* gitForm = new QFormLayout(gitGroup);
+    gitForm->setSpacing(8);
 
-    layout->addWidget(label);
-    layout->addWidget(infoLabel);
+    auto* userNameEdit = new QLineEdit;
+    userNameEdit->setPlaceholderText(tr("e.g. Zhang San"));
+    gitForm->addRow(tr("User Name:"), userNameEdit);
+
+    auto* userEmailEdit = new QLineEdit;
+    userEmailEdit->setPlaceholderText(tr("e.g. zhangsan@example.com"));
+    gitForm->addRow(tr("Email:"), userEmailEdit);
+
+    layout->addWidget(gitGroup);
+
+    // ===== Default Path =====
+    auto* pathGroup = new QGroupBox(tr("Default Path"));
+    auto* pathForm = new QFormLayout(pathGroup);
+    pathForm->setSpacing(8);
+
+    auto* pathLayout = new QHBoxLayout;
+    auto* defaultPathEdit = new QLineEdit;
+    defaultPathEdit->setPlaceholderText(tr("Default directory for cloning repositories"));
+    auto* browseBtn = new QPushButton(tr("Browse..."));
+    browseBtn->setFixedWidth(90);
+    pathLayout->addWidget(defaultPathEdit, 1);
+    pathLayout->addWidget(browseBtn);
+    pathForm->addRow(tr("Clone Path:"), pathLayout);
+
+    connect(browseBtn, &QPushButton::clicked, this, [defaultPathEdit, this]() {
+        const QString dir = QFileDialog::getExistingDirectory(
+            this, tr("Select Default Clone Path"), defaultPathEdit->text());
+        if (!dir.isEmpty()) defaultPathEdit->setText(dir);
+    });
+
+    layout->addWidget(pathGroup);
+
+    // ===== AI Configuration =====
+    auto* aiGroup = new QGroupBox(tr("AI Configuration"));
+    auto* aiForm = new QFormLayout(aiGroup);
+    aiForm->setSpacing(8);
+
+    auto* aiProviderCombo = new QComboBox;
+    aiProviderCombo->setEditable(true);
+    aiProviderCombo->addItem(QStringLiteral("OpenAI"),           QStringLiteral("openai"));
+    aiProviderCombo->addItem(QStringLiteral("Anthropic"),        QStringLiteral("anthropic"));
+    aiProviderCombo->addItem(QStringLiteral("Azure OpenAI"),     QStringLiteral("azure"));
+    aiProviderCombo->addItem(QStringLiteral("Google Gemini"),    QStringLiteral("gemini"));
+    aiProviderCombo->addItem(QStringLiteral("DeepSeek"),         QStringLiteral("deepseek"));
+    aiProviderCombo->addItem(QStringLiteral("Moonshot (Kimi)"),  QStringLiteral("moonshot"));
+    aiProviderCombo->addItem(QStringLiteral("Zhipu (GLM)"),      QStringLiteral("zhipu"));
+    aiProviderCombo->addItem(QStringLiteral("Qwen (Tongyi)"),    QStringLiteral("qwen"));
+    aiProviderCombo->addItem(QStringLiteral("Ollama (Local)"),   QStringLiteral("ollama"));
+    aiProviderCombo->addItem(QStringLiteral("Custom / Other"),   QStringLiteral("custom"));
+    aiForm->addRow(tr("Provider:"), aiProviderCombo);
+
+    auto* aiApiKeyEdit = new QLineEdit;
+    aiApiKeyEdit->setEchoMode(QLineEdit::Password);
+    aiApiKeyEdit->setPlaceholderText(tr("API key (e.g. sk-...)"));
+    aiForm->addRow(tr("API Key:"), aiApiKeyEdit);
+
+    auto* aiModelEdit = new QLineEdit;
+    aiModelEdit->setPlaceholderText(tr("Model name (e.g. gpt-4o)"));
+    aiForm->addRow(tr("Model:"), aiModelEdit);
+
+    layout->addWidget(aiGroup);
+
+    // ===== Account =====
+    auto* acctGroup = new QGroupBox(tr("Code Hosting Account"));
+    auto* acctLayout = new QVBoxLayout(acctGroup);
+    acctLayout->setSpacing(8);
+
+    auto* loginStatusLabel = new QLabel(tr("Not logged in"));
+    loginStatusLabel->setObjectName(QStringLiteral("settingsLoginStatus"));
+    acctLayout->addWidget(loginStatusLabel);
+
+    auto* loginBtn = new QPushButton(tr("GitHub / Gitee / GitLab Login..."));
+    loginBtn->setObjectName(QStringLiteral("settingsLoginButton"));
+    connect(loginBtn, &QPushButton::clicked, this, &MainWindow::loginRequested);
+    acctLayout->addWidget(loginBtn);
+
+    layout->addWidget(acctGroup);
+
+    // ===== Save Button =====
+    auto* saveBtn = new QPushButton(tr("Save Settings"));
+    saveBtn->setObjectName(QStringLiteral("settingsSaveButton"));
+    layout->addWidget(saveBtn);
+
+    // Connect save: read all fields and write to SettingsService
+    connect(saveBtn, &QPushButton::clicked, this, [=]() {
+        if (!m_settingsService) return;
+        m_settingsService->setValue(QStringLiteral("git/userName"), userNameEdit->text().trimmed());
+        m_settingsService->setValue(QStringLiteral("git/userEmail"), userEmailEdit->text().trimmed());
+        m_settingsService->setDefaultClonePath(defaultPathEdit->text().trimmed());
+        m_settingsService->setAIProvider(aiProviderCombo->currentData().toString().isEmpty()
+            ? aiProviderCombo->currentText().trimmed()
+            : aiProviderCombo->currentData().toString());
+        m_settingsService->setAIApiKey(aiApiKeyEdit->text().trimmed());
+        m_settingsService->setAIModel(aiModelEdit->text().trimmed());
+        m_settingsService->sync();
+        setStatusMessage(tr("Settings saved."), 3000);
+    });
+
+    // Populate fields from existing settings
+    if (m_settingsService) {
+        userNameEdit->setText(m_settingsService->value(QStringLiteral("git/userName")).toString());
+        userEmailEdit->setText(m_settingsService->value(QStringLiteral("git/userEmail")).toString());
+        defaultPathEdit->setText(m_settingsService->defaultClonePath());
+        const int idx = aiProviderCombo->findData(m_settingsService->aiProvider());
+        if (idx >= 0) aiProviderCombo->setCurrentIndex(idx);
+        else aiProviderCombo->setEditText(m_settingsService->aiProvider());
+        aiApiKeyEdit->setText(m_settingsService->aiApiKey());
+        aiModelEdit->setText(m_settingsService->aiModel());
+    }
+
     layout->addStretch(1);
-
-    return page;
+    scroll->setWidget(page);
+    return scroll;
 }
 
 // ========== 内部辅助 ==========
@@ -673,18 +1177,22 @@ void MainWindow::updateRepositoryHeader()
                              ? m_currentRepositoryName
                              : tr("No repository selected");
 
-    const QString path = !m_currentRepositoryPath.isEmpty()
-                             ? m_currentRepositoryPath
-                             : tr("Open or clone a repository to begin.");
     const QString branch = hasRepository
-                               ? tr("Branch: %1").arg(m_currentRepositoryBranch.isEmpty()
-                                                         ? tr("detached HEAD")
-                                                         : m_currentRepositoryBranch)
-                               : tr("Branch: -");
+                               ? m_currentRepositoryBranch.isEmpty()
+                                     ? tr("detached HEAD") : m_currentRepositoryBranch
+                               : QStringLiteral("-");
 
-    m_repositoryNameLabel->setText(name);
-    m_repositoryPathLabel->setText(path);
-    m_repositoryBranchLabel->setText(branch);
+    auto* repoBtn = findChild<QPushButton*>(QStringLiteral("repoMenuButton"));
+    if (repoBtn) {
+        repoBtn->setText(tr("Repository\n%1").arg(name));
+        repoBtn->setToolTip(m_currentRepositoryPath);
+    }
+
+    // Update branch dropdown button text
+    auto* branchBtn = findChild<QPushButton*>(QStringLiteral("branchDropdownButton"));
+    if (branchBtn)
+        branchBtn->setText(tr("Branch\n%1").arg(branch));
+
     m_refreshAction->setEnabled(hasRepository && !m_busy);
     m_fetchAction->setEnabled(hasRepository && !m_busy);
     m_pullAction->setEnabled(hasRepository && !m_busy);

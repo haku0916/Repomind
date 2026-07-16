@@ -21,11 +21,10 @@ class RepositorySidebar;
 class ChangesPage;
 class ConflictPage;
 class HistoryPage;
-class BranchesPage;
 class StashPage;
-class RemoteSettingsPage;
 class TerminalWidget;
 class PullRequestsPage;
+class SettingsService;
 
 class MainWindow : public QMainWindow
 {
@@ -36,12 +35,9 @@ public:
     enum Page {
         ChangesPageIdx = 0,
         HistoryPageIdx,
-        BranchesPageIdx,
         StashesPageIdx,
         ConflictPageIdx,
-        RemotesPageIdx,
-        TerminalPageIdx,
-        SettingsPageIdx,  // = 7
+        SettingsPageIdx,
         PullRequestsPageIdx
     };
     Q_ENUM(Page)
@@ -67,9 +63,9 @@ public:
     void setCommitHistoryModel(QAbstractItemModel* model);
     QAbstractItemModel* commitHistoryModel() const;
 
-    // 设置分支列表模型
-    void setBranchListModel(QAbstractItemModel* model);
-    QAbstractItemModel* branchListModel() const;
+    // 设置分支列表模型（供顶栏分支下拉菜单使用）
+    void setBranchModel(QAbstractItemModel* model);
+    QAbstractItemModel* branchModel() const;
 
     // 设置 stash 列表模型
     void setStashListModel(QAbstractItemModel* model);
@@ -79,9 +75,9 @@ public:
     ChangesPage* changesPage() const;
     ConflictPage* conflictPage() const;
 
-    // 设置 remote 列表模型
-    void setRemoteListModel(QAbstractItemModel* model);
-    QAbstractItemModel* remoteListModel() const;
+    // 设置远程仓库列表模型（供顶栏远程下拉菜单使用）
+    void setRemoteModel(QAbstractItemModel* model);
+    QAbstractItemModel* remoteModel() const;
 
     // 设置终端输出模型
     void setTerminalModel(QAbstractItemModel* model);
@@ -91,9 +87,8 @@ public:
 
     // 返回 PullRequestsPage 供 Application 层使用
     PullRequestsPage* pullRequestsPage() const;
-    // 获取 HistoryPage / BranchesPage（供 Application 绑定模型）/ 供 Application 接入右键菜单
-    HistoryPage* historyPage() const; 
-    BranchesPage* branchesPage() const;
+    // 获取 HistoryPage（供 Application 绑定模型 / 接入右键菜单）
+    HistoryPage* historyPage() const;
 
     // -- 仓库信息 --
 
@@ -115,6 +110,9 @@ public:
     // 设置登录状态用户显示
     void setLoggedInUser(const QString& login);
     void clearLoggedInUser();
+
+    // 设置配置服务（供设置页面使用）
+    void setSettingsService(SettingsService* settings);
     void clearCommitMessage();
     void setCommitDetail(const QString& detail);
 
@@ -137,7 +135,7 @@ signals:
     void removeRepositoryRequested(const QModelIndex& index);
     void favoriteRepositoryRequested(const QModelIndex& index, bool favorite);
 
-    // 分支操作（从 BranchesPage 转发）
+    // 分支操作（由顶栏分支下拉菜单发起）
     void createBranchRequested(const QString& name);
     void deleteBranchRequested(const QString& name);
     void checkoutRequested(const QString& name);
@@ -185,7 +183,6 @@ private slots:
 private:
     void setupUi();
     void setupActions();
-    void setupToolBar();
     void setupCentralArea();
     void setupStatusBar();
 
@@ -209,7 +206,6 @@ private:
 
     // 标题区
     QLabel* m_repositoryNameLabel;
-    QLabel* m_repositoryPathLabel;
     QLabel* m_repositoryBranchLabel;
 
     // 状态栏
@@ -231,9 +227,7 @@ private:
     ChangesPage* m_changesPage;
     ConflictPage* m_conflictPage;
     HistoryPage* m_historyPage;
-    BranchesPage* m_branchesPage;
     StashPage* m_stashPage;
-    RemoteSettingsPage* m_remoteSettingsPage;
     TerminalWidget* m_terminalWidget;
     PullRequestsPage* m_pullRequestsPage;
 
@@ -250,6 +244,15 @@ private:
     QString m_currentRepositoryPath;
     QString m_currentRepositoryBranch;
     bool m_busy;
+
+    // 分支模型（供顶栏下拉菜单使用）
+    QAbstractItemModel* m_branchModel;
+
+    // 配置服务（供设置页面使用）
+    SettingsService* m_settingsService;
+
+    // 远程仓库模型（供顶栏远程下拉菜单使用）
+    QAbstractItemModel* m_remoteModel;
 };
 
 #endif // MAINWINDOW_H

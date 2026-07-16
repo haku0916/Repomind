@@ -31,8 +31,10 @@ public:
     // 设置空数据提示文本
     void setPlaceholderText(const QString& text);
 
-private:
+    // 刷新视图状态（强制刷新 QTableView 可见性）
     void updateViewState();
+
+private:
 
     QLabel* m_placeholderLabel;
     QTableView* m_tableView;

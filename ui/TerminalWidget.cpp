@@ -75,7 +75,7 @@ void TerminalWidget::setupUi()
     // 标题行
     auto* headerLayout = new QHBoxLayout;
     auto* titleLabel = new QLabel(tr("Command Terminal"), this);
-    titleLabel->setStyleSheet(QStringLiteral("font-weight: bold; font-size: 14px;"));
+    titleLabel->setObjectName(QStringLiteral("terminalTitleLabel"));
     m_clearButton = new QPushButton(tr("Clear"), this);
     m_clearButton->setFixedWidth(60);
     headerLayout->addWidget(titleLabel, 1);
@@ -85,30 +85,30 @@ void TerminalWidget::setupUi()
     m_outputView = new QPlainTextEdit(this);
     m_outputView->setReadOnly(true);
     m_outputView->setUndoRedoEnabled(false);
-    m_outputView->setFont(QFont(QStringLiteral("Consolas"), 10));
+    m_outputView->setFont(QFont(QStringLiteral("Cascadia Code,Consolas,SF Mono,Menlo,DejaVu Sans Mono,monospace"), 10));
     m_outputView->setStyleSheet(QStringLiteral(
-        "QPlainTextEdit { background: #0F0E17; color: #E0E0E0; border: 1px solid #333; }"));
+        "QPlainTextEdit { background: #0D1117; color: #ADBAC7; border: 1px solid #444C56; }"));
 
     // 输入区
     auto* inputLayout = new QHBoxLayout;
     inputLayout->setContentsMargins(0, 0, 0, 0);
 
     auto* promptLabel = new QLabel(QStringLiteral(">"), this);
-    promptLabel->setFont(QFont(QStringLiteral("Consolas"), 11));
-    promptLabel->setStyleSheet(QStringLiteral("color: #60A5FA; font-weight: bold;"));
+    promptLabel->setFont(QFont(QStringLiteral("Cascadia Code,Consolas,SF Mono,Menlo,DejaVu Sans Mono,monospace"), 11));
+    promptLabel->setStyleSheet(QStringLiteral("color: #539BF5; font-weight: bold;"));
 
     m_inputEdit = new QLineEdit(this);
     m_inputEdit->setPlaceholderText(tr("Enter git command (e.g. git log --oneline)"));
-    m_inputEdit->setFont(QFont(QStringLiteral("Consolas"), 10));
+    m_inputEdit->setFont(QFont(QStringLiteral("Cascadia Code,Consolas,SF Mono,Menlo,DejaVu Sans Mono,monospace"), 10));
     m_inputEdit->setStyleSheet(QStringLiteral(
-        "QLineEdit { background: #1A192A; color: #E0E0E0; border: 1px solid #333; padding: 4px; }"));
+        "QLineEdit { background: #161B22; color: #ADBAC7; border: 1px solid #444C56; padding: 4px; }"));
 
     m_executeButton = new QPushButton(tr("Execute"), this);
     m_executeButton->setFixedWidth(80);
     m_executeButton->setStyleSheet(QStringLiteral(
-        "QPushButton { background: #4F46E5; color: white; padding: 4px 12px; border-radius: 4px; }"
-        "QPushButton:hover { background: #6366F1; }"
-        "QPushButton:pressed { background: #4338CA; }"));
+        "QPushButton { background: #2DA44E; color: white; padding: 4px 12px; border-radius: 4px; }"
+        "QPushButton:hover { background: #347D39; }"
+        "QPushButton:pressed { background: #2B8A3E; }"));
 
     inputLayout->addWidget(promptLabel);
     inputLayout->addWidget(m_inputEdit, 1);

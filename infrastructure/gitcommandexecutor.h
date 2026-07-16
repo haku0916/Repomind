@@ -90,7 +90,8 @@ public:
                          bool cached = false) const;
 
     Result<QString> commitDiff(const QString& repositoryPath,
-                               const QString& commitHash) const;
+                               const QString& commitHash,
+                               const QString& filePath = QString()) const;
 
     // 获取提交历史文本输出
     Result<QString> log(const QString& repositoryPath,

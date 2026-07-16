@@ -17,9 +17,11 @@
 #include "controllers/synccontroller.h"
 #include "models/TerminalOutputModel.h"
 #include "domain/commit.h"
+#include "domain/diff.h"
 #include "domain/filechange.h"
 #include "domain/repository.h"
 #include "infrastructure/logger.h"
+#include "theme/ThemeManager.h"
 #include "models/branchlistmodel.h"
 #include "models/commithistorymodel.h"
 #include "models/ConflictFileModel.h"
@@ -39,6 +41,8 @@
 #include "ui/clonedialog.h"
 #include "ui/commitpanel.h"
 #include "ui/ConflictPage.h"
+#include "ui/diffviewer.h"
+#include "models/difflinemodel.h"
 #include "ui/LoginDialog.h"
 #include "ui/ConflictResolver.h"
 #include "ui/historypage.h"
@@ -53,6 +57,7 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QInputDialog>
 #include <QLineEdit>
@@ -163,6 +168,10 @@ Result<void> Application::initialize()
     }
 
     configureApplicationMetadata();
+
+    // Initialize theme system (Light theme by default)
+    ThemeManager::instance()->initialize(ThemeManager::Light);
+
     initializeLogger();
     initializeAppContext();
     initializeMainWindow();
@@ -322,6 +331,11 @@ void Application::initializeMainWindow()
         m_appContext->setMainWindow(m_mainWindow.get());
     }
 
+    // Pass SettingsService to MainWindow for inline settings page
+    if (m_appContext && m_appContext->settingsService()) {
+        m_mainWindow->setSettingsService(m_appContext->settingsService());
+    }
+
     bindMainWindowModels();
     connectMainWindowSignals();
     connectControllerSignals();
@@ -348,9 +362,9 @@ void Application::bindMainWindowModels()
     m_mainWindow->setFileChangeModel(m_appContext->fileChangeModel());
     m_mainWindow->setDiffLineModel(m_appContext->diffLineModel());
     m_mainWindow->setCommitHistoryModel(m_appContext->commitHistoryModel());
-    m_mainWindow->setBranchListModel(m_appContext->branchListModel());
+    m_mainWindow->setBranchModel(m_appContext->branchListModel());
     m_mainWindow->setStashListModel(m_appContext->stashListModel());
-    m_mainWindow->setRemoteListModel(m_appContext->remoteListModel());
+    m_mainWindow->setRemoteModel(m_appContext->remoteListModel());
     m_mainWindow->setTerminalModel(m_appContext->terminalOutputModel());
     m_mainWindow->setPullRequestModel(m_appContext->pullRequestModel());
 
@@ -416,38 +430,9 @@ void Application::connectMainWindowSignals()
         m_appContext->repositoryController()->cloneRepository(dialog.url(), dialog.targetPath());
     });
 
-    // ---- 偏好设置 ----
+    // ---- 偏好设置 → 切换到内嵌设置页面 ----
     QObject::connect(window, &MainWindow::preferencesRequested, window, [this]() {
-        SettingsService* settings = m_appContext ? m_appContext->settingsService() : nullptr;
-
-        PreferencesDialog dialog(m_mainWindow.get());
-
-        // 预填当前设置
-        if (settings) {
-            dialog.setDefaultRepositoryPath(settings->defaultClonePath());
-            dialog.setAIProvider(settings->aiProvider());
-            dialog.setAIApiKey(settings->aiApiKey());
-            dialog.setAIModel(settings->aiModel());
-        }
-
-        if (dialog.exec() != QDialog::Accepted) {
-            return;
-        }
-
-        // 保存设置
-        if (settings) {
-            settings->setDefaultClonePath(dialog.defaultRepositoryPath());
-            settings->setAIProvider(dialog.aiProvider());
-            settings->setAIApiKey(dialog.aiApiKey());
-            settings->setAIModel(dialog.aiModel());
-
-            // 同步 AI 配置到 AIService
-            if (m_appContext->aiService()) {
-                m_appContext->aiService()->reloadConfig();
-            }
-
-            showInfo(QStringLiteral("Preferences saved."));
-        }
+        m_mainWindow->setCurrentPage(MainWindow::SettingsPageIdx);
     });
 
     QObject::connect(window, &MainWindow::refreshRequested, window, [this]() {
@@ -771,6 +756,29 @@ void Application::connectMainWindowSignals()
         QObject::connect(hp, &HistoryPage::checkoutCommitRequested, window, &MainWindow::checkoutCommitRequested);
         QObject::connect(hp, &HistoryPage::createBranchAtCommitRequested, window, &MainWindow::createBranchAtCommitRequested);
         QObject::connect(hp, &HistoryPage::resetToCommitRequested, window, &MainWindow::resetToCommitRequested);
+
+        // File-in-commit click → load per-file commit diff into DiffViewer
+        QObject::connect(hp, &HistoryPage::fileInCommitClicked, window,
+                         [this](const QString& commitHash, const QString& filePath) {
+            const QString repoPath = currentRepositoryPath();
+            if (repoPath.isEmpty()) return;
+            const auto raw = m_appContext->gitService()->rawCommitDiff(repoPath, commitHash, filePath);
+            if (raw.isSuccess()) {
+                auto* hp2 = m_mainWindow->historyPage();
+                if (hp2) {
+                    // Parse raw diff into DiffLineModel so it shows in the QTableView
+                    Diff diff = Diff::fromUnifiedDiff(raw.value());
+                    auto* dlm = m_appContext->historyController()->diffLineModel();
+                    if (dlm) {
+                        dlm->setDiff(diff);
+                    }
+                    // Switch to Diff mode
+                    if (hp2->diffViewer()) {
+                        hp2->diffViewer()->updateViewState();
+                    }
+                }
+            }
+        });
     }
 
     QObject::connect(window, &MainWindow::checkoutCommitRequested, window, [this](const QString& hash) {

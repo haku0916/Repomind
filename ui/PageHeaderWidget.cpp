@@ -62,7 +62,7 @@ void PageHeaderWidget::setupUi(const QString& title, bool showStatusLabel)
     if (showStatusLabel) {
         m_statusLabel = new QLabel(this);
         m_statusLabel->setStyleSheet(
-            QStringLiteral("color: #D83B01; font-weight: bold;"));
+            QStringLiteral("color: #F0883E; font-weight: bold;"));
         layout->addWidget(m_titleLabel);
         layout->addWidget(m_statusLabel, 1);
     } else {

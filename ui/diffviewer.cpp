@@ -33,7 +33,7 @@ DiffViewer::DiffViewer(QWidget* parent)
     m_placeholderLabel->setText(tr("Select a changed file to view diff"));
     m_placeholderLabel->hide();
 
-    layout->addWidget(m_tableView);
+    layout->addWidget(m_tableView, 1);
     layout->addWidget(m_placeholderLabel);
 }
 

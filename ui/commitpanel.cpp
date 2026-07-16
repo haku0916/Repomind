@@ -45,7 +45,7 @@ CommitPanel::CommitPanel(QWidget* parent)
     m_reviewButton->setMinimumWidth(80);
 
     m_commitButton = new QPushButton(
-        style()->standardIcon(QStyle::SP_DialogApplyButton),
+        QIcon(QStringLiteral(":/icons/action_commit.svg")),
         tr("Commit"), this);
     m_commitButton->setObjectName(QStringLiteral("commitButton"));
     m_commitButton->setEnabled(false);
@@ -141,10 +141,10 @@ void CommitPanel::setAIStatusMessage(const QString& message, bool isError)
 
     if (isError) {
         m_aiStatusLabel->setStyleSheet(
-            QStringLiteral("color: #d32f2f; font-size: 11px; padding: 2px 4px;"));
+            QStringLiteral("color: #F47067; font-size: 11px; padding: 2px 4px;"));
     } else {
         m_aiStatusLabel->setStyleSheet(
-            QStringLiteral("color: #388e3c; font-size: 11px; padding: 2px 4px;"));
+            QStringLiteral("color: #57AB5A; font-size: 11px; padding: 2px 4px;"));
     }
 }
 

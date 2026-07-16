@@ -43,9 +43,9 @@ int CommitGraphView::rowAt(QPointF pt) const {
 }
 
 void CommitGraphView::paintEvent(QPaintEvent*) {
-    QPainter p(this); p.setRenderHint(QPainter::Antialiasing,true); p.fillRect(rect(),Qt::white);
+    QPainter p(this); p.setRenderHint(QPainter::Antialiasing,true); p.fillRect(rect(),QColor(0x1E,0x1E,0x1E));
     if(!m_model||m_model->totalRows()==0) {
-        p.setPen(QColor(0x99,0x99,0x99));
+        p.setPen(QColor(0xAD,0xBA,0xC7));
         p.drawText(rect(),Qt::AlignCenter,QStringLiteral("No commit graph data"));
         return;
     }
@@ -115,11 +115,29 @@ void CommitGraphView::paintNodes(QPainter& p) {
             p.setBrush(Qt::NoBrush); p.setPen(QPen(col.lighter(150),3.0*m_scale));
             p.drawEllipse(c,rad+2*m_scale,rad+2*m_scale);
         }
+        // Selection highlight
+        if(!m_selectedHash.isEmpty() && nd->hash == m_selectedHash) {
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(QColor(0x53,0x9B,0xF5), 3.5*m_scale));
+            p.drawEllipse(c, rad + 5*m_scale, rad + 5*m_scale);
+        }
     }
 }
 
+void CommitGraphView::setSelectedHash(const QString& hash) {
+    if (m_selectedHash == hash) return;
+    m_selectedHash = hash;
+    update();
+}
+
+void CommitGraphView::clearSelection() {
+    if (m_selectedHash.isEmpty()) return;
+    m_selectedHash.clear();
+    update();
+}
+
 void CommitGraphView::paintLabels(QPainter& p) {
-    QFont f("monospace",int(10*m_scale)); f.setBold(true); p.setFont(f);
+    QFont f(QStringLiteral("Cascadia Code,Consolas,SF Mono,Menlo,DejaVu Sans Mono,monospace"), int(10*m_scale)); f.setBold(true); p.setFont(f);
     QHash<QString,int> latestRow;
     for(int r=0;r<m_model->totalRows();++r){
         auto* nd=m_model->nodeAt(r); if(!nd) continue;
@@ -155,7 +173,7 @@ void CommitGraphView::paintLabels(QPainter& p) {
                 p.setPen(Qt::NoPen); p.setBrush(QColor(0xCF,0x22,0x2E));
                 QPolygonF htri; htri<<tip<<QPointF(tip.x()-s,tip.y()-s*1.5)<<QPointF(tip.x()+s,tip.y()-s*1.5);
                 p.drawPolygon(htri);
-                QFont f2("monospace",int(8*m_scale)); p.setFont(f2);
+                QFont f2(QStringLiteral("Cascadia Code,Consolas,SF Mono,Menlo,DejaVu Sans Mono,monospace"), int(8*m_scale)); p.setFont(f2);
                 p.setPen(QColor(0xCF,0x22,0x2E));
                 p.drawText(QRectF(tip.x()-28*m_scale,tip.y()-36*m_scale,56*m_scale,14*m_scale),
                             Qt::AlignCenter,QStringLiteral("HEAD"));
@@ -180,14 +198,14 @@ void CommitGraphView::paintLabels(QPainter& p) {
 void CommitGraphView::paintText(QPainter& p) {
     double cx=width()*0.45;
     double tx=(kLeft+qMax(m_model->totalColumns(),3)*kColW+kColW*2)*m_scale+m_offset.x();
-    QFont f("monospace",int(11*m_scale)); p.setFont(f);
+    QFont f(QStringLiteral("Cascadia Code,Consolas,SF Mono,Menlo,DejaVu Sans Mono,monospace"), int(11*m_scale)); p.setFont(f);
     for(int r=0;r<m_model->totalRows();++r){
         auto* nd=m_model->nodeAt(r); if(!nd) continue;
         QPointF c=nodePt(r,nd->column);
-        p.setPen(QColor(0x88,0x88,0x88));
+        p.setPen(QColor(0x76,0x83,0x90));
         p.drawText(QRectF(tx,c.y()-12*m_scale,200*m_scale,16*m_scale),
                     Qt::AlignLeft|Qt::AlignVCenter, nd->shortHash);
-        p.setPen(QColor(0x44,0x44,0x44));
+        p.setPen(QColor(0xAD,0xBA,0xC7));
         QString msg=nd->summary.left(42); if(nd->summary.length()>42) msg+=QStringLiteral("...");
         p.drawText(QRectF(tx+80*m_scale,c.y()-12*m_scale,350*m_scale,16*m_scale),
                     Qt::AlignLeft|Qt::AlignVCenter, msg);
@@ -202,6 +220,7 @@ void CommitGraphView::mousePressEvent(QMouseEvent* e) {
     if(e->button()==Qt::LeftButton){
         int r=rowAt(e->pos()); auto* nd=m_model->nodeAt(r);
         if(nd) emit commitNodeClicked(nd->hash);
+        else clearSelection();
     }else if(e->button()==Qt::RightButton){
         int r=rowAt(e->pos()); auto* nd=m_model->nodeAt(r);
         if(nd) emit commitNodeRightClicked(nd->hash);

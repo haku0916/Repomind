@@ -317,7 +317,8 @@ Result<QString> GitCommandExecutor::diff(const QString& repositoryPath,
 }
 
 Result<QString> GitCommandExecutor::commitDiff(const QString& repositoryPath,
-                                               const QString& commitHash) const
+                                               const QString& commitHash,
+                                               const QString& filePath) const
 {
     const QString cleanHash = commitHash.trimmed();
     if (cleanHash.isEmpty()) {
@@ -327,10 +328,10 @@ Result<QString> GitCommandExecutor::commitDiff(const QString& repositoryPath,
                                   cleanWorkingDirectory(repositoryPath)));
     }
 
-    const QStringList arguments =
-        QStringList() << QStringLiteral("show")
-                      << QStringLiteral("--format=")
-                      << cleanHash;
+    QStringList arguments = QStringList()
+        << QStringLiteral("show") << QStringLiteral("--format=") << cleanHash;
+    if (!filePath.trimmed().isEmpty())
+        arguments << QStringLiteral("--") << filePath.trimmed();
     const Result<QString> result = executeAndCheck(
         arguments, repositoryPath, QStringLiteral("commitDiff"));
     if (result.isFailure())

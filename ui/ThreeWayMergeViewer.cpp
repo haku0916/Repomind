@@ -59,7 +59,7 @@ void ThreeWayMergeViewer::setupUi()
         "background: #E8E8E8; padding: 2px 4px; font-weight: bold;"));
     m_baseView = new QPlainTextEdit(basePanel);
     m_baseView->setReadOnly(true);
-    m_baseView->setFont(QFont(QStringLiteral("Consolas, Courier New, monospace"), 9));
+    m_baseView->setFont(QFont(QStringLiteral("Cascadia Code,Consolas,SF Mono,Menlo,DejaVu Sans Mono,monospace"), 9));
     baseLayout->addWidget(m_baseLabel);
     baseLayout->addWidget(m_baseView, 1);
 
@@ -72,7 +72,7 @@ void ThreeWayMergeViewer::setupUi()
         "background: #FFD6D6; padding: 2px 4px; font-weight: bold;"));
     m_oursView = new QPlainTextEdit(oursPanel);
     m_oursView->setReadOnly(true);
-    m_oursView->setFont(QFont(QStringLiteral("Consolas, Courier New, monospace"), 9));
+    m_oursView->setFont(QFont(QStringLiteral("Cascadia Code,Consolas,SF Mono,Menlo,DejaVu Sans Mono,monospace"), 9));
     oursLayout->addWidget(m_oursLabel);
     oursLayout->addWidget(m_oursView, 1);
 
@@ -85,7 +85,7 @@ void ThreeWayMergeViewer::setupUi()
         "background: #D6D6FF; padding: 2px 4px; font-weight: bold;"));
     m_theirsView = new QPlainTextEdit(theirsPanel);
     m_theirsView->setReadOnly(true);
-    m_theirsView->setFont(QFont(QStringLiteral("Consolas, Courier New, monospace"), 9));
+    m_theirsView->setFont(QFont(QStringLiteral("Cascadia Code,Consolas,SF Mono,Menlo,DejaVu Sans Mono,monospace"), 9));
     theirsLayout->addWidget(m_theirsLabel);
     theirsLayout->addWidget(m_theirsView, 1);
 

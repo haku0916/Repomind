@@ -76,13 +76,13 @@ void RebaseDialog::setupUi(const QString& currentBranch,
            "you will need to force-push after rebase.<br><br>"
            "Only rebase branches that you alone are working on."));
     m_warningLabel->setStyleSheet(QStringLiteral(
-        "background: #FFF3CD; border: 1px solid #FFC107; "
-        "padding: 10px; border-radius: 4px; color: #856404;"));
+        "background: #3D2E00; border: 1px solid #D29922; "
+        "padding: 10px; border-radius: 4px; color: #E3B341;"));
     mainLayout->addWidget(m_warningLabel);
 
     // 当前分支显示
     m_currentBranchLabel = new QLabel(tr("Current branch: %1").arg(currentBranch), this);
-    m_currentBranchLabel->setStyleSheet(QStringLiteral("color: #555;"));
+    m_currentBranchLabel->setStyleSheet(QStringLiteral("color: #768390;"));
     mainLayout->addWidget(m_currentBranchLabel);
 
     // 基准分支选择
@@ -102,7 +102,7 @@ void RebaseDialog::setupUi(const QString& currentBranch,
         this);
     m_infoLabel->setWordWrap(true);
     m_infoLabel->setStyleSheet(QStringLiteral(
-        "background: #F5F5F5; border: 1px solid #DDD; padding: 8px; border-radius: 4px;"));
+        "background: #2D333B; border: 1px solid #444C56; padding: 8px; border-radius: 4px; color: #ADBAC7;"));
     m_infoLabel->setMinimumHeight(36);
     mainLayout->addWidget(m_infoLabel);
 
@@ -119,9 +119,9 @@ void RebaseDialog::setupUi(const QString& currentBranch,
     m_rebaseButton = new QPushButton(tr("Start Rebase"), this);
     m_rebaseButton->setEnabled(false);
     m_rebaseButton->setStyleSheet(QStringLiteral(
-        "QPushButton { background: #D83B01; color: white; padding: 6px 20px; border-radius: 4px; }"
-        "QPushButton:hover { background: #A82E01; }"
-        "QPushButton:disabled { background: #CCC; }"));
+        "QPushButton { background: #DA3633; color: white; padding: 6px 20px; border-radius: 4px; }"
+        "QPushButton:hover { background: #B62324; }"
+        "QPushButton:disabled { background: #373E47; }"));
 
     buttonLayout->addWidget(m_cancelButton);
     buttonLayout->addWidget(m_rebaseButton);

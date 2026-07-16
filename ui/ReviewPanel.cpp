@@ -137,7 +137,6 @@ void ReviewPanel::setupUi()
     auto* headerLayout = new QHBoxLayout;
     auto* titleLabel = new QLabel(tr("AI Code Review"), this);
     titleLabel->setObjectName(QStringLiteral("reviewPanelTitle"));
-    titleLabel->setStyleSheet(QStringLiteral("font-weight: bold; font-size: 14px;"));
 
     m_reviewStagedButton = new QPushButton(tr("Review Staged"), this);
     m_reviewStagedButton->setToolTip(tr("Review staged changes using AI"));
@@ -161,7 +160,7 @@ void ReviewPanel::setupUi()
     m_placeholderLabel->setAlignment(Qt::AlignCenter);
     m_placeholderLabel->setWordWrap(true);
     m_placeholderLabel->setStyleSheet(
-        QStringLiteral("color: #757575; font-size: 12px; padding: 20px;"));
+        QStringLiteral("color: #636E7B; font-size: 12px; padding: 20px;"));
 
     // 发现列表 + 详情面板（左右分栏）
     auto* splitter = new QSplitter(Qt::Horizontal, this);
@@ -187,8 +186,8 @@ void ReviewPanel::setupUi()
     m_summaryLabel->setObjectName(QStringLiteral("reviewSummaryLabel"));
     m_summaryLabel->setVisible(false);
     m_summaryLabel->setStyleSheet(
-        QStringLiteral("color: #616161; font-size: 11px; padding: 2px 4px;"
-                       "border-top: 1px solid #e0e0e0;"));
+        QStringLiteral("color: #768390; font-size: 11px; padding: 2px 4px;"
+                       "border-top: 1px solid #373E47;"));
 
     mainLayout->addLayout(headerLayout);
     mainLayout->addWidget(m_placeholderLabel);

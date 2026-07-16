@@ -168,7 +168,7 @@ void ChangesPage::setupUi()
 
     m_unstageAllButton = new QToolButton(changesPanel);
     m_unstageAllButton->setToolTip(tr("Unstage all changes"));
-    m_unstageAllButton->setIcon(style()->standardIcon(QStyle::SP_MediaStop));
+    m_unstageAllButton->setIcon(QIcon(QStringLiteral(":/icons/action_unstage_all.svg")));
 
     stagedHeader->addWidget(stagedLabel, 1);
     stagedHeader->addWidget(m_unstageAllButton);
@@ -185,7 +185,7 @@ void ChangesPage::setupUi()
 
     m_stageAllButton = new QToolButton(changesPanel);
     m_stageAllButton->setToolTip(tr("Stage all changes"));
-    m_stageAllButton->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+    m_stageAllButton->setIcon(QIcon(QStringLiteral(":/icons/action_stage_all.svg")));
 
     unstagedHeader->addWidget(unstagedLabel, 1);
     unstagedHeader->addWidget(m_stageAllButton);

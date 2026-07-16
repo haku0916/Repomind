@@ -97,7 +97,7 @@ void LoginDialog::handleLoginClicked()
     const QString t = token();
     if (t.isEmpty()) {
         m_statusLabel->setText(tr("Please enter a token."));
-        m_statusLabel->setStyleSheet(QStringLiteral("color: red;"));
+        m_statusLabel->setStyleSheet(QStringLiteral("color: #F47067;"));
         m_statusLabel->setVisible(true);
         return;
     }

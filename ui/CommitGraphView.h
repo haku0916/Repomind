@@ -12,6 +12,9 @@ public:
     void setModel(CommitGraphModel* m);
     void setCommitHistoryModel(CommitHistoryModel* m);
     CommitGraphModel* model() const { return m_model; }
+    QPointF nodePt(int row, int col) const;
+    void setSelectedHash(const QString& hash);
+    void clearSelection();
 signals:
     void commitNodeClicked(const QString& hash);
     void commitNodeRightClicked(const QString& hash);
@@ -23,7 +26,6 @@ protected:
     void wheelEvent(QWheelEvent*) override;
     void leaveEvent(QEvent*) override;
 private:
-    QPointF nodePt(int row,int col) const;
     int     rowAt(QPointF pt) const;
     void paintTracks(QPainter& p);
     void paintLines(QPainter& p);
@@ -32,13 +34,14 @@ private:
     void paintText(QPainter& p);
 
     static constexpr double kRowH  = 60;
-    static constexpr double kColW  = 80;
+    static constexpr double kColW  = 55;
     static constexpr double kNodeR = 12;
     static constexpr double kLeft  = 400;
     static constexpr double kTop   = 36;
 
     CommitGraphModel* m_model = nullptr;
     CommitHistoryModel* m_historyModel = nullptr;
+    QString m_selectedHash;
     int m_hoveredRow = -1;
     double m_scale = 1.0;
     QPointF m_offset;

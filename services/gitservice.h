@@ -51,7 +51,8 @@ public:
                             bool staged = false) const;
 
     Result<QString> rawCommitDiff(const QString& repositoryPath,
-                                  const QString& commitHash) const;
+                                  const QString& commitHash,
+                                  const QString& filePath = QString()) const;
 
     // 读取指定文件或整个仓库的结构化 diff 对象
     Result<Diff> diff(const QString& repositoryPath,

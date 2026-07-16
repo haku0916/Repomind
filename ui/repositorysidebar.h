@@ -128,9 +128,6 @@ private:
     void updateBusyState();
 
 private:
-    // 标题标签
-    QLabel* m_titleLabel;
-
     // 空列表提示标签
     QLabel* m_emptyLabel;
 
@@ -139,15 +136,6 @@ private:
 
     // 仓库列表视图
     QListView* m_listView;
-
-    // 打开仓库按钮
-    QToolButton* m_openButton;
-
-    // 克隆仓库按钮
-    QToolButton* m_cloneButton;
-
-    // 刷新按钮
-    QToolButton* m_refreshButton;
 
     // 右键菜单
     QMenu* m_contextMenu;

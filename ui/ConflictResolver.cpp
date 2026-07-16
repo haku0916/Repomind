@@ -41,7 +41,7 @@ void ConflictResolver::loadFile(const QString& repoPath, const QString& filePath
         m_editor->setEnabled(false);
         m_filePathLabel->setText(tr("Cannot read: %1").arg(filePath));
         m_statusLabel->setText(tr("File not accessible"));
-        m_statusLabel->setStyleSheet(QStringLiteral("color: #D83B01; font-weight: bold;"));
+        m_statusLabel->setStyleSheet(QStringLiteral("color: #DA3633; font-weight: bold;"));
         return;
     }
 
@@ -53,7 +53,7 @@ void ConflictResolver::loadFile(const QString& repoPath, const QString& filePath
     m_editor->setEnabled(true);
     m_filePathLabel->setText(filePath);
     m_statusLabel->setText(tr("Conflict — edit to resolve"));
-    m_statusLabel->setStyleSheet(QStringLiteral("color: #D83B01; font-weight: bold;"));
+    m_statusLabel->setStyleSheet(QStringLiteral("color: #DA3633; font-weight: bold;"));
 
     // 高亮冲突区域
     applyConflictHighlighting();
@@ -113,26 +113,26 @@ void ConflictResolver::setupUi()
     m_acceptOursButton = new QPushButton(tr("Accept Ours (HEAD)"), this);
     m_acceptOursButton->setToolTip(tr("Replace all conflicts with the current branch (HEAD) version"));
     m_acceptOursButton->setStyleSheet(QStringLiteral(
-        "QPushButton { background: #0078D4; color: white; padding: 4px 12px; border-radius: 3px; }"
-        "QPushButton:hover { background: #106EBE; }"));
+        "QPushButton { background: #1F6FEB; color: white; padding: 4px 12px; border-radius: 3px; }"
+        "QPushButton:hover { background: #388BFD; }"));
 
     m_acceptTheirsButton = new QPushButton(tr("Accept Theirs (Incoming)"), this);
     m_acceptTheirsButton->setToolTip(tr("Replace all conflicts with the incoming branch version"));
     m_acceptTheirsButton->setStyleSheet(QStringLiteral(
-        "QPushButton { background: #D83B01; color: white; padding: 4px 12px; border-radius: 3px; }"
-        "QPushButton:hover { background: #A82E01; }"));
+        "QPushButton { background: #DA3633; color: white; padding: 4px 12px; border-radius: 3px; }"
+        "QPushButton:hover { background: #B62324; }"));
 
     m_saveButton = new QPushButton(tr("Save"), this);
     m_saveButton->setToolTip(tr("Save the current content to the file"));
     m_saveButton->setStyleSheet(QStringLiteral(
-        "QPushButton { background: #107C10; color: white; padding: 4px 12px; border-radius: 3px; }"
-        "QPushButton:hover { background: #0B5E0B; }"));
+        "QPushButton { background: #2DA44E; color: white; padding: 4px 12px; border-radius: 3px; }"
+        "QPushButton:hover { background: #347D39; }"));
 
     m_markResolvedButton = new QPushButton(tr("Mark Resolved"), this);
     m_markResolvedButton->setToolTip(tr("Save and git add this file to mark it as resolved"));
     m_markResolvedButton->setStyleSheet(QStringLiteral(
-        "QPushButton { background: #FF8C00; color: white; padding: 4px 12px; border-radius: 3px; }"
-        "QPushButton:hover { background: #E07800; }"));
+        "QPushButton { background: #F0883E; color: white; padding: 4px 12px; border-radius: 3px; }"
+        "QPushButton:hover { background: #D27D2D; }"));
 
     m_toolBar->addWidget(m_acceptOursButton);
     m_toolBar->addWidget(m_acceptTheirsButton);
@@ -146,7 +146,7 @@ void ConflictResolver::setupUi()
     m_editor->setLineWrapMode(QPlainTextEdit::NoWrap);
     m_editor->setTabStopDistance(40);
     m_editor->setVisible(false);
-    QFont editorFont = QFont(QStringLiteral("Consolas, Courier New, monospace"));
+    QFont editorFont = QFont(QStringLiteral("Cascadia Code,Consolas,SF Mono,Menlo,DejaVu Sans Mono,monospace"));
     editorFont.setPointSize(10);
     m_editor->setFont(editorFont);
 
@@ -156,7 +156,7 @@ void ConflictResolver::setupUi()
     placeholderLayout->setAlignment(Qt::AlignCenter);
     auto* placeholderLabel = new QLabel(tr("Select a conflicted file to resolve"), m_placeholderWidget);
     placeholderLabel->setAlignment(Qt::AlignCenter);
-    placeholderLabel->setStyleSheet(QStringLiteral("color: #888; font-size: 14px;"));
+    placeholderLabel->setStyleSheet(QStringLiteral("color: #636E7B; font-size: 14px;"));
     placeholderLayout->addWidget(placeholderLabel);
 
     mainLayout->addLayout(headerLayout);
@@ -225,7 +225,7 @@ void ConflictResolver::onAcceptOurs()
     applyConflictHighlighting();
 
     m_statusLabel->setText(tr("Accepted Ours — save to keep changes"));
-    m_statusLabel->setStyleSheet(QStringLiteral("color: #0078D4; font-weight: bold;"));
+    m_statusLabel->setStyleSheet(QStringLiteral("color: #539BF5; font-weight: bold;"));
 }
 
 void ConflictResolver::onAcceptTheirs()
@@ -234,7 +234,7 @@ void ConflictResolver::onAcceptTheirs()
     applyConflictHighlighting();
 
     m_statusLabel->setText(tr("Accepted Theirs — save to keep changes"));
-    m_statusLabel->setStyleSheet(QStringLiteral("color: #D83B01; font-weight: bold;"));
+    m_statusLabel->setStyleSheet(QStringLiteral("color: #DA3633; font-weight: bold;"));
 }
 
 void ConflictResolver::onSave()
@@ -248,7 +248,7 @@ void ConflictResolver::onSave()
 
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
         m_statusLabel->setText(tr("Save failed: cannot write to file"));
-        m_statusLabel->setStyleSheet(QStringLiteral("color: #D83B01; font-weight: bold;"));
+        m_statusLabel->setStyleSheet(QStringLiteral("color: #DA3633; font-weight: bold;"));
         return;
     }
 
@@ -257,7 +257,7 @@ void ConflictResolver::onSave()
     file.close();
 
     m_statusLabel->setText(tr("Saved — resolve remaining conflicts then Mark Resolved"));
-    m_statusLabel->setStyleSheet(QStringLiteral("color: #107C10; font-weight: bold;"));
+    m_statusLabel->setStyleSheet(QStringLiteral("color: #2DA44E; font-weight: bold;"));
 
     // 重新高亮（用户可能手动修改了冲突标记）
     applyConflictHighlighting();
@@ -276,7 +276,7 @@ void ConflictResolver::onMarkResolved()
     emit markResolvedRequested(m_repoPath, m_filePath);
 
     m_statusLabel->setText(tr("Marked as resolved"));
-    m_statusLabel->setStyleSheet(QStringLiteral("color: #107C10; font-weight: bold;"));
+    m_statusLabel->setStyleSheet(QStringLiteral("color: #2DA44E; font-weight: bold;"));
 }
 
 QString ConflictResolver::editorContent() const
