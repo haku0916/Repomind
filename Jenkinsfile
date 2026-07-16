@@ -170,8 +170,11 @@ pipeline {
                         REM 确保 Qt DLL 和 MinGW 运行时在 PATH 中
                         set PATH=%QT_BASE%\\bin;%MINGW_BASE%\\bin;%PATH%
 
-                        cd %BUILD_DIR%
-                        RepoMind.exe --run-all-tests
+                        REM 先确认可执行文件位置
+                        dir /s /b %BUILD_DIR%\\*.exe
+
+                        REM 使用工作区绝对路径启动
+                        %WORKSPACE%\\%BUILD_DIR%\\RepoMind.exe --run-all-tests
                     """
                 }
             }
