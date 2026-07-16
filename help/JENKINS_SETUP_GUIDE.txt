@@ -1,0 +1,534 @@
+================================================================================
+  RepoMind Jenkins CI/CD 环境配置指南
+  最后更新: 2026-07-16
+================================================================================
+
+目录:
+  一、项目构建概述
+  二、前期准备
+  三、Jenkins 安装与启动
+  四、插件安装
+  五、Jenkinsfile 流水线详解
+  六、Pipeline Job 创建
+  七、管理脚本说明
+  八、环境变量与路径配置
+  九、测试注意事项
+  十、常见问题排查
+  十一、后续扩展方向
+
+================================================================================
+  一、项目构建概述
+================================================================================
+
+RepoMind 是一个 C++17 + Qt 6.11.1 的桌面应用，构建链路如下:
+
+  CMake (>= 3.19)
+    → MinGW Makefiles (Qt 捆绑 MinGW 13.1.0)
+      → g++.exe (x86_64-posix-seh-rev1, 13.1.0)
+        → rep.exe (单文件可执行程序)
+
+依赖模块: Qt6::Core, Qt6::Widgets, Qt6::Concurrent, Qt6::Network
+
+测试方式: rep.exe --run-all-tests (23 个测试套件，内嵌于可执行文件)
+
+外部依赖: Git CLI (运行时调用)、AI API (可选)、GitHub/GitLab/Gitee API (可选)
+
+================================================================================
+  二、前期准备
+================================================================================
+
+2.1 必需软件
+
+  | 软件       | 最低版本    | 当前版本              | 安装路径                          |
+  |------------|------------|----------------------|-----------------------------------|
+  | Qt         | 6.5        | 6.11.1 (MinGW 64-bit)| C:\Qt\6.11.1\mingw_64            |
+  | MinGW      | 13.1       | 13.1.0 (Qt 捆绑)      | C:\Qt\Tools\mingw1310_64          |
+  | CMake      | 3.19       | 3.31.11              | C:\Program Files\CMake            |
+  | Git        | 任意       | 2.51.2               | D:\Program Files\Git              |
+  | Java (JDK) | 17 或 21   | 25.0.2 (OpenJDK)      | D:\Program Files\Microsoft\jdk-25 |
+
+  注意: 系统默认 PATH 中的 g++.exe 可能是 TDM-GCC 10.3.0，不能用于 Qt6 构建。
+        Jenkinsfile 在 stage 1 中将 Qt MinGW bin 目录注入 PATH 最前端来确保
+        使用正确的编译器。
+
+2.2 验证环境
+
+  运行以下脚本确认所有工具可用:
+
+    cmd //c scripts\jenkins\verify_env.bat
+
+  或手动验证:
+
+    C:\Qt\Tools\mingw1310_64\bin\g++.exe --version    # 应显示 13.1.0
+    cmake --version                                     # 应显示 >= 3.19
+    git --version
+    C:\Qt\Tools\mingw1310_64\bin\mingw32-make.exe --version
+
+2.3 可选: 将 Qt MinGW 添加到系统 PATH
+
+  以管理员身份运行:
+
+    setx /M PATH "%PATH%;C:\Qt\Tools\mingw1310_64\bin"
+
+  注意: 即使不设置系统 PATH，Jenkinsfile 也会在运行时自动配置 PATH。
+
+================================================================================
+  三、Jenkins 安装与启动
+================================================================================
+
+3.1 下载 Jenkins WAR
+
+  项目已包含下载好的 WAR 文件:
+
+    tools/jenkins/jenkins.war  (约 97 MB, 版本 2.568.1 LTS)
+
+  如需重新下载最新版本:
+
+    curl -L -o tools/jenkins/jenkins.war \
+      https://get.jenkins.io/war-stable/latest/jenkins.war
+
+3.2 启动 Jenkins (项目自带脚本)
+
+    bash scripts/jenkins/start_jenkins.sh [端口号]
+
+    - 默认端口: 18080
+    - JENKINS_HOME: tools/jenkins/home/
+    - 日志文件: tools/jenkins/home/jenkins.log
+    - 自动跳过安装向导 (--runSetupWizard=false)
+    - 首次启动自动下载并安装插件
+
+  手动启动 (不使用脚本):
+
+    export JENKINS_HOME="$(pwd)/tools/jenkins/home"
+    java -Djenkins.install.runSetupWizard=false \
+         -jar tools/jenkins/jenkins.war \
+         --httpPort=18080 \
+         --webroot="$(pwd)/tools/jenkins/war"
+
+3.3 停止 Jenkins
+
+    bash scripts/jenkins/stop_jenkins.sh
+
+  或手动:
+
+    # 查找并终止 Java 进程
+    cmd //c "taskkill /F /IM java.exe"
+
+3.4 安装为 Windows 服务 (可选，用于生产环境)
+
+  下载 jenkins.msi 从 https://www.jenkins.io/download/
+  按向导安装，Jenkins 将以 Windows Service 形式运行在 http://localhost:8080
+  初始管理员密码位于: C:\Program Files\Jenkins\secrets\initialAdminPassword
+
+3.5 端口选择说明
+
+  - 8080: 默认端口，本机可能被其他服务占用
+  - 9090: 备选，本机也可能被占用
+  - 18080: 当前使用端口，冲突概率低
+
+  使用 netstat 检查端口占用:
+
+    netstat -ano | findstr ":18080"
+
+================================================================================
+  四、插件安装
+================================================================================
+
+4.1 已安装的核心插件 (115 个)
+
+  Pipeline 相关:
+    workflow-aggregator    - Pipeline 核心集合
+    workflow-job           - Pipeline Job 类型
+    workflow-cps           - Pipeline Groovy DSL 引擎
+    workflow-basic-steps   - 基础步骤 (echo, sh, bat 等)
+    workflow-durable-task-step - 持久任务步骤
+    workflow-scm-step      - SCM 集成步骤
+
+  SCM:
+    git                    - Git 仓库操作
+    git-client             - Git 客户端
+
+  UI:
+    blueocean              - 现代化 Pipeline 可视化界面
+
+  构建:
+    cmakebuilder           - CMake 构建步骤
+
+  报告:
+    warnings-ng            - 编译器警告/错误收集
+    junit                  - 测试结果可视化
+
+  通知:
+    mailer                 - 邮件通知
+    email-ext              - 扩展邮件通知
+
+  安全:
+    credentials            - 凭据管理
+    credentials-binding    - 凭据绑定到环境变量
+    plain-credentials      - 纯文本凭据
+    ssh-credentials        - SSH 凭据
+
+4.2 通过 Script Console 安装插件 (自动化)
+
+  访问 http://localhost:18080/script 运行 Groovy 脚本:
+
+    import jenkins.model.*
+    def updateCenter = Jenkins.instance.getUpdateCenter()
+    updateCenter.updateAllSites()
+    def toInstall = ['插件名1', '插件名2']
+    toInstall.each {
+        updateCenter.getPlugin(it)?.deploy(false)
+    }
+    // 安装后需要重启 Jenkins
+
+================================================================================
+  五、Jenkinsfile 流水线详解
+================================================================================
+
+文件位置: 项目根目录 /Jenkinsfile
+
+流水线共 6 个阶段:
+
+  ┌──────────────────────────────────────────────────────┐
+  │  Stage 1: 环境检查                                    │
+  │  - 验证 g++, cmake, git, mingw32-make 可用              │
+  │  - 将 Qt MinGW 路径注入 PATH 最前端                     │
+  │  - 检查 Qt 安装目录是否存在                             │
+  ├──────────────────────────────────────────────────────┤
+  │  Stage 2: 拉取代码                                    │
+  │  - checkout scm (Jenkins Git 插件自动处理)             │
+  │  - 显示当前分支和 HEAD commit                          │
+  ├──────────────────────────────────────────────────────┤
+  │  Stage 3: CMake 配置                                   │
+  │  - 清理旧构建目录                                      │
+  │  - cmake -S . -B build_jenkins                       │
+  │    -G "MinGW Makefiles"                               │
+  │    -DCMAKE_BUILD_TYPE=Release/Debug/RelWithDebInfo    │
+  │    -DCMAKE_PREFIX_PATH=<Qt路径>                       │
+  │    -DCMAKE_CXX_COMPILER=<MinGW路径>/g++.exe            │
+  │    -DCMAKE_MAKE_PROGRAM=<MinGW路径>/mingw32-make.exe   │
+  ├──────────────────────────────────────────────────────┤
+  │  Stage 4: 编译                                        │
+  │  - cmake --build build_jenkins --parallel             │
+  │  - 输出: build_jenkins/rep.exe                        │
+  ├──────────────────────────────────────────────────────┤
+  │  Stage 5: 运行测试                                    │
+  │  - cd build_jenkins && rep.exe --run-all-tests       │
+  │  - 23 个测试套件，全部通过则返回 0                      │
+  ├──────────────────────────────────────────────────────┤
+  │  Stage 6: 归档产物                                    │
+  │  - 保存 rep.exe (带指纹)                               │
+  │  - 保存 CMakeCache.txt (构建配置记录)                   │
+  └──────────────────────────────────────────────────────┘
+
+构建参数 (手动触发时可选):
+
+  BUILD_TYPE: Release | Debug | RelWithDebInfo  (默认 Release)
+
+环境变量:
+
+  QT_VERSION        Qt 版本号             6.11.1
+  QT_BASE           Qt 安装路径            C:\Qt\6.11.1\mingw_64
+  MINGW_BASE        MinGW 工具链路径        C:\Qt\Tools\mingw1310_64
+  CMAKE_HOME        CMake 安装路径          C:\Program Files\CMake
+  GIT_HOME          Git 安装路径            D:\Program Files\Git
+  CMAKE_GENERATOR   CMake 生成器            MinGW Makefiles
+  BUILD_DIR         构建输出目录            build_jenkins
+
+================================================================================
+  六、Pipeline Job 创建
+================================================================================
+
+6.1 通过 REST API 创建 (已完成)
+
+  Job 名称: RepoMind
+  仓库 URL: http://csgitlab.whu.edu.cn/2025-2026-3-devops/2025-se-14-git/repomind.git
+  分支:      */CLI-up-to-date
+  Jenkinsfile 路径: Jenkinsfile (项目根目录)
+
+6.2 通过 XML 文件导入
+
+  使用 scripts/jenkins/job_config.xml 导入:
+
+    curl -X POST "http://localhost:18080/createItem?name=RepoMind" \
+      -H "Content-Type: application/xml" \
+      --data-binary "@scripts/jenkins/job_config.xml"
+
+6.3 通过 Jenkins UI 手动创建
+
+  1. 打开 http://localhost:18080
+  2. 左侧菜单 → 新建任务 → 输入名称 → 选择 Pipeline
+  3. Build Triggers → Poll SCM: H/15 * * * *
+  4. Pipeline → Definition: Pipeline script from SCM
+     - SCM: Git
+     - Repository URL: 填入仓库地址
+     - Branches to build: */CLI-up-to-date
+     - Script Path: Jenkinsfile
+  5. 保存 → Build Now
+
+6.4 触发方式
+
+  - 手动: 点击 Build Now
+  - SCM 轮询: 每 15 分钟检查一次变更 (H/15 * * * *)
+  - Webhook: 在 GitLab 中配置 Push Events 指向 Jenkins URL
+
+================================================================================
+  七、管理脚本说明
+================================================================================
+
+7.1 scripts/jenkins/start_jenkins.sh
+
+  - 启动 Jenkins 服务
+  - 用法: bash scripts/jenkins/start_jenkins.sh [端口号]
+  - 默认端口: 18080
+  - 自动检测是否已在运行
+  - 等待 Jenkins 就绪后输出访问地址
+
+7.2 scripts/jenkins/stop_jenkins.sh
+
+  - 停止 Jenkins 服务
+  - 通过 PID 文件定位进程并终止
+
+7.3 scripts/jenkins/verify_env.bat (Windows)
+
+  - 验证 g++, mingw32-make, CMake, Git, Qt 是否可用
+  - 检查 Qt 安装路径是否正确
+  - 返回码: 0 = 全部通过, 非 0 = 有错误
+
+7.4 scripts/jenkins/local_build.sh
+
+  - 本地模拟 Jenkins 流水线全流程 (5 阶段)
+  - 用法: bash scripts/jenkins/local_build.sh [Release|Debug]
+  - 用于在本地验证 Jenkinsfile 逻辑是否正确
+  - 已验证: 23/23 测试全部 PASS
+
+7.5 scripts/jenkins/job_config.xml
+
+  - Pipeline Job 的 XML 配置文件
+  - 可直接在 Jenkins UI 或 API 中导入
+
+7.6 scripts/jenkins/pipeline_config.xml
+
+  - 早期版本的作业配置模板 (仅供参考)
+
+================================================================================
+  八、环境变量与路径配置
+================================================================================
+
+8.1 关键路径 (按实际安装位置修改)
+
+  Qt 安装路径:        C:\Qt\6.11.1\mingw_64
+  Qt MinGW 工具链:    C:\Qt\Tools\mingw1310_64
+  CMake:              C:\Program Files\CMake
+  Git:                D:\Program Files\Git
+  Java:               D:\Program Files\Microsoft\jdk-25.0.2.10-hotspot
+  JENKINS_HOME:       <项目根目录>/tools/jenkins/home
+
+8.2 PATH 配置原理
+
+  Jenkins 作为 Windows Service 运行时，使用系统级 PATH。
+  如果 Jenkins 以 java -jar 方式启动，继承当前用户的 PATH。
+
+  当前方案: Jenkinsfile stage 1 显式设置 PATH:
+
+    env.PATH = "${MINGW_BASE}\bin;${CMAKE_HOME}\bin;${GIT_HOME}\bin;${QT_BASE}\bin;${env.PATH}"
+
+  这确保了:
+  - Qt MinGW g++.exe 优先于系统默认的 TDM-GCC
+  - mingw32-make.exe 版本正确
+  - Qt DLL 在运行时可用
+
+8.3 CMake 参数说明
+
+  -DCMAKE_BUILD_TYPE=Release          # 构建类型
+  -DCMAKE_PREFIX_PATH=<Qt路径>         # find_package(Qt6) 的搜索路径
+  -DCMAKE_CXX_COMPILER=<路径>/g++.exe  # 显式指定 C++ 编译器
+  -DCMAKE_MAKE_PROGRAM=<路径>/mingw32-make.exe  # 显式指定 make
+
+================================================================================
+  九、测试注意事项
+================================================================================
+
+9.1 测试套件 (23 个)
+
+  所有测试编译在 rep.exe 中，通过命令行参数运行:
+
+    rep.exe --run-gitcommandexecutortest     # 单个测试
+    rep.exe --run-all-tests                  # 全部测试
+
+  测试列表:
+
+    GitCommandExecutorTest     - Git 命令执行器测试
+    DiffParseTest              - Diff 解析测试
+    RepositoryServiceTest      - 仓库服务测试
+    BranchServiceTest          - 分支服务测试
+    SyncServiceTest            - 同步服务测试
+    SettingServiceTest         - 设置服务测试
+    FileChangeModelTest        - 文件变更模型测试
+    CommitHistoryModelTest     - 提交历史模型测试
+    BranchListModelTest        - 分支列表模型测试
+    StashServiceTest           - 暂存服务测试
+    StashListModelTest         - 暂存列表模型测试
+    RemoteServiceTest          - 远程服务测试
+    AIServiceTest              - AI 服务测试
+    CommitMessageServiceTest   - 提交消息服务测试
+    AuthServiceTest            - 认证服务测试
+    CredentialStoreTest        - 凭据存储测试
+    PullRequestServiceTest     - PR 服务测试
+    PullRequestModelTest       - PR 模型测试
+    CodeReviewServiceTest      - 代码审查服务测试
+    ReviewFindingModelTest     - 审查发现模型测试
+    CliCommandParserTest       - CLI 命令解析器测试
+    GenerateCommitCommandTest  - 提交消息生成命令测试
+    ReviewCommandTest          - 审查命令测试
+
+9.2 测试前置条件
+
+  - Git CLI 必须在 PATH 中 (GitCommandExecutorTest 等需要)
+  - Jenkins 工作目录必须可写 (部分测试创建临时 Git 仓库)
+  - AI 相关测试 (AIServiceTest, CodeReviewServiceTest) 依赖网络
+    和 API Key，如果未配置可能失败
+
+9.3 测试不要求
+
+  - 不需要显示器 (所有测试为非 GUI 单元测试)
+  - 不需要数据库
+  - 不需要 Docker
+
+================================================================================
+  十、常见问题排查
+================================================================================
+
+Q1: Jenkins 无法启动，日志显示 "Address already in use"
+
+  检查端口是否被占用:
+    netstat -ano | findstr ":18080"
+
+  终止占用进程或更换端口:
+    bash scripts/jenkins/start_jenkins.sh 19090
+
+Q2: CMake 配置失败 "Could not find Qt6"
+
+  - 确认 Qt 安装路径正确: C:\Qt\6.11.1\mingw_64
+  - 检查 CMAKE_PREFIX_PATH 是否指向正确的 Qt 目录
+  - 确保 Qt 版本 >= 6.5
+
+Q3: 编译时 g++ 版本不对 (使用了 TDM-GCC 10.3.0)
+
+  - 检查 Jenkinsfile stage 1 中的 PATH 配置
+  - 确认 C:\Qt\Tools\mingw1310_64\bin 在 PATH 最前端
+  - 验证: g++ --version 应显示 13.1.0
+
+Q4: 测试阶段 rep.exe 找不到 Qt DLL
+
+  - 确保 Qt bin 目录在 PATH 中:
+    C:\Qt\6.11.1\mingw_64\bin
+  - Jenkinsfile stage 1 已配置此路径
+
+Q5: Git checkout 失败 (认证错误)
+
+  - Jenkins → Manage Jenkins → Credentials
+  - 添加 GitLab 用户名/密码或 SSH 密钥
+  - 在 Job 配置的 SCM 中选择对应凭据
+
+Q6: 插件安装后未生效
+
+  - 需要重启 Jenkins 才能加载新安装的插件
+  - 停止 Jenkins 后重新启动:
+    bash scripts/jenkins/stop_jenkins.sh
+    bash scripts/jenkins/start_jenkins.sh
+
+Q7: Java 版本兼容性问题
+
+  - 本项目使用 Java 25 (OpenJDK)，Jenkins 2.568.1 可正常运行
+  - 如果出现兼容性问题，可安装 Java 21 LTS
+  - 下载: https://adoptium.net/download/
+
+================================================================================
+  十一、后续扩展方向
+================================================================================
+
+□ 测试报告增强
+    - 修改测试框架输出 JUnit XML 格式
+    - Jenkins 自动解析并生成测试趋势图
+
+□ 静态代码分析
+    - 集成 cppcheck 进行静态分析
+    - 集成 clang-tidy 进行代码质量检查
+    - 使用 Warnings NG 插件收集和展示
+
+□ 代码覆盖率
+    - 使用 gcov + gcovr 生成覆盖率报告
+    - 集成 Cobertura 或 JaCoCo 插件展示
+
+□ 自动部署/打包
+    - 利用 CMakeLists.txt 中的 qt_generate_deploy_app_script()
+    - 打包完整的 Windows 安装包 (含 Qt DLLs)
+    - 上传产物到文件服务器或发布页面
+
+□ 多分支流水线
+    - 使用 Jenkins Multibranch Pipeline
+    - 自动发现所有分支并独立构建
+    - PR 自动构建和状态检查
+
+□ 通知增强
+    - 配置邮件通知 (emailext)
+    - 集成企业微信/钉钉/Slack 通知
+    - 构建失败时自动创建 Issue
+
+□ 容器化
+    - 创建 Windows Docker 镜像 (含 Qt + MinGW)
+    - 在 Kubernetes 集群中运行 Jenkins agent
+    - 标准化构建环境
+
+□ 性能优化
+    - 使用 ccache 加速重复编译
+    - 增量构建 (保留 build 目录)
+    - 分布式构建 (多 agent 并行)
+
+================================================================================
+  附录 A: 文件目录结构
+================================================================================
+
+<项目根目录>/
+├── Jenkinsfile                         # 流水线定义
+├── CMakeLists.txt                      # CMake 构建文件
+├── src/                                # 源代码
+├── tools/
+│   └── jenkins/
+│       ├── jenkins.war                 # Jenkins WAR 包 (~97 MB)
+│       ├── jenkins.pid                 # 运行中的 PID
+│       └── home/                       # JENKINS_HOME
+│           ├── jenkins.log             # 运行日志
+│           ├── plugins/                # 插件 (.jpi 文件)
+│           ├── jobs/RepoMind/          # Job 配置和构建历史
+│           └── secrets/                # 密钥
+└── scripts/
+    └── jenkins/
+        ├── start_jenkins.sh            # 启动 Jenkins
+        ├── stop_jenkins.sh             # 停止 Jenkins
+        ├── verify_env.bat              # 环境验证 (Windows)
+        ├── local_build.sh              # 本地模拟构建
+        ├── job_config.xml              # Job 配置 XML
+        └── pipeline_config.xml         # 旧版配置模板
+
+================================================================================
+  附录 B: 快速操作参考卡
+================================================================================
+
+  ┌─────────────────────────────────────────────────────────┐
+  │ 操作                    │ 命令                           │
+  ├─────────────────────────────────────────────────────────┤
+  │ 启动 Jenkins            │ bash scripts/jenkins/start_jenkins.sh │
+  │ 停止 Jenkins            │ bash scripts/jenkins/stop_jenkins.sh  │
+  │ 验证构建环境            │ cmd //c scripts\jenkins\verify_env.bat │
+  │ 本地模拟 CI 构建        │ bash scripts/jenkins/local_build.sh    │
+  │ Jenkins 控制台          │ http://localhost:18080                 │
+  │ Blue Ocean 界面         │ http://localhost:18080/blue            │
+  │ Script Console          │ http://localhost:18080/script          │
+  │ 查看 Job                │ http://localhost:18080/job/RepoMind    │
+  │ 手动触发构建            │ 点击 Build Now 或用 API POST           │
+  │ 查看构建日志            │ http://localhost:18080/job/RepoMind/1/console │
+  └─────────────────────────────────────────────────────────┘
+
+================================================================================
