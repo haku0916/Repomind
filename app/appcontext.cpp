@@ -421,6 +421,7 @@ void AppContext::createDefaultObjects()
     if (!m_repositoryController) {
         m_repositoryController = std::make_unique<RepositoryController>(
             m_repositoryService.get(), m_repositoryListModel.get(), this);
+        m_repositoryController->setGitTaskRunner(m_gitTaskRunner.get());
     }
     if (!m_changesController) {
         m_changesController = std::make_unique<ChangesController>(
@@ -530,6 +531,18 @@ void AppContext::createDefaultObjects()
 
     if (!m_syncController) {
         m_syncController = std::make_unique<SyncController>(m_syncService.get(), this);
+        m_syncController->setGitTaskRunner(m_gitTaskRunner.get());
+    }
+
+    // 将 GitTaskRunner 注入到需要使用异步操作的控制器
+    if (m_changesController) {
+        m_changesController->setGitTaskRunner(m_gitTaskRunner.get());
+    }
+    if (m_historyController) {
+        m_historyController->setGitTaskRunner(m_gitTaskRunner.get());
+    }
+    if (m_stashController) {
+        m_stashController->setGitTaskRunner(m_gitTaskRunner.get());
     }
 
     if (!m_mainController) {
@@ -547,6 +560,7 @@ void AppContext::createDefaultObjects()
     m_mainController->setPullRequestController(m_pullRequestController.get());
     m_mainController->setGitService(m_gitService.get());
     m_mainController->setSettingsService(m_settingsService.get());
+    m_mainController->setGitTaskRunner(m_gitTaskRunner.get());
 }
 
 void AppContext::applyGitExecutablePath()

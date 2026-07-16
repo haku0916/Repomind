@@ -7,6 +7,7 @@
 #include "BaseController.h"
 #include <QString>
 
+class GitTaskRunner;
 class RepositoryListModel;
 class RepositoryService;
 
@@ -19,6 +20,9 @@ public:
     explicit RepositoryController(RepositoryService* repositoryService,
                                   RepositoryListModel* repositoryListModel,
                                   QObject* parent = nullptr);
+
+    // 注入异步任务执行器，使 openRepository 不阻塞 UI
+    void setGitTaskRunner(GitTaskRunner* taskRunner);
 
     // 打开本地仓库
     void openRepository(const QString& path);
@@ -71,12 +75,26 @@ signals:
 
     // 操作发生错误
 
+private slots:
+    // GitTaskRunner 异步打开仓库完成后的回调
+    void onRepositoryOpened(bool success,
+                            const QString& repositoryPath,
+                            const Repository& repository,
+                            const QString& errorMessage);
+
+    // GitTaskRunner 异步初始化/克隆完成后的回调
+    void onRepositoryInitialized(bool success, const QString& path, const Repository& repository, const QString& errorMessage);
+    void onRepositoryCloned(bool success, const QString& url, const Repository& repository, const QString& errorMessage);
+
 private:
     // 仓库业务服务
     RepositoryService* m_repositoryService;
 
     // 仓库列表模型
     RepositoryListModel* m_repositoryListModel;
+
+    // 异步任务执行器（可选注入，用于非阻塞 openRepository）
+    GitTaskRunner* m_taskRunner = nullptr;
 };
 
 #endif // REPOSITORYCONTROLLER_H

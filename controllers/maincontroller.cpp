@@ -10,8 +10,25 @@
 #include "RemoteController.h"
 #include "StashController.h"
 #include "synccontroller.h"
+#include "domain/branch.h"
+#include "domain/ConflictFile.h"
+#include "domain/filechange.h"
+#include "domain/Stash.h"
+#include "domain/Remote.h"
+#include "models/branchlistmodel.h"
+#include "models/commithistorymodel.h"
+#include "models/ConflictFileModel.h"
+#include "models/filechangemodel.h"
+#include "models/RemoteListModel.h"
+#include "models/StashListModel.h"
 #include "services/gitservice.h"
+#include "services/gittaskrunner.h"
 #include "services/settingsservice.h"
+
+#include <QFileInfo>
+#include <QPointer>
+#include <QtConcurrent/QtConcurrentRun>
+#include <tuple>
 
 MainController::MainController(QObject* parent)
     : QObject(parent),
@@ -128,6 +145,11 @@ void MainController::setSettingsService(SettingsService* settingsService)
     m_settingsService = settingsService;
 }
 
+void MainController::setGitTaskRunner(GitTaskRunner* taskRunner)
+{
+    m_gitTaskRunner = taskRunner;
+}
+
 void MainController::setPullRequestController(PullRequestController* controller)
 {
     m_pullRequestController = controller;
@@ -154,35 +176,127 @@ void MainController::switchToRepository(const QString& repoPath)
     if (m_gitService)
         m_gitService->executor().setSilentMode(true);
 
-    if (m_changesController) {
-        m_changesController->refreshChanges(repoPath);
-    }
+    // ── 值拷贝 GitService，每个后台线程拥有独立的 executor 状态，
+    //     避免与主线程的 m_silentMode 等字段产生数据竞争 ──
+    const GitService svc = m_gitService ? *m_gitService : GitService();
+    const QString repo = repoPath;
 
+    FileChangeModel* const fcm = m_changesController
+        ? m_changesController->fileChangeModel() : nullptr;
+    CommitHistoryModel* const chm = m_historyController
+        ? m_historyController->commitHistoryModel() : nullptr;
+    BranchListModel* const blm = m_branchController
+        ? m_branchController->branchListModel() : nullptr;
+    StashListModel* const slm = m_stashController
+        ? m_stashController->stashListModel() : nullptr;
+    RemoteListModel* const rlm = m_remoteController
+        ? m_remoteController->remoteListModel() : nullptr;
+    ConflictFileModel* const cfm = m_conflictController
+        ? m_conflictController->conflictFileModel() : nullptr;
+
+    QPointer<MainController> self(this);
+
+    // ── 并行执行所有 git 查询（每个 QtConcurrent::run 在后台线程运行） ──
+
+    // 1. 工作区变更
+    QtConcurrent::run([svc, repo]() {
+        return svc.status(repo);
+    }).then([self, this, fcm, cfm, repo](Result<QList<FileChange>> result) {
+        if (!self) return;
+        if (result.isSuccess() && fcm) {
+            const QList<FileChange>& changes = result.value();
+            fcm->setFileChanges(std::vector<FileChange>(changes.begin(), changes.end()));
+            // 优化5: 冲突检测复用同一份 git status 结果
+            if (cfm) {
+                std::vector<ConflictFile> conflicts;
+                for (const FileChange& fc : changes) {
+                    if (fc.isConflict()) {
+                        ConflictFile cf;
+                        cf.setPath(fc.path());
+                        // 根据仓库状态推断冲突类型
+                        const QString gitDir = repo + QStringLiteral("/.git");
+                        if (QFileInfo::exists(gitDir + QStringLiteral("/rebase-merge"))
+                            || QFileInfo::exists(gitDir + QStringLiteral("/rebase-apply"))) {
+                            cf.setConflictType(QStringLiteral("rebase"));
+                        } else {
+                            cf.setConflictType(QStringLiteral("merge"));
+                        }
+                        if (cf.isValid())
+                            conflicts.push_back(cf);
+                    }
+                }
+                cfm->setConflictFiles(conflicts);
+            }
+        }
+        if (self->m_changesController)
+            emit self->m_changesController->changesRefreshed(result.isSuccess(),
+                result.isFailure() ? result.errorMessage() : QString());
+    });
+
+    // 2. 提交历史
+    QtConcurrent::run([svc, repo]() {
+        return svc.commitHistory(repo, 100);
+    }).then([self, this, chm](Result<QList<Commit>> result) {
+        if (!self) return;
+        if (result.isSuccess() && chm) {
+            const QList<Commit>& commits = result.value();
+            chm->setCommits(std::vector<Commit>(commits.begin(), commits.end()));
+        }
+        if (self->m_historyController)
+            emit self->m_historyController->historyLoaded(result.isSuccess(),
+                result.isFailure() ? result.errorMessage() : QString());
+    });
+
+    // 3. 提交树形图（已有异步实现，直接调用）
     if (m_historyController) {
-        m_historyController->loadHistory(repoPath);
-        m_historyController->loadCommitGraph(repoPath);
+        m_historyController->loadCommitGraph(repo);
     }
 
-    if (m_branchController) {
-        m_branchController->loadBranches(repoPath);
-    }
+    // 4. 分支列表
+    QtConcurrent::run([svc, repo]() {
+        return svc.branches(repo);
+    }).then([self, this, blm](Result<QList<Branch>> result) {
+        if (!self) return;
+        if (result.isSuccess() && blm) {
+            const QList<Branch>& branches = result.value();
+            blm->setBranches(std::vector<Branch>(branches.begin(), branches.end()));
+        }
+        if (self->m_branchController)
+            emit self->m_branchController->branchesLoaded(result.isSuccess(),
+                result.isFailure() ? result.errorMessage() : QString());
+    });
 
-    if (m_stashController) {
-        m_stashController->loadStashes(repoPath);
-    }
+    // 5. Stash 列表
+    QtConcurrent::run([svc, repo]() {
+        return svc.listStashes(repo);
+    }).then([self, this, slm](Result<std::vector<Stash>> result) {
+        if (!self) return;
+        if (result.isSuccess() && slm) {
+            slm->setStashes(result.value());
+        }
+        if (self->m_stashController)
+            emit self->m_stashController->stashesLoaded(result.isSuccess(),
+                result.isFailure() ? result.errorMessage() : QString());
+    });
 
-    if (m_remoteController) {
-        m_remoteController->loadRemotes(repoPath);
-    }
+    // 6. Remote 列表
+    QtConcurrent::run([svc, repo]() {
+        return svc.remoteDetails(repo);
+    }).then([self, this, rlm](Result<std::vector<Remote>> result) {
+        if (!self) return;
+        if (result.isSuccess() && rlm) {
+            rlm->setRemotes(result.value());
+        }
+        if (self->m_remoteController)
+            emit self->m_remoteController->remotesLoaded(result.isSuccess(),
+                result.isFailure() ? result.errorMessage() : QString());
+    });
 
-    if (m_conflictController) {
-        m_conflictController->loadConflicts(repoPath);
-    }
-
+    // 恢复主线程的 silent 模式（各后台线程使用独立拷贝，互不影响）
     if (m_gitService)
         m_gitService->executor().setSilentMode(false);
 
-    emit repositorySwitched(repoPath);
+    emit repositorySwitched(repo);
 }
 
 void MainController::closeCurrentRepository()

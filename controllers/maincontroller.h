@@ -9,6 +9,7 @@ class ChangesController;
 class ConflictController;
 class PullRequestController;
 class GitService;
+class GitTaskRunner;
 class HistoryController;
 class RemoteController;
 class RepositoryController;
@@ -36,6 +37,7 @@ public:
     void setPullRequestController(PullRequestController* controller);
     void setGitService(GitService* gitService);
     void setSettingsService(SettingsService* settingsService);
+    void setGitTaskRunner(GitTaskRunner* taskRunner);
 
     // -- 操作 --
     // 切换仓库并刷新全部数据
@@ -115,6 +117,9 @@ private:
 
     // 用户配置服务
     SettingsService* m_settingsService;
+
+    // 异步任务执行器
+    GitTaskRunner* m_gitTaskRunner = nullptr;
 
     // 当前仓库路径
     QString m_currentRepoPath;

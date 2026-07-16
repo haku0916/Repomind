@@ -413,16 +413,7 @@ Result<Repository> GitService::openRepository(const QString& repositoryPath) con
         return Result<Repository>::failure(QStringLiteral("Repository path cannot be empty."));
     }
 
-    const Result<bool> repositoryCheck = m_executor.isRepository(cleanPath);
-
-    if (repositoryCheck.isFailure()) {
-        return Result<Repository>::failure(repositoryCheck.errorMessage());
-    }
-
-    if (!repositoryCheck.value()) {
-        return Result<Repository>::failure(QStringLiteral("Path is not a Git repository."));
-    }
-
+    // 优化: 用单次 rev-parse --show-toplevel 同时完成"是否为仓库"和"获取根路径"两个检查
     const Result<QString> rootResult = m_executor.repositoryRoot(cleanPath);
 
     if (rootResult.isFailure()) {
@@ -433,23 +424,16 @@ Result<Repository> GitService::openRepository(const QString& repositoryPath) con
     repository.setState(GitTypes::RepositoryState::Ready);
     repository.setLastOpenedAt(QDateTime::currentDateTime());
 
+    // 仅获取关键路径信息（当前分支名）
     const Result<QString> branchResult = m_executor.currentBranch(rootResult.value());
     if (branchResult.isSuccess()) {
         repository.setCurrentBranch(branchResult.value());
     }
 
-    const QString defaultBranch = readDefaultBranch(m_executor, rootResult.value());
-    if (!defaultBranch.isEmpty()) {
-        repository.setDefaultBranch(defaultBranch);
-    } else {
-        repository.setDefaultBranch(repository.currentBranch());
-    }
-
-    const Result<QString> remoteResult = m_executor.remoteUrl(rootResult.value());
-    if (remoteResult.isSuccess()) {
-        repository.setRemoteName(QStringLiteral("origin"));
-        repository.setRemoteUrl(remoteResult.value());
-    }
+    // 非关键信息设置为异步获取的占位值，避免阻塞
+    // defaultBranch 和 remoteUrl 延迟到后续异步填充
+    repository.setDefaultBranch(branchResult.isSuccess()
+        ? branchResult.value() : QString());
 
     return Result<Repository>::success(repository);
 }

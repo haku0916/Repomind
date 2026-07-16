@@ -6,9 +6,12 @@
 #include "BaseController.h"
 #include <QString>
 
+#include "domain/diff.h"
+
 class DiffLineModel;
 class FileChangeModel;
 class GitService;
+class GitTaskRunner;
 
 class ChangesController : public BaseController
 {
@@ -20,6 +23,9 @@ public:
                                FileChangeModel* fileChangeModel,
                                DiffLineModel* diffLineModel,
                                QObject* parent = nullptr);
+
+    // 注入异步任务执行器
+    void setGitTaskRunner(GitTaskRunner* taskRunner);
 
     // 刷新工作区文件变更列表
     void refreshChanges(const QString& repoPath);
@@ -73,8 +79,15 @@ signals:
 
     // 操作发生错误
 
+private slots:
+    void onFileStaged(bool success, const QString& repoPath, const QString& filePath, const QString& errorMessage);
+    void onFileUnstaged(bool success, const QString& repoPath, const QString& filePath, const QString& errorMessage);
+    void onCommitFinished(bool success, const QString& repoPath, const QString& errorMessage);
+    void onDiffLoaded(bool success, const QString& repoPath, const QString& filePath, const Diff& diff, const QString& errorMessage);
+    void onAllFilesStaged(bool success, const QString& repoPath, const QString& errorMessage);
+
 private:
-    // Git 核心服务
+    // Git 核心服务（回退用）
     GitService* m_gitService;
 
     // 文件变更模型
@@ -82,6 +95,12 @@ private:
 
     // diff 行显示模型
     DiffLineModel* m_diffLineModel;
+
+    // 异步任务执行器
+    GitTaskRunner* m_taskRunner = nullptr;
+
+    // 当前操作的仓库路径（用于异步回调后刷新）
+    QString m_pendingRepoPath;
 };
 
 #endif // CHANGESCONTROLLER_H

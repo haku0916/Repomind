@@ -59,6 +59,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -588,10 +589,10 @@ void Application::connectMainWindowSignals()
 
     QObject::connect(window, &MainWindow::stageAllRequested, window, [this]() {
         if (ensureCurrentRepository(QStringLiteral("Stage all"))) {
-            const auto result = m_appContext->changesController()->stageAllFiles(currentRepositoryPath());
-            if (result.isSuccess()) {
-                showInfo(QStringLiteral("All files staged."));
-            }
+            // 注意: stageAllFiles 通过 GitTaskRunner 异步执行，
+            // 实际结果由 ChangesController::onAllFilesStaged 处理后
+            // 通过文件变更列表的自动刷新体现，不在此处检查返回值
+            m_appContext->changesController()->stageAllFiles(currentRepositoryPath());
         }
     });
 
@@ -1406,22 +1407,22 @@ void Application::activateRepository(const Repository& repository)
     }
 
     Repository activeRepository = repository;
-    activeRepository.setCurrentBranch(
-        currentBranchNameForPath(repository.localPath(), repository.currentBranch()));
 
-    // 检测 merge/rebase 状态
+    // 优化: repository.currentBranch() 已由 openRepository 填充，无需再次查询
+    // 仅当为空时才回退到同步查询（兼容旧代码路径）
+    if (activeRepository.currentBranch().isEmpty()) {
+        activeRepository.setCurrentBranch(
+            currentBranchNameForPath(repository.localPath()));
+    }
+
+    // 优化: 检测 merge/rebase 状态 — 纯文件系统检查，不调用 git 子进程
     QString stateHint;
-    GitService* gitService = m_appContext->gitService();
-    if (gitService) {
-        const Result<bool> mergingResult = gitService->isMerging(repository.localPath());
-        if (mergingResult.isSuccess() && mergingResult.value()) {
-            stateHint = QStringLiteral("merging");
-        } else {
-            const Result<bool> rebasingResult = gitService->isRebasing(repository.localPath());
-            if (rebasingResult.isSuccess() && rebasingResult.value()) {
-                stateHint = QStringLiteral("rebasing");
-            }
-        }
+    const QString gitDir = repository.localPath() + QStringLiteral("/.git");
+    if (QFileInfo::exists(gitDir + QStringLiteral("/MERGE_HEAD"))) {
+        stateHint = QStringLiteral("merging");
+    } else if (QFileInfo::exists(gitDir + QStringLiteral("/rebase-merge"))
+               || QFileInfo::exists(gitDir + QStringLiteral("/rebase-apply"))) {
+        stateHint = QStringLiteral("rebasing");
     }
 
     m_appContext->setCurrentRepository(activeRepository);
@@ -1470,22 +1471,20 @@ void Application::refreshCurrentRepositoryHeader()
         return;
     }
 
-    repository.setCurrentBranch(
-        currentBranchNameForPath(repository.localPath(), repository.currentBranch()));
+    // 仅在当前分支为空时回退到同步查询
+    if (repository.currentBranch().isEmpty()) {
+        repository.setCurrentBranch(
+            currentBranchNameForPath(repository.localPath(), repository.currentBranch()));
+    }
 
-    // 检测 merge/rebase 状态并生成提示
+    // 优化: 纯文件系统检查，不调用 git 子进程
     QString stateHint;
-    GitService* gitService = m_appContext->gitService();
-    if (gitService) {
-        const Result<bool> mergingResult = gitService->isMerging(repository.localPath());
-        if (mergingResult.isSuccess() && mergingResult.value()) {
-            stateHint = QStringLiteral("merging");
-        } else {
-            const Result<bool> rebasingResult = gitService->isRebasing(repository.localPath());
-            if (rebasingResult.isSuccess() && rebasingResult.value()) {
-                stateHint = QStringLiteral("rebasing");
-            }
-        }
+    const QString gitDir = repository.localPath() + QStringLiteral("/.git");
+    if (QFileInfo::exists(gitDir + QStringLiteral("/MERGE_HEAD"))) {
+        stateHint = QStringLiteral("merging");
+    } else if (QFileInfo::exists(gitDir + QStringLiteral("/rebase-merge"))
+               || QFileInfo::exists(gitDir + QStringLiteral("/rebase-apply"))) {
+        stateHint = QStringLiteral("rebasing");
     }
 
     m_appContext->setCurrentRepository(repository);

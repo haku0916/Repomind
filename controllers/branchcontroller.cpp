@@ -48,6 +48,13 @@ void BranchController::loadBranches(const QString& repoPath)
 
 Result<void> BranchController::createBranch(const QString& repoPath, const QString& branchName)
 {
+    if (m_taskRunner) {
+        m_currentRepoPath = repoPath;
+        m_taskRunner->createBranch(repoPath, branchName);
+        return Result<void>::success();
+    }
+
+    // 回退：同步执行
     if (!m_branchService) {
         const QString errorMessage = QStringLiteral("Branch service is not available.");
         emit operationFinished(QStringLiteral("createBranch"), false, errorMessage);
@@ -62,7 +69,6 @@ Result<void> BranchController::createBranch(const QString& repoPath, const QStri
         return result;
     }
 
-    // 创建成功后自动刷新分支列表
     loadBranches(repoPath);
 
     emit operationFinished(QStringLiteral("createBranch"), true, QString());
@@ -71,6 +77,13 @@ Result<void> BranchController::createBranch(const QString& repoPath, const QStri
 
 Result<void> BranchController::checkoutBranch(const QString& repoPath, const QString& branchName)
 {
+    if (m_taskRunner) {
+        m_currentRepoPath = repoPath;
+        m_taskRunner->checkoutBranch(repoPath, branchName);
+        return Result<void>::success();
+    }
+
+    // 回退：同步执行
     if (!m_branchService) {
         const QString errorMessage = QStringLiteral("Branch service is not available.");
         emit operationFinished(QStringLiteral("checkoutBranch"), false, errorMessage);
@@ -85,7 +98,6 @@ Result<void> BranchController::checkoutBranch(const QString& repoPath, const QSt
         return result;
     }
 
-    // 切换成功后自动刷新分支列表
     loadBranches(repoPath);
 
     emit operationFinished(QStringLiteral("checkoutBranch"), true, QString());
@@ -94,6 +106,13 @@ Result<void> BranchController::checkoutBranch(const QString& repoPath, const QSt
 
 Result<void> BranchController::deleteBranch(const QString& repoPath, const QString& branchName, bool force)
 {
+    if (m_taskRunner) {
+        m_currentRepoPath = repoPath;
+        m_taskRunner->deleteBranch(repoPath, branchName, force);
+        return Result<void>::success();
+    }
+
+    // 回退：同步执行
     if (!m_branchService) {
         const QString errorMessage = QStringLiteral("Branch service is not available.");
         emit operationFinished(QStringLiteral("deleteBranch"), false, errorMessage);
@@ -108,7 +127,6 @@ Result<void> BranchController::deleteBranch(const QString& repoPath, const QStri
         return result;
     }
 
-    // 删除成功后自动刷新分支列表
     loadBranches(repoPath);
 
     emit operationFinished(QStringLiteral("deleteBranch"), true, QString());
@@ -203,7 +221,25 @@ void BranchController::setRebaseController(RebaseController* controller)
 
 void BranchController::setGitTaskRunner(GitTaskRunner* taskRunner)
 {
+    if (m_taskRunner) {
+        QObject::disconnect(m_taskRunner, &GitTaskRunner::branchCreated,
+                            this, &BranchController::onBranchCreated);
+        QObject::disconnect(m_taskRunner, &GitTaskRunner::branchCheckedOut,
+                            this, &BranchController::onBranchCheckedOut);
+        QObject::disconnect(m_taskRunner, &GitTaskRunner::branchDeleted,
+                            this, &BranchController::onBranchDeleted);
+    }
+
     m_taskRunner = taskRunner;
+
+    if (m_taskRunner) {
+        QObject::connect(m_taskRunner, &GitTaskRunner::branchCreated,
+                         this, &BranchController::onBranchCreated);
+        QObject::connect(m_taskRunner, &GitTaskRunner::branchCheckedOut,
+                         this, &BranchController::onBranchCheckedOut);
+        QObject::connect(m_taskRunner, &GitTaskRunner::branchDeleted,
+                         this, &BranchController::onBranchDeleted);
+    }
 }
 
 MergeController* BranchController::mergeController() const
@@ -377,5 +413,40 @@ void BranchController::connectMergeRebaseSignals()
                          this, &BranchController::onRebaseConflict);
         QObject::connect(m_rebaseController, &RebaseController::rebaseFailed,
                          this, &BranchController::onRebaseFailed);
+    }
+}
+
+// -- GitTaskRunner 异步回调 --
+
+void BranchController::onBranchCreated(bool success, const QString& repoPath, const QString& branchName, const QString& errorMessage)
+{
+    if (success) {
+        loadBranches(repoPath);
+        emit operationFinished(QStringLiteral("createBranch"), true, QString());
+    } else {
+        emit operationFinished(QStringLiteral("createBranch"), false, errorMessage);
+        emit errorOccurred(QStringLiteral("createBranch"), errorMessage);
+    }
+}
+
+void BranchController::onBranchCheckedOut(bool success, const QString& repoPath, const QString& branchName, const QString& errorMessage)
+{
+    if (success) {
+        loadBranches(repoPath);
+        emit operationFinished(QStringLiteral("checkoutBranch"), true, QString());
+    } else {
+        emit operationFinished(QStringLiteral("checkoutBranch"), false, errorMessage);
+        emit errorOccurred(QStringLiteral("checkoutBranch"), errorMessage);
+    }
+}
+
+void BranchController::onBranchDeleted(bool success, const QString& repoPath, const QString& branchName, const QString& errorMessage)
+{
+    if (success) {
+        loadBranches(repoPath);
+        emit operationFinished(QStringLiteral("deleteBranch"), true, QString());
+    } else {
+        emit operationFinished(QStringLiteral("deleteBranch"), false, errorMessage);
+        emit errorOccurred(QStringLiteral("deleteBranch"), errorMessage);
     }
 }

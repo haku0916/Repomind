@@ -6,6 +6,7 @@
 #include "models/commithistorymodel.h"
 #include "models/difflinemodel.h"
 #include "services/gitservice.h"
+#include "services/gittaskrunner.h"
 
 #include <QList>
 #include <QtConcurrent/QtConcurrentRun>
@@ -23,6 +24,21 @@ HistoryController::HistoryController(GitService* gitService,
     m_commitGraphModel(commitGraphModel),
     m_diffLineModel(diffLineModel)
 {
+}
+
+void HistoryController::setGitTaskRunner(GitTaskRunner* taskRunner)
+{
+    if (m_taskRunner) {
+        QObject::disconnect(m_taskRunner, &GitTaskRunner::commitDiffLoaded,
+                            this, &HistoryController::onCommitDiffLoaded);
+    }
+
+    m_taskRunner = taskRunner;
+
+    if (m_taskRunner) {
+        QObject::connect(m_taskRunner, &GitTaskRunner::commitDiffLoaded,
+                         this, &HistoryController::onCommitDiffLoaded);
+    }
 }
 
 void HistoryController::loadHistory(const QString& repoPath, int maxCount)
@@ -139,6 +155,12 @@ Result<Commit> HistoryController::getCommitDetail(const QString& repoPath, const
 
 void HistoryController::loadCommitDiff(const QString& repoPath, const QString& commitHash)
 {
+    if (m_taskRunner) {
+        m_taskRunner->loadCommitDiff(repoPath, commitHash);
+        return;
+    }
+
+    // 回退：同步执行
     if (!m_gitService) {
         emit commitDiffLoaded(false, commitHash, QStringLiteral("Git service is not available."));
         return;
@@ -159,6 +181,23 @@ void HistoryController::loadCommitDiff(const QString& repoPath, const QString& c
     }
 
     emit commitDiffLoaded(true, commitHash, QString());
+}
+
+void HistoryController::onCommitDiffLoaded(bool success, const QString& repoPath, const QString& commitHash, const QString& filePath, const QString& rawText, const QString& errorMessage)
+{
+    Q_UNUSED(repoPath);
+    Q_UNUSED(filePath);
+
+    if (success) {
+        const Diff diff = Diff::fromUnifiedDiff(rawText);
+        if (m_diffLineModel) {
+            m_diffLineModel->setDiff(diff);
+        }
+    } else {
+        emit errorOccurred(QStringLiteral("loadCommitDiff"), errorMessage);
+    }
+
+    emit commitDiffLoaded(success, commitHash, errorMessage);
 }
 
 QList<Commit> HistoryController::filterByAuthor(const QString& author) const
