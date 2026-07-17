@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.19)
-project(SakiGit LANGUAGES CXX)
+project(SakiGit LANGUAGES CXX RC)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Concurrent Network Svg)
 
@@ -201,6 +201,7 @@ qt_add_executable(SakiGit
     test/CliCommandParserTest.h test/CliCommandParserTest.cpp
     test/GenerateCommitCommandTest.h test/GenerateCommitCommandTest.cpp
     test/ReviewCommandTest.h test/ReviewCommandTest.cpp
+    app.rc
 )
 
 target_include_directories(SakiGit PRIVATE
