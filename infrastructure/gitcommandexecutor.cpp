@@ -393,6 +393,40 @@ Result<void> GitCommandExecutor::unstageFile(const QString& repositoryPath,
     return Result<void>::success();
 }
 
+Result<void> GitCommandExecutor::restoreFile(const QString& repositoryPath,
+                                            const QString& filePath) const
+{
+    const QStringList arguments =
+        QStringList() << QStringLiteral("restore") << QStringLiteral("--") << filePath;
+    const Result<void> result = executeAndCheckVoid(
+        arguments, repositoryPath, QStringLiteral("restoreFile"));
+    if (result.isFailure())
+        return Result<void>::failure(
+            result.error().withContextValue(QStringLiteral("filePath"), filePath));
+    return Result<void>::success();
+}
+
+Result<void> GitCommandExecutor::mvFile(const QString& repositoryPath,
+                                        const QString& oldPath,
+                                        const QString& newPath) const
+{
+    const QString cleanOld = oldPath.trimmed();
+    const QString cleanNew = newPath.trimmed();
+    if (cleanOld.isEmpty() || cleanNew.isEmpty()) {
+        return Result<void>::failure(
+            Error::invalidArgument(QStringLiteral("Source and destination paths cannot be empty.")));
+    }
+    const QStringList arguments =
+        QStringList() << QStringLiteral("mv") << cleanOld << cleanNew;
+    const Result<void> result = executeAndCheckVoid(
+        arguments, repositoryPath, QStringLiteral("mvFile"));
+    if (result.isFailure())
+        return Result<void>::failure(
+            result.error().withContextValue(QStringLiteral("oldPath"), cleanOld)
+                .withContextValue(QStringLiteral("newPath"), cleanNew));
+    return Result<void>::success();
+}
+
 Result<void> GitCommandExecutor::commit(const QString& repositoryPath,
                                         const QString& message) const
 {

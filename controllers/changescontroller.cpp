@@ -262,11 +262,62 @@ Result<void> ChangesController::discardChanges(const QString& repoPath, const QS
 {
     Q_UNUSED(repoPath);
     Q_UNUSED(filePath);
+    if (!m_gitService) {
+        return Result<void>::failure(QStringLiteral("Git service is not available."));
+    }
 
-    const QString errorMessage =
-        QStringLiteral("discardChanges requires GitService::restoreFile which is not yet implemented.");
-    emit errorOccurred(QStringLiteral("discardChanges"), errorMessage);
-    return Result<void>::failure(errorMessage);
+    const Result<void> result = m_gitService->restoreFile(repoPath, filePath);
+
+    if (result.isFailure()) {
+        emit errorOccurred(QStringLiteral("discardChanges"), result.errorMessage());
+        return result;
+    }
+
+    // 丢弃成功后自动刷新变更列表
+    refreshChanges(repoPath);
+
+    return Result<void>::success();
+}
+
+Result<void> ChangesController::ignoreFile(const QString& repoPath, const QString& filePath)
+{
+    if (!m_gitService) {
+        return Result<void>::failure(QStringLiteral("Git service is not available."));
+    }
+
+    // 取文件路径的最后一段作为忽略模式
+    const QString pattern = filePath.section(QLatin1Char('/'), -1);
+
+    const Result<void> result = m_gitService->addToGitignore(repoPath, pattern);
+
+    if (result.isFailure()) {
+        emit errorOccurred(QStringLiteral("ignoreFile"), result.errorMessage());
+        return result;
+    }
+
+    // 忽略成功后自动刷新变更列表
+    refreshChanges(repoPath);
+
+    return Result<void>::success();
+}
+
+Result<void> ChangesController::renameFile(const QString& repoPath, const QString& oldPath, const QString& newPath)
+{
+    if (!m_gitService) {
+        return Result<void>::failure(QStringLiteral("Git service is not available."));
+    }
+
+    const Result<void> result = m_gitService->renameFile(repoPath, oldPath, newPath);
+
+    if (result.isFailure()) {
+        emit errorOccurred(QStringLiteral("renameFile"), result.errorMessage());
+        return result;
+    }
+
+    // 重命名成功后自动刷新变更列表
+    refreshChanges(repoPath);
+
+    return Result<void>::success();
 }
 
 FileChangeModel* ChangesController::fileChangeModel() const

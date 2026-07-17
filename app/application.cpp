@@ -574,6 +574,109 @@ void Application::connectMainWindowSignals()
         }
     });
 
+    QObject::connect(window, &MainWindow::discardRequested, window, [this](const QModelIndex& index) {
+        if (!ensureCurrentRepository(QStringLiteral("Discard changes"))) {
+            return;
+        }
+
+        FileChangeModel* model = m_appContext ? m_appContext->fileChangeModel() : nullptr;
+        if (!model || !index.isValid()) {
+            return;
+        }
+
+        const FileChange change = model->fileChangeAt(index.row());
+        if (change.path().isEmpty()) {
+            return;
+        }
+
+        const auto btn = QMessageBox::warning(
+            m_mainWindow.get(),
+            QStringLiteral("Discard Changes"),
+            QStringLiteral("This will permanently discard all changes to \"%1\".\n\nThis action cannot be undone. Continue?")
+                .arg(change.path()),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::No);
+
+        if (btn != QMessageBox::Yes) {
+            return;
+        }
+
+        const auto result = m_appContext->changesController()->discardChanges(
+            currentRepositoryPath(), change.path());
+        if (result.isFailure()) {
+            showError(QStringLiteral("Discard changes"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::ignoreRequested, window, [this](const QModelIndex& index) {
+        if (!ensureCurrentRepository(QStringLiteral("Ignore file"))) {
+            return;
+        }
+
+        FileChangeModel* model = m_appContext ? m_appContext->fileChangeModel() : nullptr;
+        if (!model || !index.isValid()) {
+            return;
+        }
+
+        const FileChange change = model->fileChangeAt(index.row());
+        if (change.path().isEmpty()) {
+            return;
+        }
+
+        const auto result = m_appContext->changesController()->ignoreFile(
+            currentRepositoryPath(), change.path());
+        if (result.isSuccess()) {
+            showInfo(QStringLiteral("Added \"%1\" to .gitignore").arg(change.path()));
+        } else {
+            showError(QStringLiteral("Ignore file"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::renameRequested, window, [this](const QModelIndex& index) {
+        if (!ensureCurrentRepository(QStringLiteral("Rename file"))) {
+            return;
+        }
+
+        FileChangeModel* model = m_appContext ? m_appContext->fileChangeModel() : nullptr;
+        if (!model || !index.isValid()) {
+            return;
+        }
+
+        const FileChange change = model->fileChangeAt(index.row());
+        if (change.path().isEmpty()) {
+            return;
+        }
+
+        const QString oldPath = change.path();
+        // 从仓库相对路径中提取文件名和父目录
+        const int lastSlash = oldPath.lastIndexOf(QLatin1Char('/'));
+        const QString oldName = (lastSlash >= 0) ? oldPath.mid(lastSlash + 1) : oldPath;
+        const QString parentDir = (lastSlash >= 0) ? oldPath.left(lastSlash) : QString();
+
+        bool ok = false;
+        const QString newName = QInputDialog::getText(
+            m_mainWindow.get(),
+            QStringLiteral("Rename File"),
+            QStringLiteral("New name for \"%1\":"),
+            QLineEdit::Normal,
+            oldName,
+            &ok);
+
+        if (!ok || newName.isEmpty() || newName == oldName) {
+            return;
+        }
+
+        // 保持仓库相对路径
+        const QString newPath = parentDir.isEmpty()
+            ? newName
+            : parentDir + QStringLiteral("/") + newName;
+        const auto result = m_appContext->changesController()->renameFile(
+            currentRepositoryPath(), oldPath, newPath);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Rename file"), result.errorMessage());
+        }
+    });
+
     QObject::connect(window, &MainWindow::stageAllRequested, window, [this]() {
         if (ensureCurrentRepository(QStringLiteral("Stage all"))) {
             // 注意: stageAllFiles 通过 GitTaskRunner 异步执行，

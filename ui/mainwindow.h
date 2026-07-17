@@ -167,6 +167,11 @@ signals:
     void stageAllRequested();
     void unstageAllRequested();
 
+    // 文件变更右键菜单操作（从 ChangesPage 转发）
+    void discardRequested(const QModelIndex& index);
+    void ignoreRequested(const QModelIndex& index);
+    void renameRequested(const QModelIndex& index);
+
     // 用户请求打开偏好设置对话框
     void preferencesRequested();
 

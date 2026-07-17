@@ -993,6 +993,12 @@ void MainWindow::setupCentralArea()
             this, &MainWindow::stageRequested);
     connect(m_changesPage, &ChangesPage::unstageRequested,
             this, &MainWindow::unstageRequested);
+    connect(m_changesPage, &ChangesPage::discardRequested,
+            this, &MainWindow::discardRequested);
+    connect(m_changesPage, &ChangesPage::ignoreRequested,
+            this, &MainWindow::ignoreRequested);
+    connect(m_changesPage, &ChangesPage::renameRequested,
+            this, &MainWindow::renameRequested);
     connect(m_changesPage, &ChangesPage::stageAllRequested,
             this, &MainWindow::stageAllRequested);
     connect(m_changesPage, &ChangesPage::unstageAllRequested,

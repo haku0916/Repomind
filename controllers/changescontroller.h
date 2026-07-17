@@ -52,6 +52,12 @@ public:
     // 丢弃指定文件的变更
     Result<void> discardChanges(const QString& repoPath, const QString& filePath);
 
+    // 将指定文件添加到 .gitignore
+    Result<void> ignoreFile(const QString& repoPath, const QString& filePath);
+
+    // 重命名指定的已跟踪文件
+    Result<void> renameFile(const QString& repoPath, const QString& oldPath, const QString& newPath);
+
     // 返回文件变更模型
     FileChangeModel* fileChangeModel() const;
 

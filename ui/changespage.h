@@ -63,6 +63,15 @@ signals:
     // 请求取消暂存指定文件
     void unstageRequested(const QModelIndex& index);
 
+    // 请求丢弃指定文件的更改
+    void discardRequested(const QModelIndex& index);
+
+    // 请求将指定文件添加到 .gitignore
+    void ignoreRequested(const QModelIndex& index);
+
+    // 请求重命名指定文件
+    void renameRequested(const QModelIndex& index);
+
     // 请求暂存全部文件
     void stageAllRequested();
 
