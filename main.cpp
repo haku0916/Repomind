@@ -35,6 +35,10 @@
 #include <QCoreApplication>
 #include <QTextStream>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
 namespace {
 
 // ============================================================================
@@ -322,7 +326,10 @@ int runAllTests()
 
 int main(int argc, char* argv[])
 {
-    // 直接从 argv 构建参数列表（在 QCoreApplication 构造前使用）
+    // 在创建 QApplication 之前检查运行模式，
+    // 测试模式使用 QCoreApplication（无需 GUI 支持），
+    // 正常模式使用 QApplication（完整图形界面）。
+    // 直接从 argv 构建参数列表（不能在 QApplication 创建前调用 arguments()）
     QStringList arguments;
     arguments.reserve(argc);
     for (int i = 0; i < argc; ++i) {
@@ -330,6 +337,15 @@ int main(int argc, char* argv[])
     }
 
     const RunMode mode = detectRunMode(arguments);
+
+    // Windows GUI 子系统默认无控制台，CLI/Help/Test 模式需要附加到父控制台
+#ifdef Q_OS_WIN
+    if (mode != RunMode::Normal) {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+        freopen("CONOUT$", "w", stdout);
+        freopen("CONOUT$", "w", stderr);
+    }
+#endif
 
     switch (mode) {
 
