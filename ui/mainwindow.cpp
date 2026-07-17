@@ -384,7 +384,7 @@ void MainWindow::handlePageTabChanged(int index)
 void MainWindow::setupUi()
 {
     setObjectName(QStringLiteral("MainWindow"));
-    setWindowTitle(tr("RepoMind"));
+    setWindowTitle(tr("SakiGit"));
     resize(1180, 760);
 
     setupActions();

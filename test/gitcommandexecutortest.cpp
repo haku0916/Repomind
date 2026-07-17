@@ -73,7 +73,7 @@ bool GitCommandExecutorTest::gitVersionCanExecute(QString* errorMessage) const
 bool GitCommandExecutorTest::invalidGitCommandReturnsError(QString* errorMessage) const
 {
     const Result<GitCommandExecutor::CommandResult> result =
-        m_executor.run(QStringList() << QStringLiteral("repomind-invalid-command"));
+        m_executor.run(QStringList() << QStringLiteral("sakigit-invalid-command"));
 
     if (result.isFailure()) {
         return fail(errorMessage,

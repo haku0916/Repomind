@@ -17,8 +17,8 @@ bool CredentialStoreTest::runAll(QString* errorMessage)
 // 测试 3: token 保存
 bool CredentialStoreTest::saveTokenTest(QString* errorMessage)
 {
-    QCoreApplication::setOrganizationName(QStringLiteral("RepoMindTest"));
-    QCoreApplication::setApplicationName(QStringLiteral("RepoMindTest_Save"));
+    QCoreApplication::setOrganizationName(QStringLiteral("SakiGitTest"));
+    QCoreApplication::setApplicationName(QStringLiteral("SakiGitTest_Save"));
 
     SettingsService settings(QCoreApplication::organizationName(),
                              QCoreApplication::applicationName());
@@ -48,8 +48,8 @@ bool CredentialStoreTest::saveTokenTest(QString* errorMessage)
 // 测试 4: token 读取
 bool CredentialStoreTest::loadTokenTest(QString* errorMessage)
 {
-    QCoreApplication::setOrganizationName(QStringLiteral("RepoMindTest"));
-    QCoreApplication::setApplicationName(QStringLiteral("RepoMindTest_Load"));
+    QCoreApplication::setOrganizationName(QStringLiteral("SakiGitTest"));
+    QCoreApplication::setApplicationName(QStringLiteral("SakiGitTest_Load"));
 
     SettingsService settings(QCoreApplication::organizationName(),
                              QCoreApplication::applicationName());

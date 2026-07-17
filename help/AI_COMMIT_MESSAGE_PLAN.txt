@@ -681,7 +681,7 @@ PreferencesDialog（ui/preferencesdialog.h）目前只有：
   - CommitMessageSuggestion 和 ReviewFinding 是同级 domain 类
 
 ### 与 Phase 7（CLI / Git Hook）的关系
-  - CLI 命令 `repomind commit-message --repo .` 直接调用 CommitMessageService
+  - CLI 命令 `sakigit commit-message --repo .` 直接调用 CommitMessageService
   - 服务层设计时预留纯 headless 调用能力（不依赖 QWidget）
 
 ### 与 Phase 9（GitHub / PR）的关系

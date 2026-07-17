@@ -78,9 +78,9 @@ QString CliCommandParser::globalHelp() const
     QString help;
     QTextStream out(&help);
 
-    out << "RepoMind - AI-assisted Git command line tool\n"
+    out << "SakiGit - AI-assisted Git command line tool\n"
         << "\n"
-        << "Usage: RepoMind <command> [options]\n"
+        << "Usage: SakiGit <command> [options]\n"
         << "\n"
         << "Commands:\n";
 
@@ -101,8 +101,8 @@ QString CliCommandParser::globalHelp() const
         << "  --strict          Non-zero exit on critical/high findings (for 'review')\n"
         << "  --help, -h        Show help for a command\n"
         << "\n"
-        << "Run 'RepoMind <command> --help' for command-specific options.\n"
-        << "Without any command, RepoMind launches the graphical interface.\n";
+        << "Run 'SakiGit <command> --help' for command-specific options.\n"
+        << "Without any command, SakiGit launches the graphical interface.\n";
 
     return help;
 }
@@ -117,7 +117,7 @@ QString CliCommandParser::commandHelp(const QString& commandName) const
     QString help;
     QTextStream out(&help);
 
-    out << "Usage: RepoMind " << it.value()->usage() << "\n"
+    out << "Usage: SakiGit " << it.value()->usage() << "\n"
         << "\n"
         << it.value()->description() << "\n";
 

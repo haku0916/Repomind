@@ -9,11 +9,11 @@
 // 保持与二五计划文件结构的一致性。
 //
 // 未来当构建系统支持独立的 headless 可执行文件时，可在此文件中实现
-// 独立的 main() 函数，编译为 repomind 可执行文件。
+// 独立的 main() 函数，编译为 sakigit 可执行文件。
 //
-// 用法（通过 RepoMind 可执行文件）：
-//   RepoMind commit-message --repo <path>
-//   RepoMind review --repo <path> [--staged] [--strict]
+// 用法（通过 SakiGit 可执行文件）：
+//   SakiGit commit-message --repo <path>
+//   SakiGit review --repo <path> [--staged] [--strict]
 // ============================================================================
 
 #include "cli/CliApplication.h"

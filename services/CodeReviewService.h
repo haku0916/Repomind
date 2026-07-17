@@ -19,12 +19,12 @@ public:
     CodeReviewService(GitService* gitService, AIService* aiService);
 
     // 审查暂存区变更。
-    // 对应 CLI: repomind review --repo . --staged
+    // 对应 CLI: sakigit review --repo . --staged
     Result<std::vector<ReviewFinding>> reviewStagedDiff(
         const QString& repoPath);
 
     // 审查工作区变更（未暂存）。
-    // 对应 CLI: repomind review --repo .
+    // 对应 CLI: sakigit review --repo .
     Result<std::vector<ReviewFinding>> reviewWorkingTreeDiff(
         const QString& repoPath);
 

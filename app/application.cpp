@@ -69,7 +69,7 @@
 #include <QStringList>
 
 namespace {
-const char* OrganizationName = "RepoMind";
+const char* OrganizationName = "SakiGit";
 
 // 用于从 git remote URL 解析 owner / repo / provider 的辅助结构
 struct RemoteRepoInfo {
@@ -102,7 +102,7 @@ RemoteRepoInfo resolveRemoteRepo(AppContext* ctx, const QString& repoPath)
     return info;
 }
 
-const char* ApplicationName = "RepoMind";
+const char* ApplicationName = "SakiGit";
 const char* ApplicationVersion = "0.1.0";
 
 QString defaultLogFilePath()
@@ -110,10 +110,10 @@ QString defaultLogFilePath()
     QString basePath = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
 
     if (basePath.trimmed().isEmpty()) {
-        basePath = QDir::homePath() + QStringLiteral("/.repomind");
+        basePath = QDir::homePath() + QStringLiteral("/.sakigit");
     }
 
-    return QDir(basePath).filePath(QStringLiteral("logs/repomind.log"));
+    return QDir(basePath).filePath(QStringLiteral("logs/sakigit.log"));
 }
 
 QString formatCommitDetail(const Commit& commit)

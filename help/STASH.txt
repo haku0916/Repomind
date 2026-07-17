@@ -2,9 +2,9 @@
 STASH 模块技术文档
 =================================================================
 
-版本：v1.0（基于 RepoMind stashDevelop 分支）
+版本：v1.0（基于 SakiGit stashDevelop 分支）
 日期：2026-07-09
-目录：D:/Qt/project/RepoMind/src/
+目录：D:/Qt/project/SakiGit/src/
 定位：完整实现 Git Stash 功能的横切模块——覆盖从底层 Git 命令执行
       到上层 UI 交互的全部六层架构。
 
@@ -18,7 +18,7 @@ STASH 模块技术文档
   以便在不提交当前修改的情况下切换分支或执行其他操作。
   贮藏的内容可以随时恢复（apply）或删除（drop）。
 
-  RepoMind 的 Stash 模块提供完整的 Stash 管理能力：
+  SakiGit 的 Stash 模块提供完整的 Stash 管理能力：
     - 列出当前仓库的所有贮藏（list）
     - 创建新的贮藏（save / push）
     - 恢复贮藏的修改（apply）
@@ -64,7 +64,7 @@ STASH 模块技术文档
 
 1.1 分层定位
 -----------
-  Stash 模块严格遵循 RepoMind 的四色架构，自下而上依次为：
+  Stash 模块严格遵循 SakiGit 的四色架构，自下而上依次为：
 
     infrastructure → domain → services → models/controllers → ui
         (蓝)           (绿)      (绿)        (橙)            (红)
@@ -688,7 +688,7 @@ STASH 模块技术文档
 12.1 底层命令映射
 ----------------
   ┌─────────────────────────┬───────────────────────────────────┐
-  │ RepoMind 方法            │ Git 命令                           │
+  │ SakiGit 方法            │ Git 命令                           │
   ├─────────────────────────┼───────────────────────────────────┤
   │ stashList()              │ git stash list                    │
   │ stashPush()              │ git stash push [-m <message>]     │
@@ -750,9 +750,9 @@ STASH 模块技术文档
 13.3 测试运行
 -----------
   命令行入口（main.cpp 注册）：
-    RepoMind.exe --run-stashservicetest
-    RepoMind.exe --run-stashlistmodeltest
-    RepoMind.exe --run-all-tests（包含上述两项）
+    SakiGit.exe --run-stashservicetest
+    SakiGit.exe --run-stashlistmodeltest
+    SakiGit.exe --run-all-tests（包含上述两项）
 
   测试模式使用 QCoreApplication（无 GUI），不创建窗口。
 

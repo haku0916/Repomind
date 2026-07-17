@@ -657,15 +657,15 @@ src/services/CodeReviewService.h
 ## CLI 命令建议
 
 ```bash
-repomind commit-message --repo .
-repomind review --repo .
-repomind review --repo . --staged
+sakigit commit-message --repo .
+sakigit review --repo .
+sakigit review --repo . --staged
 ```
 
 ## Git Hook 使用方式
 
 ```bash
-repomind review --repo . --staged
+sakigit review --repo . --staged
 ```
 
 可用于：

@@ -82,7 +82,7 @@ detectRunMode(argv):
 | 测试 | git 命令 | 验证点 |
 |---|---|---|
 | `gitVersionCanExecute` | `git --version` | stdout 以 `"git version"` 开头 |
-| `invalidGitCommandReturnsError` | `git repomind-invalid` | exitCode ≠ 0 + error 非空 |
+| `invalidGitCommandReturnsError` | `git sakigit-invalid` | exitCode ≠ 0 + error 非空 |
 | `gitStatusFailsInNormalDirectory` | `git status --porcelain`（非 git 目录） | exitCode ≠ 0 |
 | `gitStatusWorksInTestRepository` | `git init` → `git status --porcelain` | exitCode = 0 + stderr 为空 |
 

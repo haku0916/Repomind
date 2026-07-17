@@ -96,7 +96,7 @@ QNetworkRequest HttpClient::makeRequest(const QString& fullUrl) const
     request.setHeader(QNetworkRequest::ContentTypeHeader,
                       QStringLiteral("application/json"));
     request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("RepoMind/1.0"));
+                      QStringLiteral("SakiGit/1.0"));
 
     // 应用平台自定义请求头
     for (auto it = m_customHeaders.begin(); it != m_customHeaders.end(); ++it) {

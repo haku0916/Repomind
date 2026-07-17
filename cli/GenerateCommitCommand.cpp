@@ -37,7 +37,7 @@ CliResult GenerateCommitCommand::run(const QStringList& args)
     // 1. 基础设施检查：SettingsService 是否存在
     if (!m_settingsService) {
         return CliResult::failure(CliExitCode::AINotConfigured,
-                                  QStringLiteral("repomind commit-message: error: "
+                                  QStringLiteral("sakigit commit-message: error: "
                                                  "Settings service not available."));
     }
 
@@ -47,14 +47,14 @@ CliResult GenerateCommitCommand::run(const QStringList& args)
     const QFileInfo repoInfo(repoPath);
     if (!repoInfo.exists() || !repoInfo.isDir()) {
         return CliResult::failure(CliExitCode::GeneralError,
-                                  QStringLiteral("repomind commit-message: error: "
+                                  QStringLiteral("sakigit commit-message: error: "
                                                  "Repository not found: %1").arg(repoPath));
     }
 
     const QDir repoDir(repoPath);
     if (!repoDir.exists(QStringLiteral(".git"))) {
         return CliResult::failure(CliExitCode::GeneralError,
-                                  QStringLiteral("repomind commit-message: error: "
+                                  QStringLiteral("sakigit commit-message: error: "
                                                  "Not a Git repository: %1").arg(repoPath));
     }
 
@@ -62,16 +62,16 @@ CliResult GenerateCommitCommand::run(const QStringList& args)
     const QString apiKey = m_settingsService->aiApiKey();
     if (apiKey.isEmpty()) {
         return CliResult::failure(CliExitCode::AINotConfigured,
-                                  QStringLiteral("repomind commit-message: error: "
+                                  QStringLiteral("sakigit commit-message: error: "
                                                  "AI service not configured.\n"
                                                  "Please set up your AI provider, API key, "
-                                                 "and model in RepoMind Settings."));
+                                                 "and model in SakiGit Settings."));
     }
 
     // 4. 服务可用性检查
     if (!m_commitMessageService) {
         return CliResult::failure(CliExitCode::GeneralError,
-                                  QStringLiteral("repomind commit-message: error: "
+                                  QStringLiteral("sakigit commit-message: error: "
                                                  "Commit message service not available."));
     }
 
@@ -84,13 +84,13 @@ CliResult GenerateCommitCommand::run(const QStringList& args)
         if (errorMsg.contains(QStringLiteral("stage"), Qt::CaseInsensitive) ||
             errorMsg.contains(QStringLiteral("暂存"), Qt::CaseInsensitive)) {
             return CliResult::failure(CliExitCode::GeneralError,
-                                      QStringLiteral("repomind commit-message: error: "
+                                      QStringLiteral("sakigit commit-message: error: "
                                                      "No staged changes found. "
                                                      "Please stage files first using 'git add'."));
         }
 
         return CliResult::failure(CliExitCode::AIServiceError,
-                                  QStringLiteral("repomind commit-message: error: %1")
+                                  QStringLiteral("sakigit commit-message: error: %1")
                                       .arg(errorMsg));
     }
 

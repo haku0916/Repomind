@@ -11,8 +11,8 @@
 namespace {
 
 // 测试专用 org/app 名，隔离 QSettings 避免污染用户真实配置
-const QString kTestOrg = QStringLiteral("RepoMindTest_RepositoryService");
-const QString kTestApp = QStringLiteral("RepoMindTest");
+const QString kTestOrg = QStringLiteral("SakiGitTest_RepositoryService");
+const QString kTestApp = QStringLiteral("SakiGitTest");
 
 // 使用 QTemporaryDir + git init + 初始提交创建最小可用仓库
 bool initTempRepo(const QString& path, QString* errorMessage)
@@ -514,8 +514,8 @@ bool RepositoryServiceTest::removeRecentRepositoryNullSettingsService(QString* e
 bool RepositoryServiceTest::recentRepositoriesDelegation(QString* errorMessage)
 {
     // 使用独立的 org/app 名避免污染真实配置
-    SettingsService settings(QStringLiteral("RepoMindTest_RepositoriesDelegation"),
-                             QStringLiteral("RepoMindTest"));
+    SettingsService settings(QStringLiteral("SakiGitTest_RepositoriesDelegation"),
+                             QStringLiteral("SakiGitTest"));
 
     GitService gitService;
     RepositoryService service(&gitService, &settings);
@@ -569,8 +569,8 @@ bool RepositoryServiceTest::recentRepositoriesDelegation(QString* errorMessage)
 
 bool RepositoryServiceTest::recentRepositoryPathsDelegation(QString* errorMessage)
 {
-    SettingsService settings(QStringLiteral("RepoMindTest_RepositoryPathsDelegation"),
-                             QStringLiteral("RepoMindTest"));
+    SettingsService settings(QStringLiteral("SakiGitTest_RepositoryPathsDelegation"),
+                             QStringLiteral("SakiGitTest"));
 
     GitService gitService;
     RepositoryService service(&gitService, &settings);
