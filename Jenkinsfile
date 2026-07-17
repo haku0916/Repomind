@@ -153,10 +153,11 @@ pipeline {
                         @echo ============================================
 
                         set PATH=%QT_BASE%\\bin;%MINGW_BASE%\\bin;%PATH%
+                        set QT_PLUGIN_PATH=%QT_BASE%\\plugins
+                        set QT_QPA_PLATFORM_PLUGIN_PATH=%QT_BASE%\\plugins\\platforms
 
-                        REM 将 exe 复制到源码根目录，确保 resources/ 等资源可访问
-                        copy %BUILD_DIR%\\SakiGit.exe .\\
-                        SakiGit.exe --run-all-tests
+                        cd %BUILD_DIR%
+                        .\\SakiGit.exe --run-all-tests
                     """
                 }
             }
