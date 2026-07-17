@@ -3,6 +3,7 @@
 #include "commitpanel.h"
 #include "ConflictResolver.h"
 #include "diffviewer.h"
+#include "ReviewPanel.h"
 #include "models/filechangemodel.h"
 
 #include <QAbstractItemModel>
@@ -80,6 +81,7 @@ ChangesPage::ChangesPage(QWidget* parent)
     m_rightPanelStack(nullptr),
     m_diffViewer(nullptr),
     m_conflictResolver(nullptr),
+    m_reviewPanel(nullptr),
     m_commitPanel(nullptr)
 {
     setupUi();
@@ -111,6 +113,11 @@ ConflictResolver* ChangesPage::conflictResolver() const
     return m_conflictResolver;
 }
 
+ReviewPanel* ChangesPage::reviewPanel() const
+{
+    return m_reviewPanel;
+}
+
 CommitPanel* ChangesPage::commitPanel() const
 {
     return m_commitPanel;
@@ -134,6 +141,11 @@ void ChangesPage::showDiffView()
     m_rightPanelStack->setCurrentIndex(0); // DiffViewer
 }
 
+void ChangesPage::showReviewPanel()
+{
+    m_rightPanelStack->setCurrentIndex(2); // ReviewPanel
+}
+
 void ChangesPage::setupUi()
 {
     auto* pageLayout = new QVBoxLayout(this);
@@ -148,15 +160,16 @@ void ChangesPage::setupUi()
     auto* changesPanel = new QWidget(m_workArea);
     auto* changesLayout = new QVBoxLayout(changesPanel);
     changesLayout->setContentsMargins(0, 0, 0, 0);
-    changesLayout->setSpacing(6);
+    changesLayout->setSpacing(2);
 
     auto* stagedHeader = new QHBoxLayout;
     auto* stagedLabel = new QLabel(tr("Staged Changes"), changesPanel);
+    stagedLabel->setObjectName(QStringLiteral("sectionLabel"));
     stagedLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
     m_unstageAllButton = new QToolButton(changesPanel);
     m_unstageAllButton->setToolTip(tr("Unstage all changes"));
-    m_unstageAllButton->setIcon(style()->standardIcon(QStyle::SP_MediaStop));
+    m_unstageAllButton->setIcon(QIcon(QStringLiteral(":/icons/action_unstage_all.svg")));
 
     stagedHeader->addWidget(stagedLabel, 1);
     stagedHeader->addWidget(m_unstageAllButton);
@@ -169,11 +182,12 @@ void ChangesPage::setupUi()
 
     auto* unstagedHeader = new QHBoxLayout;
     auto* unstagedLabel = new QLabel(tr("Changes"), changesPanel);
+    unstagedLabel->setObjectName(QStringLiteral("sectionLabel"));
     unstagedLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
     m_stageAllButton = new QToolButton(changesPanel);
     m_stageAllButton->setToolTip(tr("Stage all changes"));
-    m_stageAllButton->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+    m_stageAllButton->setIcon(QIcon(QStringLiteral(":/icons/action_stage_all.svg")));
 
     unstagedHeader->addWidget(unstagedLabel, 1);
     unstagedHeader->addWidget(m_stageAllButton);
@@ -200,6 +214,12 @@ void ChangesPage::setupUi()
     m_conflictResolver->setPlaceholderText(tr("Select a conflicted file to resolve"));
     m_rightPanelStack->addWidget(m_conflictResolver); // index 1
 
+    // AI Code Review 面板（Phase 6）
+    m_reviewPanel = new ReviewPanel(m_rightPanelStack);
+    m_reviewPanel->setPlaceholderText(
+        tr("Click 'Review Staged' or 'Review Changes' to start an AI-powered code review."));
+    m_rightPanelStack->addWidget(m_reviewPanel); // index 2
+
     m_rightPanelStack->setCurrentIndex(0); // 默认显示 DiffViewer
 
     m_workArea->addWidget(changesPanel);
@@ -208,7 +228,7 @@ void ChangesPage::setupUi()
     m_workArea->setStretchFactor(1, 1);
     m_workArea->setSizes({320, 650});
 
-    // 下半部分：提交面板
+    // 下半部分：提交面板（含 AI 生成按钮，Phase 5）
     m_commitPanel = new CommitPanel(this);
 
     pageLayout->addWidget(m_workArea, 1);
@@ -289,9 +309,26 @@ void ChangesPage::handleUnstagedContextMenu(const QPoint& pos)
     QMenu menu(this);
 
     QAction* stageAction = menu.addAction(tr("Stage"));
+    menu.addSeparator();
+    QAction* discardAction = menu.addAction(tr("Discard Changes"));
+
+    // 仅对未追踪文件显示 Ignore 选项
+    const bool isUntracked = sourceIndex.data(FileChangeModel::UntrackedRole).toBool();
+    QAction* ignoreAction = nullptr;
+    if (isUntracked) {
+        ignoreAction = menu.addAction(tr("Ignore"));
+    }
+
+    QAction* renameAction = menu.addAction(tr("Rename..."));
 
     QAction* chosenAction = menu.exec(m_unstagedListView->viewport()->mapToGlobal(pos));
     if (chosenAction == stageAction) {
         emit stageRequested(sourceIndex);
+    } else if (chosenAction == discardAction) {
+        emit discardRequested(sourceIndex);
+    } else if (ignoreAction && chosenAction == ignoreAction) {
+        emit ignoreRequested(sourceIndex);
+    } else if (chosenAction == renameAction) {
+        emit renameRequested(sourceIndex);
     }
 }

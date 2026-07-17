@@ -47,10 +47,13 @@ public slots:
     void loadRawDiff(const QString& repositoryPath, const QString& filePath = QString());
 
     // 异步读取结构化 diff 对象
-    void loadDiff(const QString& repositoryPath, const QString& filePath = QString());
+    void loadDiff(const QString& repositoryPath, const QString& filePath = QString(), bool staged = false);
 
     // 异步读取提交历史
     void loadCommitHistory(const QString& repositoryPath, int maxCount = 100);
+
+    // 异步读取指定提交的 diff
+    void loadCommitDiff(const QString& repositoryPath, const QString& commitHash, const QString& filePath = QString());
 
     // 异步读取分支列表
     void loadBranches(const QString& repositoryPath);
@@ -61,6 +64,9 @@ public slots:
     // 异步暂存指定文件
     void stageFile(const QString& repositoryPath, const QString& filePath);
 
+    // 异步暂存全部未暂存文件
+    void stageAllFiles(const QString& repositoryPath);
+
     // 异步取消暂存指定文件
     void unstageFile(const QString& repositoryPath, const QString& filePath);
 
@@ -70,13 +76,42 @@ public slots:
     // 异步执行 fetch
     void fetch(const QString& repositoryPath, const QString& remoteName = QStringLiteral("origin"));
 
-    // 异步执行 pull
-    void pull(const QString& repositoryPath);
+    // 异步执行 pull（默认使用 --rebase，避免多余 merge commit）
+    void pull(const QString& repositoryPath,
+              const QString& remoteName = QString(),
+              bool useRebase = true);
 
     // 异步执行 push
     void push(const QString& repositoryPath,
               const QString& remoteName = QString(),
               const QString& branchName = QString());
+
+    // 异步初始化新仓库
+    void initRepository(const QString& path);
+
+    // 异步克隆远程仓库
+    void cloneRepository(const QString& url, const QString& targetPath);
+
+    // 异步创建分支
+    void createBranch(const QString& repoPath, const QString& branchName);
+
+    // 异步切换到指定分支
+    void checkoutBranch(const QString& repoPath, const QString& branchName);
+
+    // 异步删除指定分支
+    void deleteBranch(const QString& repoPath, const QString& branchName, bool force = false);
+
+    // 异步创建 stash
+    void createStash(const QString& repoPath, const QString& message);
+
+    // 异步应用 stash
+    void applyStash(const QString& repoPath, int index);
+
+    // 异步删除 stash
+    void dropStash(const QString& repoPath, int index);
+
+    // 异步显示 stash diff
+    void showStashDiff(const QString& repoPath, int index);
 
 signals:
     // 后台任务开始时发出
@@ -117,6 +152,14 @@ signals:
                     const Diff& diff,
                     const QString& errorMessage);
 
+    // 提交 diff 加载完成时发出
+    void commitDiffLoaded(bool success,
+                          const QString& repositoryPath,
+                          const QString& commitHash,
+                          const QString& filePath,
+                          const QString& rawText,
+                          const QString& errorMessage);
+
     // 提交历史加载完成时发出
     void commitHistoryLoaded(bool success,
                              const QString& repositoryPath,
@@ -140,6 +183,11 @@ signals:
                     const QString& repositoryPath,
                     const QString& filePath,
                     const QString& errorMessage);
+
+    // 全部文件暂存完成时发出
+    void allFilesStaged(bool success,
+                        const QString& repositoryPath,
+                        const QString& errorMessage);
 
     // 文件取消暂存完成时发出
     void fileUnstaged(bool success,
@@ -169,6 +217,61 @@ signals:
                       const QString& remoteName,
                       const QString& branchName,
                       const QString& errorMessage);
+
+    // 仓库初始化完成时发出
+    void repositoryInitialized(bool success,
+                               const QString& path,
+                               const Repository& repository,
+                               const QString& errorMessage);
+
+    // 仓库克隆完成时发出
+    void repositoryCloned(bool success,
+                          const QString& url,
+                          const Repository& repository,
+                          const QString& errorMessage);
+
+    // 分支创建完成时发出
+    void branchCreated(bool success,
+                       const QString& repoPath,
+                       const QString& branchName,
+                       const QString& errorMessage);
+
+    // 分支切换完成时发出
+    void branchCheckedOut(bool success,
+                          const QString& repoPath,
+                          const QString& branchName,
+                          const QString& errorMessage);
+
+    // 分支删除完成时发出
+    void branchDeleted(bool success,
+                       const QString& repoPath,
+                       const QString& branchName,
+                       const QString& errorMessage);
+
+    // Stash 创建完成时发出
+    void stashCreated(bool success,
+                      const QString& repoPath,
+                      const QString& message,
+                      const QString& errorMessage);
+
+    // Stash 应用完成时发出
+    void stashApplied(bool success,
+                      const QString& repoPath,
+                      int index,
+                      const QString& errorMessage);
+
+    // Stash 删除完成时发出
+    void stashDropped(bool success,
+                      const QString& repoPath,
+                      int index,
+                      const QString& errorMessage);
+
+    // Stash diff 加载完成时发出
+    void stashDiffLoaded(bool success,
+                         const QString& repoPath,
+                         int index,
+                         const Diff& diff,
+                         const QString& errorMessage);
 
 private:
     // 标记一个后台任务开始

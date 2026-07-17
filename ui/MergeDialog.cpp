@@ -79,7 +79,7 @@ void MergeDialog::setupUi(const QString& currentBranch,
 
     // 当前分支显示
     m_currentBranchLabel = new QLabel(tr("Current branch: %1").arg(currentBranch), this);
-    m_currentBranchLabel->setStyleSheet(QStringLiteral("color: #555;"));
+    m_currentBranchLabel->setStyleSheet(QStringLiteral("color: #768390;"));
     mainLayout->addWidget(m_currentBranchLabel);
 
     // 目标分支选择
@@ -97,7 +97,7 @@ void MergeDialog::setupUi(const QString& currentBranch,
     m_infoLabel = new QLabel(this);
     m_infoLabel->setWordWrap(true);
     m_infoLabel->setStyleSheet(QStringLiteral(
-        "background: #F5F5F5; border: 1px solid #DDD; padding: 8px; border-radius: 4px;"));
+        "background: #2D333B; border: 1px solid #444C56; padding: 8px; border-radius: 4px; color: #ADBAC7;"));
     m_infoLabel->setMinimumHeight(40);
     mainLayout->addWidget(m_infoLabel);
 
@@ -114,9 +114,9 @@ void MergeDialog::setupUi(const QString& currentBranch,
     m_mergeButton->setDefault(true);
     m_mergeButton->setEnabled(m_branchCombo->count() > 0);
     m_mergeButton->setStyleSheet(QStringLiteral(
-        "QPushButton { background: #0078D4; color: white; padding: 6px 20px; border-radius: 4px; }"
-        "QPushButton:hover { background: #106EBE; }"
-        "QPushButton:disabled { background: #CCC; }"));
+        "QPushButton { background: #2DA44E; color: white; padding: 6px 20px; border-radius: 4px; }"
+        "QPushButton:hover { background: #347D39; }"
+        "QPushButton:disabled { background: #373E47; }"));
 
     buttonLayout->addWidget(m_cancelButton);
     buttonLayout->addWidget(m_mergeButton);

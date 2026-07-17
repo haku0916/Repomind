@@ -1,0 +1,498 @@
+================================================================================
+  AI Code Review 模块 —— 修改建议文档
+  基于「二五计划.txt」第七板块，结合实际代码分析
+  日期：2026-07-11
+================================================================================
+
+重要声明：本文档仅提供修改建议，不直接改动任何源代码。
+请在审阅后决定是否采纳各项建议。
+
+
+一、当前状态总结
+================================================================================
+
+1. 已完成的 Phase 5（AI Commit Message）为 Phase 6 打下了良好基础：
+   - AIClient（infrastructure/AIClient.h/.cpp）已实现 OpenAI 兼容 API 通信
+   - AIService（services/AIService.h/.cpp）已封装 AI 配置加载与调用
+   - SettingsService 已支持 aiProvider/aiApiKey/aiModel 配置项
+   - CommitPanel 已有 "AI Generate" 按钮的模式可供参考
+
+2. Phase 6（AI Code Review）目前尚未开始：
+   - 所有计划新增的 12 个文件均不存在（ReviewFinding、CodeReviewService、
+     CodeReviewController、ReviewFindingModel、ReviewPanel 及其测试文件）
+   - 计划修改的 6 个文件尚未包含任何 Code Review 相关代码
+
+3. 可复用的现有资产：
+   - AIService：直接复用，无需修改
+   - AIClient：直接复用，无需修改
+   - GitService::stagedDiffRaw()：已存在，直接复用
+   - GitService::rawDiff()：已存在，用于工作区 diff review
+   - SettingsService 的 AI 配置：已存在，直接复用
+   - BaseController 基类：已存在，CodeReviewController 应继承它
+
+
+二、对二五计划原方案的补充与修改建议
+================================================================================
+
+------------------------------------------------------------------------------
+建议 1：ReviewFinding 领域模型增强
+------------------------------------------------------------------------------
+
+原计划定义的字段：
+  filePath, lineNumber, severity, category, message, suggestion
+
+建议增强为：
+  class ReviewFinding {
+      QString filePath;        // 文件路径
+      int     lineNumber;      // 行号（-1 表示全局级别问题）
+      QString severity;        // "critical" / "high" / "medium" / "low" / "info"
+      QString category;        // "bug" / "security" / "performance" / "style" /
+                               // "maintainability" / "best-practice" / "typo"
+      QString title;           // [建议新增] 简短标题（一行概述）
+      QString message;         // 详细问题描述
+      QString suggestion;      // 修改建议（可为空）
+      QString codeSnippet;     // [建议新增] 相关代码片段（便于 UI 展示上下文）
+      bool    isAiGenerated;   // [建议新增] 标记来源（AI vs 静态分析）
+  };
+
+理由：
+  - title 与 message 分离：列表展示用 title，详情面板用 message
+  - codeSnippet：让用户在 ReviewPanel 中即可看到上下文，无需跳转
+  - isAiGenerated：为将来集成静态分析工具（如 clang-tidy）预留扩展点
+  - category 枚举值参考了主流 Code Review 工具（CodeRabbit、Gerrit）的分类体系
+  - severity 增加 "info" 级别用于非阻塞性建议
+
+此外，建议增加静态工厂方法：
+  static std::vector<ReviewFinding> fromJsonArray(const QString& json);
+  static ReviewFinding fromJsonObject(const QJsonObject& obj);
+
+------------------------------------------------------------------------------
+建议 2：CodeReviewService 接口增强
+------------------------------------------------------------------------------
+
+原计划接口：
+  Result<vector<ReviewFinding>> reviewStagedDiff(repoPath);
+  Result<vector<ReviewFinding>> reviewWorkingTreeDiff(repoPath);
+
+建议修改为：
+
+  class CodeReviewService {
+  public:
+      // 核心方法：审查暂存区变更
+      Result<std::vector<ReviewFinding>> reviewStagedDiff(
+          const QString& repoPath);
+
+      // 核心方法：审查工作区变更（未暂存）
+      Result<std::vector<ReviewFinding>> reviewWorkingTreeDiff(
+          const QString& repoPath);
+
+      // [建议新增] 审查指定 commit
+      Result<std::vector<ReviewFinding>> reviewCommit(
+          const QString& repoPath, const QString& commitHash);
+
+      // [建议新增] 审查任意 diff 文本（用于 CLI 和测试）
+      Result<std::vector<ReviewFinding>> reviewDiff(
+          const QString& diffText);
+
+      // [建议新增] 取消正在进行的审查
+      void cancel();
+
+      // [建议新增] 是否正在进行审查
+      bool isReviewing() const;
+
+  private:
+      // Prompt 构建
+      QString buildSystemPrompt() const;
+      QString buildUserPrompt(const QString& diffText) const;
+
+      // [建议增强] 分块处理大 diff
+      QStringList splitDiffIntoChunks(const QString& diff, int maxChunkSize) const;
+      Result<std::vector<ReviewFinding>> reviewChunk(const QString& chunk);
+
+      // 解析 AI 响应
+      std::vector<ReviewFinding> parseAIResponse(const QString& response) const;
+  };
+
+关键修改点：
+  a) 增加 reviewCommit() 方法：允许审查历史提交，与 HistoryPage 联动
+  b) 增加 cancel() / isReviewing()：由于 AI 调用可能耗时 10-30 秒，
+     用户需要一个取消按钮
+  c) 大 diff 分块策略：AIClient 当前 max_tokens=500 偏小，但即使增大，
+     diff 也可能超出 token 限制。建议：
+     - 第一块：整体 diff 概述（文件列表 + 每个文件的前 50 行 diff）
+     - 如果 diff < 15000 字符：一次性发送
+     - 如果 diff > 15000 字符：按文件切块，合并结果后去重
+  d) reviewDiff() 公开方法便于 CLI 复用（阶段 7）
+
+------------------------------------------------------------------------------
+建议 3：System Prompt 设计建议
+------------------------------------------------------------------------------
+
+参考 CommitMessageService 的 SystemPrompt 模式，建议 Code Review 的 prompt 如下：
+
+  You are an expert code reviewer. Analyze the git diff and identify:
+  1. Potential bugs (null pointers, logic errors, race conditions, etc.)
+  2. Security vulnerabilities (injection, XSS, insecure data handling, etc.)
+  3. Performance issues (unnecessary copies, inefficient algorithms, etc.)
+  4. Style and best practice violations
+  5. Maintainability concerns (overly complex code, missing error handling)
+
+  For each finding, classify severity as: critical, high, medium, low, info.
+  - critical: would cause crash, data loss, or security breach
+  - high: likely to cause incorrect behavior
+  - medium: code smell, may cause subtle bugs
+  - low: style/minor improvement
+  - info: educational suggestion
+
+  Respond ONLY with a valid JSON array. Each element must have:
+  {
+    "file": "...",
+    "line": number or null,
+    "severity": "critical|high|medium|low|info",
+    "category": "bug|security|performance|style|maintainability|best-practice|typo",
+    "title": "one-line summary",
+    "message": "detailed explanation",
+    "suggestion": "how to fix (can be empty)"
+  }
+
+  If you find no issues, return an empty array [].
+  Do NOT include any text outside the JSON array.
+
+与 CommitMessageService 的 prompt 关键区别：
+  - 输出是 JSON 数组而非单个 JSON 对象
+  - 要求 AI 主动识别「没有问题」的情况（返回空数组）
+  - 分类粒度更细（7 种类别 vs 无分类）
+
+------------------------------------------------------------------------------
+建议 4：GitService 需要新增的接口
+------------------------------------------------------------------------------
+
+原计划未明确列出 GitService 新增接口。建议新增：
+
+  // 获取工作区（未暂存）原始 diff
+  Result<QString> workingTreeDiffRaw(const QString& repoPath) const;
+
+实现：直接委托给现有的 rawDiff(repoPath, QString(), false)。
+
+注意：stagedDiffRaw() 已在 Phase 5 实现，无需重复添加。
+
+如果采纳建议 2 中的 reviewCommit()，还需新增：
+  Result<QString> rawCommitDiff(const QString& repoPath,
+                                const QString& commitHash) const;
+（已存在，无需新增 —— GitService::rawCommitDiff() 已实现）
+
+------------------------------------------------------------------------------
+建议 5：ChangesPage 与 CommitPanel 集成方式
+------------------------------------------------------------------------------
+
+原计划要在 ChangesPage 和 CommitPanel 中集成 Code Review 功能。具体建议：
+
+ChangesPage 修改：
+  a) 在 ChangesPage 右侧面板（QStackedWidget）中新增 ReviewPanel 页（index 2）
+     - index 0: DiffViewer（已有）
+     - index 1: ConflictResolver（已有）
+     - index 2: ReviewPanel（新增）
+  b) 在 ChangesPage 的工具栏增加 "AI Review" 按钮
+  c) 点击 "AI Review" → QStackedWidget 切换到 index 2 显示 ReviewPanel，
+     同时触发 CodeReviewController 执行审查
+
+CommitPanel 修改（备选方案，建议搁置）：
+  原计划提到修改 CommitPanel，但建议将 Review 功能放在 ChangesPage 的
+  右侧面板区域，而非 CommitPanel。原因：
+  - Review 结果是一个列表，需要较大展示面积，CommitPanel 空间不够
+  - Review 与 Diff 查看是互补功能：Diff 看代码，Review 看 AI 意见
+  - 如果放在 CommitPanel，需要弹出对话框或大幅改变布局
+  - 如果确实需要在提交前触发 Review，可以在 CommitPanel 加一个 "Review before commit"
+    的 checkbox 或快捷按钮，点击后自动切到 ChangesPage 的 ReviewPanel
+
+------------------------------------------------------------------------------
+建议 6：ReviewPanel UI 设计建议
+------------------------------------------------------------------------------
+
+建议 ReviewPanel 包含以下子组件：
+
+  ┌──────────────────────────────────────────┐
+  │  AI Code Review                [×] [↻]   │
+  │──────────────────────────────────────────│
+  │  Filter: [All ▼]  [critical] [high] ...  │
+  │──────────────────────────────────────────│
+  │  🔴 critical  [file.cpp:42]              │
+  │  Null pointer dereference                │
+  │  Suggestion: Add null check before...    │
+  │──────────────────────────────────────────│
+  │  🟡 medium   [file.h:15]                 │
+  │  Unused variable 'temp'                  │
+  │  ...                                     │
+  │──────────────────────────────────────────│
+  │  Found 5 issues (1 critical, 2 high, ...)│
+  └──────────────────────────────────────────┘
+
+功能要点：
+  a) 可按 severity 过滤（默认显示全部）
+  b) 点击某个 finding → 自动导航到 DiffViewer 中对应文件/行
+  c) 每条 finding 展示：severity 图标、category 标签、title、file:line、
+     message、suggestion（可折叠）
+  d) 底部状态栏显示统计摘要
+  e) 刷新按钮支持重新审查
+  f) 关闭按钮切换回 DiffViewer
+
+------------------------------------------------------------------------------
+建议 7：AppContext 集成
+------------------------------------------------------------------------------
+
+需要在 AppContext 中新增的成员和方法（参照 AI Commit Message 的模式）：
+
+  // 头文件新增前向声明
+  class CodeReviewService;
+  class CodeReviewController;
+  class ReviewFindingModel;
+
+  // 新增访问器
+  CodeReviewService* codeReviewService() const;
+  CodeReviewController* codeReviewController() const;
+  ReviewFindingModel* reviewFindingModel() const;
+
+  // 新增成员变量
+  std::unique_ptr<CodeReviewService> m_codeReviewService;
+  std::unique_ptr<CodeReviewController> m_codeReviewController;
+  std::unique_ptr<ReviewFindingModel> m_reviewFindingModel;
+
+  // createDefaultObjects() 中新增初始化（参照 Phase 5 的 AI 服务初始化）：
+  if (!m_codeReviewService) {
+      m_codeReviewService = std::make_unique<CodeReviewService>(
+          m_gitService.get(),
+          m_aiService.get());
+  }
+  if (!m_reviewFindingModel) {
+      m_reviewFindingModel = std::make_unique<ReviewFindingModel>(this);
+  }
+  if (!m_codeReviewController) {
+      m_codeReviewController = std::make_unique<CodeReviewController>(
+          m_codeReviewService.get(),
+          m_reviewFindingModel.get(),
+          this);
+  }
+
+注意：shutdown() 中需要按正确顺序释放（先 Controller，再 Model，再 Service）
+
+------------------------------------------------------------------------------
+建议 8：Application 层的信号连接
+------------------------------------------------------------------------------
+
+参照 Phase 5 的 AI Commit 集成模式（application.cpp:725-772），建议在
+connectMainWindowSignals() 或 connectControllerSignals() 中新增：
+
+  // CodeReviewController 信号连接到 UI
+  connect(m_appContext->codeReviewController(),
+          &CodeReviewController::reviewStarted,
+          window, [this]() { ... 显示 loading ... });
+
+  connect(m_appContext->codeReviewController(),
+          &CodeReviewController::reviewCompleted,
+          window, [this](const std::vector<ReviewFinding>& findings) {
+              // 切换到 ReviewPanel，显示结果
+          });
+
+  connect(m_appContext->codeReviewController(),
+          &CodeReviewController::reviewFailed,
+          window, [this](const QString& error) { ... 显示错误 ... });
+
+------------------------------------------------------------------------------
+建议 9：MainWindow / MainController 集成
+------------------------------------------------------------------------------
+
+MainController 需新增（参照 mergeController 的模式）：
+  CodeReviewController* m_codeReviewController;
+  void setCodeReviewController(CodeReviewController* controller);
+  CodeReviewController* codeReviewController() const;
+
+MainWindow 中 ChangesPage 新增信号（转发到 Application 层）：
+  void reviewStagedRequested();
+  void reviewWorkingTreeRequested();
+
+------------------------------------------------------------------------------
+建议 10：prompt 长度与 AIClient 配置注意事项
+------------------------------------------------------------------------------
+
+当前 AIClient::buildRequestBody() 中硬编码了：
+  max_tokens = 500
+  temperature = 0.3
+
+对 Code Review 场景的建议：
+  a) max_tokens 需要增大。Commit Message 只需返回一个 JSON 对象（约 100-200 tokens），
+     但 Code Review 可能返回多个 finding 的 JSON 数组，建议设为 2000-4000。
+  b) 但 AIClient 是共享的（CommitMessageService 和 CodeReviewService 都用），
+     直接改会影响 Commit Message 生成。
+
+  解决方案（二选一）：
+  方案 A（推荐）：在 AIClient 中增加可选的 maxTokens 参数：
+      Result<QString> chatComplete(const QString& systemPrompt,
+                                    const QString& userMessage,
+                                    int maxTokens = 500); // 默认保持兼容
+ 方案 B：在 CodeReviewService 调用前通过 setConfig() 临时修改，
+     但这会引入线程安全隐患。
+
+  建议采用方案 A，改动最小且向后兼容。
+
+------------------------------------------------------------------------------
+建议 11：审查请求的取消机制
+------------------------------------------------------------------------------
+
+由于 AI 请求可能耗时较长（尤其是大 diff 或多文件场景），建议实现取消机制：
+
+  a) AIClient 中增加原子标志 std::atomic<bool> m_cancelled
+  b) chatComplete() 的事件循环中周期性检查 m_cancelled
+  c) CodeReviewService::cancel() → 设置 AIClient 的取消标志
+  d) CodeReviewController::cancel() → 委托给 CodeReviewService
+
+  简化实现（推荐）：在 QEventLoop + QTimer 的同步等待模型中，
+  可以利用 QTimer 定时检查取消标志，如果已设置则 reply->abort()。
+
+------------------------------------------------------------------------------
+建议 12：测试策略建议
+------------------------------------------------------------------------------
+
+原计划测试节点：
+  1. staged diff review
+  2. working tree diff review
+  3. 空 diff 处理
+  4. AI 返回格式错误处理
+  5. ReviewPanel 正确展示问题列表
+
+建议增加以下测试：
+  6. [建议新增] reviewCommit（审查指定 commit）
+  7. [建议新增] 大 diff 分块逻辑测试
+  8. [建议新增] 取消审查测试
+  9. [建议新增] AI 返回空数组（无问题）的情况
+  10. [建议新增] AI 返回非 JSON 文本的容错处理
+  11. [建议新增] JSON 解析容错（类似 CommitMessageSuggestion::fromJson 的
+      markdown 代码块清理逻辑）
+  12. [建议新增] 多个 finding 的排序验证（critical 应排在前面）
+
+测试实现建议：
+  - 仿照现有的 AIServiceTest 和 CommitMessageServiceTest 模式
+  - 使用 mock AIClient（注入预设响应）避免实际 API 调用
+  - ReviewFindingModelTest 验证 Qt Model 角色（display role、filter role 等）
+
+------------------------------------------------------------------------------
+建议 13：ReviewFindingModel 设计建议
+------------------------------------------------------------------------------
+
+参照 CommitMessageSuggestionModel（models/CommitMessageSuggestionModel.h），建议：
+
+  class ReviewFindingModel : public QAbstractListModel {
+      // 自定义角色
+      enum Roles {
+          FilePathRole = Qt::UserRole + 1,
+          LineNumberRole,
+          SeverityRole,
+          CategoryRole,
+          TitleRole,
+          MessageRole,
+          SuggestionRole,
+          CodeSnippetRole,
+          SeverityIconRole,    // 返回图标路径或字符
+          SeverityColorRole,   // 返回颜色字符串
+      };
+
+      void setFindings(const std::vector<ReviewFinding>& findings);
+      void clear();
+      int criticalCount() const;
+      int highCount() const;
+      int mediumCount() const;
+      int lowCount() const;
+      int totalCount() const;
+      std::vector<ReviewFinding> findingsBySeverity(const QString& severity) const;
+  };
+
+------------------------------------------------------------------------------
+建议 14：CLI 扩展预留
+------------------------------------------------------------------------------
+
+Phase 7（CLI / Git Hook）中提到 `sakigit review --repo . --staged` 命令。
+建议在 CodeReviewService 设计时就考虑 CLI 的可调用性：
+  - reviewDiff(QString) 公开方法可直接被 CLI 命令调用
+  - 不要将 UI 逻辑混入 CodeReviewService（当前设计已满足，和 CommitMessageService 一致）
+
+CLI 命令文件建议：
+  src/cli/ReviewCommand.h / .cpp（Phase 7 中实现）
+
+------------------------------------------------------------------------------
+建议 15：CMakeLists.txt 集成
+------------------------------------------------------------------------------
+
+需要在项目 CMakeLists.txt 中添加新增文件。参照现有的文件添加模式，
+将以下文件加入对应的源文件列表：
+
+  domain/ReviewFinding.h
+  domain/ReviewFinding.cpp
+  services/CodeReviewService.h
+  services/CodeReviewService.cpp
+  controllers/CodeReviewController.h
+  controllers/CodeReviewController.cpp
+  models/ReviewFindingModel.h
+  models/ReviewFindingModel.cpp
+  ui/ReviewPanel.h
+  ui/ReviewPanel.cpp
+  test/CodeReviewServiceTest.h（仅头文件，模板测试类）
+  test/CodeReviewServiceTest.cpp
+
+------------------------------------------------------------------------------
+建议 16：差异对比 —— 原计划与建议的模块依赖关系
+------------------------------------------------------------------------------
+
+原计划模块依赖：
+  CodeReviewService → GitService + AIService
+  CodeReviewController → CodeReviewService + ReviewFindingModel
+  ReviewPanel → ReviewFindingModel
+
+建议增强后的依赖（新增部分用 * 标记）：
+  CodeReviewService → GitService + AIService
+                      * 内部持有取消标志
+                      * reviewDiff() 公开给 CLI
+  CodeReviewController → CodeReviewService + ReviewFindingModel + GitService*
+                         * GitService 用于导航到文件行号
+  ReviewPanel → ReviewFindingModel + DiffViewer*
+                * DiffViewer 用于联动展示问题代码
+  ChangesPage → * + ReviewPanel（新增子组件）
+  AppContext → * + CodeReviewService/Controller/Model（新增成员）
+  MainWindow → * + reviewStagedRequested/reviewWorkingTreeRequested（新增信号）
+
+
+三、实施优先级建议
+================================================================================
+
+  高优先级（建议必须实现）：
+    1. ReviewFinding 领域模型
+    2. CodeReviewService 核心逻辑（含 prompt 设计）
+    3. CodeReviewController
+    4. ReviewFindingModel
+    5. 基础集成（AppContext + Application 信号连接）
+
+  中优先级（建议实现）：
+    6. ReviewPanel UI 组件
+    7. ChangesPage 集成（Review 按钮 + QStackedWidget 新页面）
+    8. 测试文件
+
+  低优先级（可选增强）：
+    9. 大 diff 分块策略
+    10. 取消机制
+    11. reviewCommit() 审查历史提交
+    12. 与 DiffViewer 的行号联动导航
+
+
+四、与原计划的差异总结
+================================================================================
+
+  1. ReviewFinding 新增 title、codeSnippet、isAiGenerated 字段
+  2. CodeReviewService 新增 reviewCommit()、reviewDiff()、cancel()、isReviewing()
+  3. GitService 新增 workingTreeDiffRaw() 便捷方法
+  4. 新增 AIClient maxTokens 参数化建议（影响 Phase 5 的 CommitMessageService）
+  5. 建议 ReviewPanel 放在 ChangesPage 而非 CommitPanel（更合理的 UI 布局）
+  6. 测试节点从 5 个扩展到 12 个
+  7. 补充了 CLI 扩展预留和 CMakeLists 集成建议
+  8. 明确了取消机制和分块策略的技术方案
+
+================================================================================
+  文档结束
+================================================================================

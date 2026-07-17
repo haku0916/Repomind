@@ -1,4 +1,4 @@
-# RepoMind 客户端操作调用路径
+# SakiGit 客户端操作调用路径
 
 本文档记录每个用户操作的完整调用链路：
 `UI 信号 → Controller → Service → GitService → GitCommandExecutor → git CLI`

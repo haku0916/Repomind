@@ -1,47 +1,108 @@
 #include "application.h"
 
 #include "appcontext.h"
+#include "controllers/AICommitController.h"
 #include "controllers/branchcontroller.h"
+#include "services/AIService.h"
 #include "controllers/changescontroller.h"
+#include "controllers/CodeReviewController.h"
 #include "controllers/historycontroller.h"
 #include "controllers/maincontroller.h"
 #include "controllers/MergeController.h"
 #include "controllers/RebaseController.h"
 #include "controllers/repositorycontroller.h"
+#include "controllers/RemoteController.h"
 #include "controllers/StashController.h"
+#include "controllers/TerminalController.h"
 #include "controllers/synccontroller.h"
+#include "models/TerminalOutputModel.h"
 #include "domain/commit.h"
+#include "domain/diff.h"
 #include "domain/filechange.h"
 #include "domain/repository.h"
 #include "infrastructure/logger.h"
+#include "theme/ThemeManager.h"
 #include "models/branchlistmodel.h"
 #include "models/commithistorymodel.h"
 #include "models/ConflictFileModel.h"
 #include "models/difflinemodel.h"
 #include "models/filechangemodel.h"
 #include "models/repositorylistmodel.h"
+#include "models/PullRequestModel.h"
+#include "models/RemoteListModel.h"
 #include "models/StashListModel.h"
+#include "controllers/AuthController.h"
+#include "controllers/PullRequestController.h"
+#include "infrastructure/ICodeHostingProvider.h"
 #include "services/gitservice.h"
+#include "services/ProviderFactory.h"
 #include "services/settingsservice.h"
 #include "ui/changespage.h"
 #include "ui/clonedialog.h"
+#include "ui/commitpanel.h"
 #include "ui/ConflictPage.h"
+#include "ui/diffviewer.h"
+#include "models/difflinemodel.h"
+#include "ui/LoginDialog.h"
 #include "ui/ConflictResolver.h"
+#include "ui/historypage.h"
 #include "ui/mainwindow.h"
+#include "ui/TerminalWidget.h"
+#include "ui/PullRequestsPage.h"
+#include "ui/preferencesdialog.h"
+#include "ui/ReviewPanel.h"
+#include "models/ReviewFindingModel.h"
 #include "ui/toastmanager.h"
 
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QMessageBox>
 #include <QModelIndex>
 #include <QPushButton>
 #include <QStandardPaths>
 #include <QStringList>
 
 namespace {
-const char* OrganizationName = "RepoMind";
-const char* ApplicationName = "RepoMind";
+const char* OrganizationName = "SakiGit";
+
+// 用于从 git remote URL 解析 owner / repo / provider 的辅助结构
+struct RemoteRepoInfo {
+    QString owner;
+    QString repoName;
+    ICodeHostingProvider* provider = nullptr;
+
+    bool isValid() const { return provider != nullptr && !owner.isEmpty(); }
+};
+
+// 根据仓库路径从 origin remote URL 解析出平台、owner 和 repo 名称
+RemoteRepoInfo resolveRemoteRepo(AppContext* ctx, const QString& repoPath)
+{
+    RemoteRepoInfo info;
+    if (!ctx || !ctx->gitService()) return info;
+
+    const auto urlResult = ctx->gitService()->executor().remoteUrl(repoPath);
+    if (urlResult.isFailure()) return info;
+
+    const QString remoteUrl = urlResult.value();
+    info.provider = ctx->providerForRemote(remoteUrl);
+    if (!info.provider) return info;
+
+    const auto parseResult = info.provider->parseRemoteUrl(remoteUrl);
+    if (parseResult.isSuccess()) {
+        info.owner = parseResult.value().owner;
+        info.repoName = parseResult.value().repoName;
+    }
+
+    return info;
+}
+
+const char* ApplicationName = "SakiGit";
 const char* ApplicationVersion = "0.1.0";
 
 QString defaultLogFilePath()
@@ -49,10 +110,10 @@ QString defaultLogFilePath()
     QString basePath = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
 
     if (basePath.trimmed().isEmpty()) {
-        basePath = QDir::homePath() + QStringLiteral("/.repomind");
+        basePath = QDir::homePath() + QStringLiteral("/.sakigit");
     }
 
-    return QDir(basePath).filePath(QStringLiteral("logs/repomind.log"));
+    return QDir(basePath).filePath(QStringLiteral("logs/sakigit.log"));
 }
 
 QString formatCommitDetail(const Commit& commit)
@@ -108,6 +169,10 @@ Result<void> Application::initialize()
     }
 
     configureApplicationMetadata();
+
+    // Initialize theme system (Light theme by default)
+    ThemeManager::instance()->initialize(ThemeManager::Light);
+
     initializeLogger();
     initializeAppContext();
     initializeMainWindow();
@@ -267,9 +332,28 @@ void Application::initializeMainWindow()
         m_appContext->setMainWindow(m_mainWindow.get());
     }
 
+    // Pass SettingsService to MainWindow for inline settings page
+    if (m_appContext && m_appContext->settingsService()) {
+        m_mainWindow->setSettingsService(m_appContext->settingsService());
+    }
+    // Pass GitService to MainWindow for settings page git config read/write
+    if (m_appContext && m_appContext->gitService()) {
+        m_mainWindow->setGitService(m_appContext->gitService());
+    }
+
     bindMainWindowModels();
     connectMainWindowSignals();
     connectControllerSignals();
+
+    // 尝试恢复上次登录状态（依次尝试各平台，失败时静默忽略，用户可手动登录）
+    if (m_appContext->providerFactory()) {
+        const auto providers = m_appContext->providerFactory()->allProviders();
+        for (auto* p : providers) {
+            const auto result = m_appContext->authController()->restoreLogin(p);
+            if (result.isSuccess()) break;
+        }
+    }
+
     restoreMainWindowState();
 }
 
@@ -283,8 +367,16 @@ void Application::bindMainWindowModels()
     m_mainWindow->setFileChangeModel(m_appContext->fileChangeModel());
     m_mainWindow->setDiffLineModel(m_appContext->diffLineModel());
     m_mainWindow->setCommitHistoryModel(m_appContext->commitHistoryModel());
-    m_mainWindow->setBranchListModel(m_appContext->branchListModel());
+    m_mainWindow->setBranchModel(m_appContext->branchListModel());
     m_mainWindow->setStashListModel(m_appContext->stashListModel());
+    m_mainWindow->setRemoteModel(m_appContext->remoteListModel());
+    m_mainWindow->setTerminalModel(m_appContext->terminalOutputModel());
+    m_mainWindow->setPullRequestModel(m_appContext->pullRequestModel());
+
+    // 提交树形图模型绑定
+    if (m_mainWindow->historyPage() && m_appContext->commitGraphModel()) {
+        m_mainWindow->historyPage()->setGraphModel(m_appContext->commitGraphModel());
+    }
 
     if (m_mainWindow->conflictPage()) {
         m_mainWindow->conflictPage()->setModel(m_appContext->conflictFileModel());
@@ -343,6 +435,35 @@ void Application::connectMainWindowSignals()
         m_appContext->repositoryController()->cloneRepository(dialog.url(), dialog.targetPath());
     });
 
+    // ---- Init Repository ----
+    QObject::connect(window, &MainWindow::initRepositoryRequested, window, [this]() {
+        SettingsService* settings = m_appContext ? m_appContext->settingsService() : nullptr;
+        const QString startPath = settings && !settings->lastOpenedRepositoryPath().isEmpty()
+                                      ? settings->lastOpenedRepositoryPath()
+                                      : QDir::homePath();
+
+        const QString path = QFileDialog::getExistingDirectory(
+            m_mainWindow.get(),
+            QStringLiteral("Select Directory to Initialize"),
+            startPath);
+
+        if (path.isEmpty()) {
+            return;
+        }
+
+        if (settings) {
+            settings->setLastOpenedRepositoryPath(path);
+        }
+
+        showInfo(QStringLiteral("Initializing repository..."));
+        m_appContext->repositoryController()->initRepository(path);
+    });
+
+    // ---- 偏好设置 → 切换到内嵌设置页面 ----
+    QObject::connect(window, &MainWindow::preferencesRequested, window, [this]() {
+        m_mainWindow->setCurrentPage(MainWindow::SettingsPageIdx);
+    });
+
     QObject::connect(window, &MainWindow::refreshRequested, window, [this]() {
         if (!ensureCurrentRepository(QStringLiteral("Refresh"))) {
             return;
@@ -358,7 +479,9 @@ void Application::connectMainWindowSignals()
         }
 
         showInfo(QStringLiteral("Fetching..."));
-        m_appContext->syncController()->fetch(currentRepositoryPath());
+        const QString remote = m_mainWindow->selectedRemote();
+        m_appContext->syncController()->fetch(currentRepositoryPath(),
+            remote.isEmpty() ? QStringLiteral("origin") : remote);
     });
 
     QObject::connect(window, &MainWindow::pullRequested, window, [this]() {
@@ -376,7 +499,10 @@ void Application::connectMainWindowSignals()
         }
 
         showInfo(QStringLiteral("Pushing..."));
-        m_appContext->syncController()->push(currentRepositoryPath());
+        const QString branchName = currentBranchNameForPath(currentRepositoryPath());
+        const QString remote = m_mainWindow->selectedRemote();
+        m_appContext->syncController()->push(currentRepositoryPath(),
+            remote.isEmpty() ? QStringLiteral("origin") : remote, branchName);
     });
 
     QObject::connect(window, &MainWindow::repositoryActivated, window, [this](const QModelIndex& index) {
@@ -401,19 +527,6 @@ void Application::connectMainWindowSignals()
         if (!repository.localPath().isEmpty()) {
             m_appContext->removeRecentRepository(repository.localPath());
             showInfo(QStringLiteral("Repository removed from recent list."));
-        }
-    });
-
-    QObject::connect(window, &MainWindow::favoriteRepositoryRequested, window,
-                     [this](const QModelIndex& index, bool favorite) {
-        RepositoryListModel* model = m_appContext ? m_appContext->repositoryListModel() : nullptr;
-        if (!model || !index.isValid()) {
-            return;
-        }
-
-        const Repository repository = model->repositoryAt(index.row());
-        if (!repository.localPath().isEmpty() && model->setFavorite(repository.localPath(), favorite)) {
-            m_appContext->saveRecentRepositories();
         }
     });
 
@@ -494,12 +607,115 @@ void Application::connectMainWindowSignals()
         }
     });
 
+    QObject::connect(window, &MainWindow::discardRequested, window, [this](const QModelIndex& index) {
+        if (!ensureCurrentRepository(QStringLiteral("Discard changes"))) {
+            return;
+        }
+
+        FileChangeModel* model = m_appContext ? m_appContext->fileChangeModel() : nullptr;
+        if (!model || !index.isValid()) {
+            return;
+        }
+
+        const FileChange change = model->fileChangeAt(index.row());
+        if (change.path().isEmpty()) {
+            return;
+        }
+
+        const auto btn = QMessageBox::warning(
+            m_mainWindow.get(),
+            QStringLiteral("Discard Changes"),
+            QStringLiteral("This will permanently discard all changes to \"%1\".\n\nThis action cannot be undone. Continue?")
+                .arg(change.path()),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::No);
+
+        if (btn != QMessageBox::Yes) {
+            return;
+        }
+
+        const auto result = m_appContext->changesController()->discardChanges(
+            currentRepositoryPath(), change.path());
+        if (result.isFailure()) {
+            showError(QStringLiteral("Discard changes"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::ignoreRequested, window, [this](const QModelIndex& index) {
+        if (!ensureCurrentRepository(QStringLiteral("Ignore file"))) {
+            return;
+        }
+
+        FileChangeModel* model = m_appContext ? m_appContext->fileChangeModel() : nullptr;
+        if (!model || !index.isValid()) {
+            return;
+        }
+
+        const FileChange change = model->fileChangeAt(index.row());
+        if (change.path().isEmpty()) {
+            return;
+        }
+
+        const auto result = m_appContext->changesController()->ignoreFile(
+            currentRepositoryPath(), change.path());
+        if (result.isSuccess()) {
+            showInfo(QStringLiteral("Added \"%1\" to .gitignore").arg(change.path()));
+        } else {
+            showError(QStringLiteral("Ignore file"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::renameRequested, window, [this](const QModelIndex& index) {
+        if (!ensureCurrentRepository(QStringLiteral("Rename file"))) {
+            return;
+        }
+
+        FileChangeModel* model = m_appContext ? m_appContext->fileChangeModel() : nullptr;
+        if (!model || !index.isValid()) {
+            return;
+        }
+
+        const FileChange change = model->fileChangeAt(index.row());
+        if (change.path().isEmpty()) {
+            return;
+        }
+
+        const QString oldPath = change.path();
+        // 从仓库相对路径中提取文件名和父目录
+        const int lastSlash = oldPath.lastIndexOf(QLatin1Char('/'));
+        const QString oldName = (lastSlash >= 0) ? oldPath.mid(lastSlash + 1) : oldPath;
+        const QString parentDir = (lastSlash >= 0) ? oldPath.left(lastSlash) : QString();
+
+        bool ok = false;
+        const QString newName = QInputDialog::getText(
+            m_mainWindow.get(),
+            QStringLiteral("Rename File"),
+            QStringLiteral("New name for \"%1\":"),
+            QLineEdit::Normal,
+            oldName,
+            &ok);
+
+        if (!ok || newName.isEmpty() || newName == oldName) {
+            return;
+        }
+
+        // 保持仓库相对路径
+        const QString newPath = parentDir.isEmpty()
+            ? newName
+            : parentDir + QStringLiteral("/") + newName;
+        const auto result = m_appContext->changesController()->renameFile(
+            currentRepositoryPath(), oldPath, newPath);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Rename file"), result.errorMessage());
+        }
+    });
+
     QObject::connect(window, &MainWindow::stageAllRequested, window, [this]() {
         if (ensureCurrentRepository(QStringLiteral("Stage all"))) {
-            const auto result = m_appContext->changesController()->stageAllFiles(currentRepositoryPath());
-            if (result.isSuccess()) {
-                showInfo(QStringLiteral("All files staged."));
-            }
+            // 注意: stageAllFiles 通过 GitTaskRunner 异步执行，
+            // 实际结果由 ChangesController::onAllFilesStaged 处理后
+            // 通过文件变更列表的自动刷新体现，不在此处检查返回值
+            m_appContext->changesController()->stageAllFiles(currentRepositoryPath());
         }
     });
 
@@ -600,15 +816,145 @@ void Application::connectMainWindowSignals()
         m_appContext->stashController()->showStashDiff(currentRepositoryPath(), index);
     });
 
+    // ---- Remote 操作 ----
+    QObject::connect(window, &MainWindow::addRemoteRequested, window, [this](const QString& name, const QString& url) {
+        if (!ensureCurrentRepository(QStringLiteral("Add remote"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Adding remote..."));
+        const auto result = m_appContext->remoteController()->addRemote(currentRepositoryPath(), name, url);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Add remote"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::removeRemoteRequested, window, [this](const QString& name) {
+        if (!ensureCurrentRepository(QStringLiteral("Remove remote"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Removing remote..."));
+        const auto result = m_appContext->remoteController()->removeRemote(currentRepositoryPath(), name);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Remove remote"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::renameRemoteRequested, window, [this](const QString& oldName, const QString& newName) {
+        if (!ensureCurrentRepository(QStringLiteral("Rename remote"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Renaming remote..."));
+        const auto result = m_appContext->remoteController()->renameRemote(currentRepositoryPath(), oldName, newName);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Rename remote"), result.errorMessage());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::setRemoteUrlRequested, window, [this](const QString& name, const QString& url) {
+        if (!ensureCurrentRepository(QStringLiteral("Set remote URL"))) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Updating remote URL..."));
+        const auto result = m_appContext->remoteController()->setRemoteUrl(currentRepositoryPath(), name, url);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Set remote URL"), result.errorMessage());
+        }
+    });
+
+    // ---- Rebase 操作 ----
     QObject::connect(window, &MainWindow::rebaseRequested, window, [this](const QString& /*name*/) {
         if (ensureCurrentRepository(QStringLiteral("Rebase branch"))) {
-            // 使用增强版 Rebase 流程：弹出 RebaseDialog 让用户选择基准分支
             m_appContext->branchController()->showRebaseDialog(
                 currentRepositoryPath(),
                 currentBranchNameForPath(currentRepositoryPath()));
         }
     });
 
+    // ---- 树形图右键菜单操作 ----
+    // HistoryPage 信号 → MainWindow 信号转发
+    if (auto* hp = window->historyPage()) {
+        QObject::connect(hp, &HistoryPage::checkoutCommitRequested, window, &MainWindow::checkoutCommitRequested);
+        QObject::connect(hp, &HistoryPage::createBranchAtCommitRequested, window, &MainWindow::createBranchAtCommitRequested);
+        QObject::connect(hp, &HistoryPage::resetToCommitRequested, window, &MainWindow::resetToCommitRequested);
+
+        // File-in-commit click → load per-file commit diff into DiffViewer
+        QObject::connect(hp, &HistoryPage::fileInCommitClicked, window,
+                         [this](const QString& commitHash, const QString& filePath) {
+            const QString repoPath = currentRepositoryPath();
+            if (repoPath.isEmpty()) return;
+            const auto raw = m_appContext->gitService()->rawCommitDiff(repoPath, commitHash, filePath);
+            if (raw.isSuccess()) {
+                auto* hp2 = m_mainWindow->historyPage();
+                if (hp2) {
+                    // Parse raw diff into DiffLineModel so it shows in the QTableView
+                    Diff diff = Diff::fromUnifiedDiff(raw.value());
+                    auto* dlm = m_appContext->historyController()->diffLineModel();
+                    if (dlm) {
+                        dlm->setDiff(diff);
+                    }
+                    // Switch to Diff mode
+                    if (hp2->diffViewer()) {
+                        hp2->diffViewer()->updateViewState();
+                    }
+                }
+            }
+        });
+    }
+
+    QObject::connect(window, &MainWindow::checkoutCommitRequested, window, [this](const QString& hash) {
+        if (!ensureCurrentRepository(QStringLiteral("Checkout commit"))) return;
+        auto r = m_appContext->gitService()->checkoutCommit(currentRepositoryPath(), hash);
+        if (r.isFailure())
+            ToastManager::showError(m_mainWindow.get(), QStringLiteral("Checkout failed: %1").arg(r.errorMessage()));
+        else {
+            ToastManager::showSuccess(m_mainWindow.get(), QStringLiteral("Checked out %1 (detached HEAD)").arg(hash.left(7)));
+            if (auto* hc = m_appContext->historyController()) {
+                hc->loadHistory(currentRepositoryPath());
+                hc->loadCommitGraph(currentRepositoryPath());
+            }
+        }
+    });
+
+    QObject::connect(window, &MainWindow::createBranchAtCommitRequested, window, [this](const QString& hash) {
+        if (!ensureCurrentRepository(QStringLiteral("Create branch"))) return;
+        bool ok; QString name = QInputDialog::getText(m_mainWindow.get(), QStringLiteral("Create Branch"),
+            QStringLiteral("Branch name:"), QLineEdit::Normal, QString(), &ok);
+        if (!ok || name.trimmed().isEmpty()) return;
+        auto r = m_appContext->gitService()->createBranchAt(currentRepositoryPath(), name.trimmed(), hash);
+        if (r.isFailure())
+            ToastManager::showError(m_mainWindow.get(), QStringLiteral("Create branch failed: %1").arg(r.errorMessage()));
+        else {
+            ToastManager::showSuccess(m_mainWindow.get(), QStringLiteral("Branch '%1' created at %2").arg(name.trimmed(), hash.left(7)));
+            m_appContext->branchController()->loadBranches(currentRepositoryPath());
+        }
+    });
+
+    QObject::connect(window, &MainWindow::resetToCommitRequested, window, [this](const QString& hash, const QString& mode) {
+        if (!ensureCurrentRepository(QStringLiteral("Reset"))) return;
+        if (mode == QStringLiteral("hard")) {
+            auto btn = QMessageBox::warning(m_mainWindow.get(), QStringLiteral("Confirm Reset --hard"),
+                QStringLiteral("Reset --hard will discard all uncommitted changes. Continue?"),
+                QMessageBox::Yes|QMessageBox::No, QMessageBox::No);
+            if (btn != QMessageBox::Yes) return;
+        }
+        auto r = m_appContext->gitService()->reset(currentRepositoryPath(), hash, mode);
+        if (r.isFailure())
+            ToastManager::showError(m_mainWindow.get(), QStringLiteral("Reset failed: %1").arg(r.errorMessage()));
+        else {
+            ToastManager::showSuccess(m_mainWindow.get(), QStringLiteral("Reset --%1 to %2").arg(mode, hash.left(7)));
+            if (auto* hc = m_appContext->historyController()) {
+                hc->loadHistory(currentRepositoryPath());
+                hc->loadCommitGraph(currentRepositoryPath());
+            }
+            m_appContext->branchController()->loadBranches(currentRepositoryPath());
+        }
+    });
+
+    // ---- Conflict 操作 ----
     // ConflictPage: 点击冲突文件 → 加载到右侧编辑器
     if (window->conflictPage()) {
         QObject::connect(window->conflictPage(),
@@ -622,7 +968,6 @@ void Application::connectMainWindowSignals()
             }
         });
 
-        // ConflictPage: 刷新按钮 → 重新加载冲突列表
         QObject::connect(window->conflictPage()->refreshButton(),
                          &QPushButton::clicked,
                          window,
@@ -631,6 +976,278 @@ void Application::connectMainWindowSignals()
                 m_appContext->mainController()->refreshAll();
             }
         });
+    }
+
+    // ---- AI Commit Message（Phase 5）----
+    if (window->changesPage() && window->changesPage()->commitPanel()) {
+        CommitPanel* commitPanel = window->changesPage()->commitPanel();
+        AICommitController* aiCtrl = m_appContext->aiCommitController();
+
+        // 用户点击 "AI Generate" → 触发生成
+        QObject::connect(commitPanel, &CommitPanel::generateAIRequested,
+                         window, [this]() {
+            if (!ensureCurrentRepository(QStringLiteral("AI Generate"))) {
+                return;
+            }
+
+            AICommitController* ctrl = m_appContext->aiCommitController();
+            if (ctrl) {
+                ctrl->generate(currentRepositoryPath());
+            }
+        });
+
+        // AI Controller → UI 状态更新
+        if (aiCtrl) {
+            QObject::connect(aiCtrl, &AICommitController::generationStarted,
+                             window, [commitPanel]() {
+                commitPanel->setGenerating(true);
+                commitPanel->setAIStatusMessage(
+                    QStringLiteral("Generating commit message..."), false);
+            });
+
+            QObject::connect(aiCtrl, &AICommitController::generationSucceeded,
+                             window, [commitPanel](const CommitMessageSuggestion& suggestion) {
+                commitPanel->setGenerating(false);
+                commitPanel->setAIStatusMessage(
+                    QStringLiteral("AI suggestion applied. You can edit it before committing."), false);
+                commitPanel->setMessage(suggestion.fullMessage());
+            });
+
+            QObject::connect(aiCtrl, &AICommitController::generationFailed,
+                             window, [commitPanel](const QString& errorMessage) {
+                commitPanel->setGenerating(false);
+                commitPanel->setAIStatusMessage(
+                    QStringLiteral("Generation failed: %1").arg(errorMessage), true);
+            });
+
+            QObject::connect(aiCtrl, &AICommitController::generationFinished,
+                             window, [commitPanel]() {
+                commitPanel->setGenerating(false);
+            });
+        }
+    }
+    // ---- 登录操作 ----
+    QObject::connect(window, &MainWindow::loginRequested, window, [this]() {
+        LoginDialog dialog(m_mainWindow.get());
+        QObject::connect(&dialog, &LoginDialog::loginRequested, &dialog,
+                         [this, &dialog](CodeHostingPlatform platform, const QString& token) {
+            ICodeHostingProvider* provider = m_appContext->providerFactory()
+                ? m_appContext->providerFactory()->provider(platform) : nullptr;
+            if (!provider) {
+                showError(QStringLiteral("Login failed"),
+                          QStringLiteral("Unsupported platform."));
+                return;
+            }
+            const auto result = m_appContext->authController()->login(provider, token);
+            if (result.isSuccess()) {
+                showInfo(QStringLiteral("Logged in as %1.").arg(
+                    result.value().platformDisplayName()));
+                dialog.accept();
+            } else {
+                showError(QStringLiteral("Login failed"), result.errorMessage());
+            }
+        });
+        dialog.exec();
+    });
+
+    // ---- Pull Request 操作 ----
+    QObject::connect(window, &MainWindow::createPullRequestRequested, window,
+                     [this](const QString& title, const QString& body,
+                             const QString& head, const QString& base) {
+        if (!ensureCurrentRepository(QStringLiteral("Create PR"))) {
+            return;
+        }
+
+        const RemoteRepoInfo repo = resolveRemoteRepo(
+            m_appContext.get(), m_appContext->currentRepositoryPath());
+
+        if (!repo.isValid()) {
+            showError(QStringLiteral("Create PR"),
+                      QStringLiteral("Could not determine code hosting platform from remote URL. "
+                                     "Make sure a remote is configured."));
+            return;
+        }
+
+        showInfo(QStringLiteral("Creating pull request on %1...")
+                     .arg(codeHostingPlatformName(repo.provider->platform())));
+        const auto result = m_appContext->pullRequestController()->createPullRequest(
+            repo.provider, repo.owner, repo.repoName, title, body, head, base);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Create PR"), result.errorMessage());
+            return;
+        }
+
+        showInfo(QStringLiteral("Pull request created successfully."));
+    });
+
+    QObject::connect(window, &MainWindow::mergePullRequestRequested, window,
+                     [this](int prNumber) {
+        if (!ensureCurrentRepository(QStringLiteral("Merge PR"))) {
+            return;
+        }
+
+        const RemoteRepoInfo repo = resolveRemoteRepo(
+            m_appContext.get(), m_appContext->currentRepositoryPath());
+
+        if (!repo.isValid()) {
+            showError(QStringLiteral("Merge PR"),
+                      QStringLiteral("Could not determine code hosting platform from remote URL."));
+            return;
+        }
+
+        showInfo(QStringLiteral("Merging pull request..."));
+        const auto result = m_appContext->pullRequestController()->mergePullRequest(
+            repo.provider, repo.owner, repo.repoName, prNumber);
+        if (result.isFailure()) {
+            showError(QStringLiteral("Merge PR"), result.errorMessage());
+        }
+    });
+
+    // 切换到 Pull Requests 页面时自动加载 PR 列表
+    QObject::connect(window, &MainWindow::pageChanged, window, [this](int pageIndex) {
+        if (pageIndex != MainWindow::PullRequestsPageIdx) {
+            return;
+        }
+
+        // 尝试恢复登录（遍历各平台已保存的 token）
+        if (!m_appContext->authController()->isLoggedIn()) {
+            if (m_appContext->providerFactory()) {
+                const auto providers = m_appContext->providerFactory()->allProviders();
+                for (auto* p : providers) {
+                    const auto result = m_appContext->authController()->restoreLogin(p);
+                    if (result.isSuccess()) break;
+                }
+            }
+        }
+        if (!m_appContext->authController()->isLoggedIn()) {
+            showInfo(QStringLiteral("Please log in to a code hosting platform first."));
+            return;
+        }
+
+        const RemoteRepoInfo repo = resolveRemoteRepo(
+            m_appContext.get(), m_appContext->currentRepositoryPath());
+
+        if (!repo.isValid()) {
+            showInfo(QStringLiteral("No supported code hosting remote configured."));
+            return;
+        }
+
+        m_appContext->pullRequestController()->loadPullRequests(
+            repo.provider, repo.owner, repo.repoName);
+    });
+
+    // PR 页面手动刷新按钮
+    if (m_mainWindow->pullRequestsPage()) {
+        QObject::connect(m_mainWindow->pullRequestsPage(),
+                         &PullRequestsPage::refreshRequested,
+                         window, [this]() {
+            const RemoteRepoInfo repo = resolveRemoteRepo(
+                m_appContext.get(), m_appContext->currentRepositoryPath());
+            if (!repo.isValid()) return;
+
+            m_appContext->pullRequestController()->loadPullRequests(
+                repo.provider, repo.owner, repo.repoName);
+        });
+    }
+
+    // ---- AI Code Review（Phase 6）----
+    // 连接 CommitPanel 的 Review 按钮 → 仅打开 ReviewPanel，用户自行选择审查类型
+    if (window->changesPage() && window->changesPage()->commitPanel()) {
+        CommitPanel* commitPanel = window->changesPage()->commitPanel();
+
+        QObject::connect(commitPanel, &CommitPanel::reviewRequested,
+                         window, [this]() {
+            if (!ensureCurrentRepository(QStringLiteral("AI Code Review"))) {
+                return;
+            }
+
+            if (m_mainWindow && m_mainWindow->changesPage()) {
+                m_mainWindow->changesPage()->showReviewPanel();
+            }
+        });
+    }
+
+    // 连接 CodeReviewController → ReviewPanel UI 状态更新
+    if (window->changesPage() && window->changesPage()->reviewPanel()) {
+        ReviewPanel* reviewPanel = window->changesPage()->reviewPanel();
+        CodeReviewController* reviewCtrl = m_appContext->codeReviewController();
+
+        // 将 ReviewFindingModel 绑定到 ReviewPanel 的列表视图
+        reviewPanel->setModel(m_appContext->reviewFindingModel());
+
+        // ReviewPanel 按钮 → 触发审查
+        QObject::connect(reviewPanel, &ReviewPanel::reviewStagedRequested,
+                         window, [this]() {
+            if (!ensureCurrentRepository(QStringLiteral("AI Code Review"))) return;
+            CodeReviewController* ctrl = m_appContext->codeReviewController();
+            if (ctrl) {
+                if (m_mainWindow && m_mainWindow->changesPage())
+                    m_mainWindow->changesPage()->showReviewPanel();
+                ctrl->reviewStaged(currentRepositoryPath());
+            }
+        });
+
+        QObject::connect(reviewPanel, &ReviewPanel::reviewWorkingTreeRequested,
+                         window, [this]() {
+            if (!ensureCurrentRepository(QStringLiteral("AI Code Review"))) return;
+            CodeReviewController* ctrl = m_appContext->codeReviewController();
+            if (ctrl) {
+                if (m_mainWindow && m_mainWindow->changesPage())
+                    m_mainWindow->changesPage()->showReviewPanel();
+                ctrl->reviewWorkingTree(currentRepositoryPath());
+            }
+        });
+
+        QObject::connect(reviewPanel, &ReviewPanel::cancelRequested,
+                         window, [this]() {
+            CodeReviewController* ctrl = m_appContext->codeReviewController();
+            if (ctrl) ctrl->cancelReview();
+        });
+
+        // Controller → UI 状态
+        if (reviewCtrl) {
+            QObject::connect(reviewCtrl, &CodeReviewController::reviewStarted,
+                             window, [reviewPanel]() {
+                reviewPanel->setReviewing(true);
+            });
+
+            QObject::connect(reviewCtrl, &CodeReviewController::reviewCompleted,
+                             window, [this, reviewPanel](const std::vector<ReviewFinding>& findings) {
+                reviewPanel->setReviewing(false);
+                const int total = static_cast<int>(findings.size());
+                if (total == 0) {
+                    reviewPanel->setSummaryText(
+                        QStringLiteral("No issues found. Your code looks good!"));
+                } else {
+                    int c = 0, h = 0, m = 0, l = 0, i = 0;
+                    for (const auto& f : findings) {
+                        const QString& sev = f.severity();
+                        if (sev == QStringLiteral("critical")) ++c;
+                        else if (sev == QStringLiteral("high")) ++h;
+                        else if (sev == QStringLiteral("medium")) ++m;
+                        else if (sev == QStringLiteral("low")) ++l;
+                        else ++i;
+                    }
+                    reviewPanel->setSummaryText(
+                        QStringLiteral("Found %1 issue(s): %2 critical, %3 high, %4 medium, %5 low, %6 info")
+                            .arg(total).arg(c).arg(h).arg(m).arg(l).arg(i));
+                }
+                showInfo(QStringLiteral("Code review completed."));
+            });
+
+            QObject::connect(reviewCtrl, &CodeReviewController::reviewFailed,
+                             window, [this, reviewPanel](const QString& errorMessage) {
+                reviewPanel->setReviewing(false);
+                reviewPanel->setSummaryText(
+                    QStringLiteral("Review failed: %1").arg(errorMessage));
+                showError(QStringLiteral("AI Code Review"), errorMessage);
+            });
+
+            QObject::connect(reviewCtrl, &CodeReviewController::reviewFinished,
+                             window, [reviewPanel]() {
+                reviewPanel->setReviewing(false);
+            });
+        }
     }
 }
 
@@ -652,10 +1269,38 @@ void Application::connectControllerSignals()
         activateRepository(repository);
     });
 
+    QObject::connect(m_appContext->repositoryController(), &RepositoryController::repositoryInitialized,
+                     window, [this](const Repository& repository) {
+        activateRepository(repository);
+    });
+
     QObject::connect(m_appContext->mainController(), &MainController::globalError,
                      window, [this](const QString& title, const QString& message) {
         showError(title, message);
     });
+
+    // PullRequest、Auth、Remote 控制器的错误信号（MainController 不管理它们）
+    if (m_appContext->pullRequestController()) {
+        QObject::connect(m_appContext->pullRequestController(),
+                         &PullRequestController::errorOccurred,
+                         window, [this](const QString& op, const QString& msg) {
+            showError(op, msg);
+        });
+    }
+    if (m_appContext->authController()) {
+        QObject::connect(m_appContext->authController(),
+                         &AuthController::errorOccurred,
+                         window, [this](const QString& op, const QString& msg) {
+            showError(op, msg);
+        });
+    }
+    if (m_appContext->remoteController()) {
+        QObject::connect(m_appContext->remoteController(),
+                         &RemoteController::errorOccurred,
+                         window, [this](const QString& op, const QString& msg) {
+            showError(op, msg);
+        });
+    }
 
     QObject::connect(m_appContext.get(), &AppContext::currentRepositoryCleared,
                      window, [this]() {
@@ -775,6 +1420,7 @@ void Application::connectControllerSignals()
                      window, [this](bool success, const QString& errorMessage) {
         if (success) {
             showInfo(QStringLiteral("Push completed."));
+            m_appContext->mainController()->refreshAll();
         } else {
             showError(QStringLiteral("Push"), errorMessage);
         }
@@ -811,7 +1457,43 @@ void Application::connectControllerSignals()
         }
     });
 
-    // ConflictPage: 用户点击 "Mark Resolved" → git add 该文件
+    // ---- Remote 控制器信号 ----
+    QObject::connect(m_appContext->remoteController(), &RemoteController::remotesLoaded,
+                     window, [this](bool success, const QString& errorMessage) {
+        if (!success) {
+            showError(QStringLiteral("Load remotes"), errorMessage);
+        }
+    });
+
+    QObject::connect(m_appContext->remoteController(), &RemoteController::operationFinished,
+                     window, [this](const QString& operation, bool success, const QString& errorMessage) {
+        if (success) {
+            showInfo(QStringLiteral("Remote operation completed."));
+        } else {
+            showError(operation, errorMessage);
+        }
+    });
+
+    // ---- Auth 控制器信号 ----
+    QObject::connect(m_appContext->authController(), &AuthController::loginSucceeded,
+                     window, [this](const Account& account) {
+        m_mainWindow->setLoggedInUser(account.platformDisplayName());
+
+        // 登录成功后刷新 PR 列表
+        const RemoteRepoInfo repo = resolveRemoteRepo(
+            m_appContext.get(), m_appContext->currentRepositoryPath());
+        if (repo.isValid()) {
+            m_appContext->pullRequestController()->loadPullRequests(
+                repo.provider, repo.owner, repo.repoName);
+        }
+    });
+
+    QObject::connect(m_appContext->authController(), &AuthController::logoutCompleted,
+                     window, [this]() {
+        m_mainWindow->clearLoggedInUser();
+    });
+
+    // ---- Conflict 控制器信号 ----
     if (m_mainWindow && m_mainWindow->conflictPage()
         && m_mainWindow->conflictPage()->conflictResolver()) {
         QObject::connect(m_mainWindow->conflictPage()->conflictResolver(),
@@ -830,6 +1512,23 @@ void Application::connectControllerSignals()
             }
         });
     }
+
+    // 命令行终端
+    if (m_appContext->terminalController()) {
+        TerminalWidget* terminal = window->findChild<TerminalWidget*>();
+        if (terminal) {
+            QObject::connect(terminal, &TerminalWidget::commandEntered,
+                             window, [this](const QString& command) {
+                m_appContext->terminalController()->executeCommand(
+                    currentRepositoryPath(), command);
+            });
+            QObject::connect(terminal, &TerminalWidget::clearRequested,
+                             window, [this]() {
+                if (m_appContext->terminalController())
+                    m_appContext->terminalController()->clear();
+            });
+        }
+    }
 }
 
 QString Application::currentRepositoryPath() const
@@ -844,22 +1543,22 @@ void Application::activateRepository(const Repository& repository)
     }
 
     Repository activeRepository = repository;
-    activeRepository.setCurrentBranch(
-        currentBranchNameForPath(repository.localPath(), repository.currentBranch()));
 
-    // 检测 merge/rebase 状态
+    // 优化: repository.currentBranch() 已由 openRepository 填充，无需再次查询
+    // 仅当为空时才回退到同步查询（兼容旧代码路径）
+    if (activeRepository.currentBranch().isEmpty()) {
+        activeRepository.setCurrentBranch(
+            currentBranchNameForPath(repository.localPath()));
+    }
+
+    // 优化: 检测 merge/rebase 状态 — 纯文件系统检查，不调用 git 子进程
     QString stateHint;
-    GitService* gitService = m_appContext->gitService();
-    if (gitService) {
-        const Result<bool> mergingResult = gitService->isMerging(repository.localPath());
-        if (mergingResult.isSuccess() && mergingResult.value()) {
-            stateHint = QStringLiteral("merging");
-        } else {
-            const Result<bool> rebasingResult = gitService->isRebasing(repository.localPath());
-            if (rebasingResult.isSuccess() && rebasingResult.value()) {
-                stateHint = QStringLiteral("rebasing");
-            }
-        }
+    const QString gitDir = repository.localPath() + QStringLiteral("/.git");
+    if (QFileInfo::exists(gitDir + QStringLiteral("/MERGE_HEAD"))) {
+        stateHint = QStringLiteral("merging");
+    } else if (QFileInfo::exists(gitDir + QStringLiteral("/rebase-merge"))
+               || QFileInfo::exists(gitDir + QStringLiteral("/rebase-apply"))) {
+        stateHint = QStringLiteral("rebasing");
     }
 
     m_appContext->setCurrentRepository(activeRepository);
@@ -908,22 +1607,18 @@ void Application::refreshCurrentRepositoryHeader()
         return;
     }
 
+    // 每次刷新时都从 git 读取最新的分支名
     repository.setCurrentBranch(
         currentBranchNameForPath(repository.localPath(), repository.currentBranch()));
 
-    // 检测 merge/rebase 状态并生成提示
+    // 优化: 纯文件系统检查，不调用 git 子进程
     QString stateHint;
-    GitService* gitService = m_appContext->gitService();
-    if (gitService) {
-        const Result<bool> mergingResult = gitService->isMerging(repository.localPath());
-        if (mergingResult.isSuccess() && mergingResult.value()) {
-            stateHint = QStringLiteral("merging");
-        } else {
-            const Result<bool> rebasingResult = gitService->isRebasing(repository.localPath());
-            if (rebasingResult.isSuccess() && rebasingResult.value()) {
-                stateHint = QStringLiteral("rebasing");
-            }
-        }
+    const QString gitDir = repository.localPath() + QStringLiteral("/.git");
+    if (QFileInfo::exists(gitDir + QStringLiteral("/MERGE_HEAD"))) {
+        stateHint = QStringLiteral("merging");
+    } else if (QFileInfo::exists(gitDir + QStringLiteral("/rebase-merge"))
+               || QFileInfo::exists(gitDir + QStringLiteral("/rebase-apply"))) {
+        stateHint = QStringLiteral("rebasing");
     }
 
     m_appContext->setCurrentRepository(repository);

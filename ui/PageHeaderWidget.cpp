@@ -57,12 +57,13 @@ void PageHeaderWidget::setupUi(const QString& title, bool showStatusLabel)
     layout->setContentsMargins(0, 0, 0, 0);
 
     m_titleLabel = new QLabel(title, this);
+    m_titleLabel->setObjectName(QStringLiteral("sectionLabel"));
     m_titleLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
     if (showStatusLabel) {
         m_statusLabel = new QLabel(this);
         m_statusLabel->setStyleSheet(
-            QStringLiteral("color: #D83B01; font-weight: bold;"));
+            QStringLiteral("color: #F0883E; font-weight: bold;"));
         layout->addWidget(m_titleLabel);
         layout->addWidget(m_statusLabel, 1);
     } else {

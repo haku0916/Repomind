@@ -1,8 +1,8 @@
-# RepoMind 项目架构与功能说明
+# SakiGit 项目架构与功能说明
 
 ## 一、项目概述
 
-RepoMind 是一个基于 Qt6 的 Git 仓库可视化管理工具，提供图形化界面来操作 Git。采用 **DDD 分层架构**：UI → Controllers → Services → Infrastructure → Git。
+SakiGit 是一个基于 Qt6 的 Git 仓库可视化管理工具，提供图形化界面来操作 Git。采用 **DDD 分层架构**：UI → Controllers → Services → Infrastructure → Git。
 
 \---
 

@@ -1,0 +1,291 @@
+================================================================================
+  RepoMind 部署打包与后续 CI/CD 操作指南
+  最后更新: 2026-07-16
+================================================================================
+
+目录:
+  一、问题分析：为什么 RepoMind.exe 不能直接分发
+  二、方案一：windeployqt 自动打包（Qt 官方推荐）
+  三、方案二：CMake install 自动部署（更自动化）
+  四、方案三：Enigma Virtual Box 制作单文件
+  五、Jenkinsfile 集成打包（自动化 CI/CD）
+  六、后续 CI/CD 操作清单
+  七、总结：推荐的完整操作路线
+
+================================================================================
+  一、问题分析：为什么 RepoMind.exe 不能直接分发
+================================================================================
+
+RepoMind 使用 Qt 6.11.1 动态链接编译。最终生成的 RepoMind.exe 约几百 KB，
+实际的 Qt 功能（GUI、网络、并发等）存储在以下 DLL 中：
+
+  Qt6Core.dll        (~6 MB)   核心模块
+  Qt6Widgets.dll     (~5 MB)   GUI 组件
+  Qt6Gui.dll         (~7 MB)   图形渲染
+  Qt6Network.dll     (~2 MB)   网络通信
+  Qt6Concurrent.dll  (~100 KB) 多线程
+  Qt6Svg.dll         (~300 KB) SVG 图标支持
+  + 平台插件、样式插件、ICU 库等依赖
+
+开发机上这些 DLL 存在于 C:\Qt\6.11.1\mingw_64\bin\，系统能找到。
+别人的电脑上没有 Qt 运行时环境，所以 RepoMind.exe 无法启动。
+
+解决方案：将 exe + 所有运行时依赖打包到同一个目录。
+
+================================================================================
+  二、方案一：windeployqt 自动打包（Qt 官方推荐）
+================================================================================
+
+2.1 原理
+
+  windeployqt 是 Qt 自带的部署工具，位于:
+    C:\Qt\6.11.1\mingw_64\bin\windeployqt.exe
+
+  它会:
+  1. 分析 RepoMind.exe 的 Qt 模块依赖
+  2. 自动复制所需 DLL 到 exe 所在目录
+  3. 复制必需的插件（platforms/、styles/、imageformats/ 等）
+  4. 复制运行时库（MinGW 的 libgcc、libstdc++ 等）
+
+2.2 手动操作步骤
+
+  1. 创建干净的打包目录:
+     mkdir C:\Repomind_Package
+
+  2. 复制 exe:
+     copy build_jenkins\RepoMind.exe C:\Repomind_Package\
+
+  3. 在 Qt 命令行环境中运行:
+     cd C:\Repomind_Package
+     set PATH=C:\Qt\Tools\mingw1310_64\bin;%PATH%
+     C:\Qt\6.11.1\mingw_64\bin\windeployqt.exe RepoMind.exe
+
+  4. 完成后，C:\Repomind_Package 目录包含:
+     RepoMind.exe
+     Qt6Core.dll
+     Qt6Widgets.dll
+     Qt6Gui.dll
+     Qt6Network.dll
+     Qt6Concurrent.dll
+     Qt6Svg.dll
+     libgcc_s_seh-1.dll
+     libstdc++-6.dll
+     libwinpthread-1.dll
+     platforms/qwindows.dll
+     styles/qmodernwindowsstyle.dll
+     ... 等约 30-50 个文件
+
+  5. 打包分发:
+     - 右键 C:\Repomind_Package 文件夹 → 发送到 → 压缩(zipped)文件夹
+     - 将 .zip 发给用户，解压即用
+
+================================================================================
+  三、方案二：CMake install 自动部署（更自动化）
+================================================================================
+
+CMakeLists.txt 中已有部署脚本生成:
+
+  qt_generate_deploy_app_script(
+      TARGET RepoMind
+      OUTPUT_SCRIPT deploy_script
+      NO_UNSUPPORTED_PLATFORM_ERROR
+  )
+  install(SCRIPT ${deploy_script})
+
+3.1 原理
+
+  这个 qt_generate_deploy_app_script() 会在构建时生成一个 CMake 脚本，
+  当执行 cmake --install 时自动调用 windeployqt 收集依赖。
+
+3.2 使用方法
+
+  # 构建
+  cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_PREFIX_PATH=C:/Qt/6.11.1/mingw_64
+  cmake --build build --parallel --config Release
+
+  # 安装到指定目录（自动调用 windeployqt）
+  cmake --install build --prefix C:/Repomind_Package
+
+  执行完毕后，C:/Repomind_Package/bin/ 下即为完整可运行的程序包。
+
+3.3 优势
+
+  - 自动集成到 CMake 构建流程
+  - 不需要手动查找和运行 windeployqt
+  - 方便集成到 CI/CD 流水线
+
+================================================================================
+  四、方案三：Enigma Virtual Box 制作单文件
+================================================================================
+
+4.1 原理
+
+  Enigma Virtual Box (EnigmaVB) 是免费工具，能将一个文件夹中的所有文件
+  "虚拟化"打包成单个 .exe。原理是在程序启动时，将虚拟文件系统映射到内存，
+  程序无需解压即可访问。
+
+4.2 操作步骤
+
+  1. 先用 windeployqt 或 cmake --install 生成完整文件夹
+  2. 下载 Enigma Virtual Box: https://enigmaprotector.com/en/downloads.html
+  3. 打开 EnigmaVB → 选择 RepoMind.exe 作为入口文件
+  4. 将文件夹中所有其他文件拖入（DLL、插件目录等）
+  5. 点击 Process → 生成单文件 RepoMind_boxed.exe
+
+4.3 注意事项
+
+  - 单文件启动时会有一个短暂的虚拟文件系统初始化过程
+  - 杀毒软件可能误报（虚拟化打包是常见技术）
+  - 升级时需要重新打包整个文件
+  - 不是 Qt 官方方案，但实用性强
+
+================================================================================
+  五、Jenkinsfile 集成打包（自动化 CI/CD）
+================================================================================
+
+5.1 原理
+
+  在现有 6 个 Stage 后增加第 7 个 Stage，自动完成打包和归档，
+  每次构建成功后可直接下载完整程序包。
+
+5.2 新增 Stage 设计
+
+  ┌──────────────────────────────────────────────────────┐
+  │  Stage 7: 打包部署                                    │
+  │  - cmake --install build_jenkins --prefix artifacts  │
+  │    （自动调用 windeployqt 收集依赖）                    │
+  │  - zip 整个 artifacts 目录                            │
+  │  - 归档 zip 包                                       │
+  └──────────────────────────────────────────────────────┘
+
+5.3 具体实现
+
+  在 Jenkinsfile Stage 6 (归档产物) 后面增加:
+
+  stage('7. 打包部署') {
+      steps {
+          script {
+              bat """
+                  @echo ============================================
+                  @echo   打包分发 (windeployqt)
+                  @echo ============================================
+
+                  REM Qt DLL 路径
+                  set PATH=%QT_BASE%\\bin;%MINGW_BASE%\\bin;%PATH%
+
+                  REM 创建输出目录
+                  if exist dist rmdir /s /q dist
+                  mkdir dist
+
+                  REM 复制可执行文件
+                  copy %BUILD_DIR%\\RepoMind.exe dist\\
+
+                  REM 运行 windeployqt 自动收集依赖
+                  %QT_BASE%\\bin\\windeployqt.exe dist\\RepoMind.exe
+
+                  REM 打包为 zip
+                  powershell Compress-Archive -Path dist\\* -DestinationPath RepoMind.zip -Force
+              """
+
+              archiveArtifacts artifacts: 'RepoMind.zip', fingerprint: true
+          }
+      }
+  }
+
+  同时修改 post.always 中的清理，保留 dist 目录:
+    bat "if exist %BUILD_DIR% rmdir /s /q %BUILD_DIR%"
+    bat "if exist dist rmdir /s /q dist"
+
+================================================================================
+  六、后续 CI/CD 操作清单
+================================================================================
+
+按优先级排序：
+
+□ 1. 删除根目录无用的旧 Jenkinsfile
+     rm C:/Users/Mr.Ren/Documents/RepoMind/Jenkinsfile
+     (该文件在 Git 仓库外，无法被 Jenkins 使用，删除避免混淆)
+
+□ 2. 将 Jenkins 分支合并到主分支
+     cd src
+     git checkout CLI-up-to-date
+     git merge Jenkins
+     git push gitlab CLI-up-to-date
+     然后去 Jenkins Job 配置把分支改为 */CLI-up-to-date
+
+□ 3. 在 Jenkinsfile 中增加 Stage 7 (打包部署)
+     修改 src/Jenkinsfile，按第五章方案新增打包 Stage
+
+□ 4. 修改 CMakeLists.txt 中 windeployqt 相关配置
+
+     当前 CMakeLists.txt 中的 qt_generate_deploy_app_script 使用了
+     NO_UNSUPPORTED_PLATFORM_ERROR，这在 Windows 上会跳过平台的错误检查。
+     确认以下配置正确:
+
+       qt_generate_deploy_app_script(
+           TARGET RepoMind
+           OUTPUT_SCRIPT deploy_script
+           NO_UNSUPPORTED_PLATFORM_ERROR
+       )
+
+□ 5. 添加 .gitignore
+     echo "build_jenkins/" >> src/.gitignore
+     echo "dist/" >> src/.gitignore
+     echo "artifacts/" >> src/.gitignore
+
+□ 6. 清理 CI 工作历史（可选）
+     Jenkins 工作区每次构建后会保留构建目录，长时间积累会占用磁盘。
+     可以手动清理或设置构建保留策略:
+     Job → Configure → Discard old builds → 保留最近 10 次
+
+□ 7. 配置构建保留策略
+     Max # of builds to keep: 10
+     启用 "Discard old builds" 策略
+
+================================================================================
+  七、总结：推荐的完整操作路线
+================================================================================
+
+  Step 1 (5分钟):  删除旧 Jenkinsfile + 添加 .gitignore
+  Step 2 (5分钟):  合并 Jenkins 分支到主分支
+  Step 3 (15分钟): 在 Jenkinsfile 中添加 Stage 7 打包
+  Step 4 (10分钟): 推送变更，触发构建，下载 RepoMind.zip 验证
+  Step 5 (可选):   用 EnigmaVB 将 zip 内容打包为单文件
+
+  完成后，CI/CD 流程:
+    开发者 push → Jenkins 自动检出 → CMake 编译 → 测试
+    → windeployqt 打包 → 归档 RepoMind.zip 供下载
+
+================================================================================
+  附录: windeployqt 常用参数
+================================================================================
+
+  windeployqt [options] <exe文件>
+
+  常用选项:
+    --release           使用 Release 版本的 Qt DLL
+    --debug             使用 Debug 版本的 Qt DLL
+    --qmldir <dir>      扫描 QML 文件目录并包含其依赖
+    --no-quick-import   不包含 QML 导入
+    --no-translations   不包含翻译文件
+    --no-system-d3d-compiler  不包含 Direct3D 编译器 DLL
+    --compiler-runtime  包含编译器运行时库
+
+  本项目的典型用法:
+    windeployqt --release --no-translations RepoMind.exe
+
+================================================================================
+  附录: 本地手动打包验证命令
+================================================================================
+
+  # 在当前机器上手动测试打包:
+  mkdir C:/Repomind_Package
+  copy build_jenkins/RepoMind.exe C:/Repomind_Package/
+  set PATH=C:\Qt\Tools\mingw1310_64\bin;%PATH%
+  C:\Qt\6.11.1\mingw_64\bin\windeployqt.exe C:/Repomind_Package/RepoMind.exe --release --no-translations
+
+  # 验证: 将 C:/Repomind_Package 复制到另一台没有 Qt 的电脑上，
+  #       双击 RepoMind.exe 应能正常启动。
+
+================================================================================

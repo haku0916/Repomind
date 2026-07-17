@@ -12,6 +12,9 @@ const char* KeyGitExecutablePath = "git/executablePath";
 const char* KeyTheme = "ui/theme";
 const char* KeyMainWindowGeometry = "ui/mainWindowGeometry";
 const char* KeyMainWindowState = "ui/mainWindowState";
+const char* KeyAIProvider = "ai/provider";
+const char* KeyAIApiKey = "ai/apiKey";
+const char* KeyAIModel = "ai/model";
 
 const int DefaultMaxRecentRepositories = 20;
 }
@@ -282,6 +285,43 @@ SettingsService::Theme SettingsService::themeFromString(const QString& value)
     return Theme::System;
 }
 
+// ============================================================================
+// AI 配置（Phase 5）
+// ============================================================================
+
+QString SettingsService::aiProvider() const
+{
+    return m_settings.value(QString::fromLatin1(KeyAIProvider)).toString();
+}
+
+void SettingsService::setAIProvider(const QString& provider)
+{
+    m_settings.setValue(QString::fromLatin1(KeyAIProvider), provider.trimmed());
+    m_settings.sync();
+}
+
+QString SettingsService::aiApiKey() const
+{
+    return m_settings.value(QString::fromLatin1(KeyAIApiKey)).toString();
+}
+
+void SettingsService::setAIApiKey(const QString& apiKey)
+{
+    m_settings.setValue(QString::fromLatin1(KeyAIApiKey), apiKey.trimmed());
+    m_settings.sync();
+}
+
+QString SettingsService::aiModel() const
+{
+    return m_settings.value(QString::fromLatin1(KeyAIModel)).toString();
+}
+
+void SettingsService::setAIModel(const QString& model)
+{
+    m_settings.setValue(QString::fromLatin1(KeyAIModel), model.trimmed());
+    m_settings.sync();
+}
+
 void SettingsService::writeRepository(const Repository& repository)
 {
     m_settings.setValue(QStringLiteral("id"), repository.id());
@@ -294,7 +334,6 @@ void SettingsService::writeRepository(const Repository& repository)
     m_settings.setValue(QStringLiteral("provider"), GitTypes::toString(repository.provider()));
     m_settings.setValue(QStringLiteral("state"), GitTypes::toString(repository.state()));
     m_settings.setValue(QStringLiteral("lastOpenedAt"), repository.lastOpenedAt());
-    m_settings.setValue(QStringLiteral("favorite"), repository.isFavorite());
 }
 
 Repository SettingsService::readRepository() const
@@ -309,7 +348,6 @@ Repository SettingsService::readRepository() const
     repository.setRemoteName(m_settings.value(QStringLiteral("remoteName")).toString());
     repository.setRemoteUrl(m_settings.value(QStringLiteral("remoteUrl")).toString());
     repository.setLastOpenedAt(m_settings.value(QStringLiteral("lastOpenedAt")).toDateTime());
-    repository.setFavorite(m_settings.value(QStringLiteral("favorite"), false).toBool());
 
     const QString state = m_settings.value(QStringLiteral("state")).toString();
 

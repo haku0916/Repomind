@@ -5,6 +5,13 @@
 
 #include <QString>
 #include <QStringList>
+#include <functional>
+
+// 命令日志回调：在每次 git 命令执行后调用
+// 参数：命令行文本, 工作目录, 退出码, 输出文本(stdout+stderr)
+using CommandLogCallback = std::function<void(
+    const QString& commandLine, const QString& workingDir,
+    int exitCode, const QString& output)>;
 
 class GitCommandExecutor
 {
@@ -83,7 +90,8 @@ public:
                          bool cached = false) const;
 
     Result<QString> commitDiff(const QString& repositoryPath,
-                               const QString& commitHash) const;
+                               const QString& commitHash,
+                               const QString& filePath = QString()) const;
 
     // 获取提交历史文本输出
     Result<QString> log(const QString& repositoryPath,
@@ -96,6 +104,15 @@ public:
     // 取消暂存一个文件
     Result<void> unstageFile(const QString& repositoryPath,
                              const QString& filePath) const;
+
+    // 丢弃工作区文件的未暂存更改（git restore <file>）
+    Result<void> restoreFile(const QString& repositoryPath,
+                             const QString& filePath) const;
+
+    // 重命名/移动一个已跟踪文件（git mv <oldPath> <newPath>）
+    Result<void> mvFile(const QString& repositoryPath,
+                        const QString& oldPath,
+                        const QString& newPath) const;
 
     // 创建一次提交
     Result<void> commit(const QString& repositoryPath,
@@ -117,6 +134,38 @@ public:
     // 显示指定索引的 stash diff 原始文本
     Result<QString> stashDiff(const QString& repositoryPath, int index) const;
 
+    // 获取 remote 详细列表原始文本（git remote -v）
+    Result<QString> remoteVerbose(const QString& repositoryPath) const;
+
+    // 重命名 remote（git remote rename <old> <new>）
+    Result<void> remoteRename(const QString& repositoryPath,
+                              const QString& oldName,
+                              const QString& newName) const;
+
+    // 修改 remote URL（git remote set-url <name> <url>）
+    Result<void> remoteSetUrl(const QString& repositoryPath,
+                              const QString& name,
+                              const QString& url) const;
+
+    // 读取 Git 配置值（可选 --global / --local，默认 --global）
+    // workingDirectory 为空时使用全局配置，非空时读取当前仓库的本地配置
+    Result<QString> readConfig(const QString& key,
+                               const QString& workingDirectory = QString(),
+                               bool global = true) const;
+
+    // 写入 Git 配置值（可选 --global / --local，默认 --global）
+    Result<void> writeConfig(const QString& key,
+                             const QString& value,
+                             const QString& workingDirectory = QString(),
+                             bool global = true) const;
+
+    // 注册命令日志回调（供终端窗口使用）
+    void setCommandLogCallback(CommandLogCallback callback);
+
+    // 静默模式：为 true 时跳过命令日志回调（用于系统自动刷新操作）
+    void setSilentMode(bool silent);
+    bool isSilentMode() const;
+
 private:
     // 执行 git 命令并统一处理 run() → 检查失败 → 检查退出码 的样板流程。
     // 返回 Result<QString>，包含 stdout；失败时包含 gitCommandError。
@@ -134,6 +183,12 @@ private:
 
     // 命令超时时间，单位毫秒
     int m_timeoutMs;
+
+    // 命令日志回调
+    CommandLogCallback m_commandLogCallback;
+
+    // 静默模式：跳过终端日志
+    bool m_silentMode = false;
 };
 
 #endif // GITCOMMANDEXECUTOR_H

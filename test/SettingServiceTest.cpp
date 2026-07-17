@@ -7,8 +7,8 @@
 namespace {
 
 // 所有测试使用唯一的 org/app 名以隔离测试数据，避免污染真实用户配置
-const QString kTestOrg  = QStringLiteral("RepoMindTest_SettingsService");
-const QString kTestApp  = QStringLiteral("RepoMindTest");
+const QString kTestOrg  = QStringLiteral("SakiGitTest_SettingsService");
+const QString kTestApp  = QStringLiteral("SakiGitTest");
 
 } // anonymous namespace
 

@@ -5,6 +5,7 @@
 #include "models/difflinemodel.h"
 #include "models/filechangemodel.h"
 #include "services/gitservice.h"
+#include "services/gittaskrunner.h"
 
 #include <QList>
 #include <vector>
@@ -18,6 +19,37 @@ ChangesController::ChangesController(GitService* gitService,
     m_fileChangeModel(fileChangeModel),
     m_diffLineModel(diffLineModel)
 {
+}
+
+void ChangesController::setGitTaskRunner(GitTaskRunner* taskRunner)
+{
+    if (m_taskRunner) {
+        QObject::disconnect(m_taskRunner, &GitTaskRunner::fileStaged,
+                            this, &ChangesController::onFileStaged);
+        QObject::disconnect(m_taskRunner, &GitTaskRunner::fileUnstaged,
+                            this, &ChangesController::onFileUnstaged);
+        QObject::disconnect(m_taskRunner, &GitTaskRunner::commitFinished,
+                            this, &ChangesController::onCommitFinished);
+        QObject::disconnect(m_taskRunner, &GitTaskRunner::diffLoaded,
+                            this, &ChangesController::onDiffLoaded);
+        QObject::disconnect(m_taskRunner, &GitTaskRunner::allFilesStaged,
+                            this, &ChangesController::onAllFilesStaged);
+    }
+
+    m_taskRunner = taskRunner;
+
+    if (m_taskRunner) {
+        QObject::connect(m_taskRunner, &GitTaskRunner::fileStaged,
+                         this, &ChangesController::onFileStaged);
+        QObject::connect(m_taskRunner, &GitTaskRunner::fileUnstaged,
+                         this, &ChangesController::onFileUnstaged);
+        QObject::connect(m_taskRunner, &GitTaskRunner::commitFinished,
+                         this, &ChangesController::onCommitFinished);
+        QObject::connect(m_taskRunner, &GitTaskRunner::diffLoaded,
+                         this, &ChangesController::onDiffLoaded);
+        QObject::connect(m_taskRunner, &GitTaskRunner::allFilesStaged,
+                         this, &ChangesController::onAllFilesStaged);
+    }
 }
 
 void ChangesController::refreshChanges(const QString& repoPath)
@@ -46,6 +78,12 @@ void ChangesController::refreshChanges(const QString& repoPath)
 
 void ChangesController::loadDiff(const QString& repoPath, const QString& filePath, bool staged)
 {
+    if (m_taskRunner) {
+        m_taskRunner->loadDiff(repoPath, filePath, staged);
+        return;
+    }
+
+    // 回退：同步执行
     if (!m_gitService) {
         emit diffLoaded(false, filePath, QStringLiteral("Git service is not available."));
         return;
@@ -68,6 +106,13 @@ void ChangesController::loadDiff(const QString& repoPath, const QString& filePat
 
 Result<void> ChangesController::stageFile(const QString& repoPath, const QString& filePath)
 {
+    if (m_taskRunner) {
+        m_pendingRepoPath = repoPath;
+        m_taskRunner->stageFile(repoPath, filePath);
+        return Result<void>::success();  // 结果通过 onFileStaged 异步返回
+    }
+
+    // 回退：同步执行
     if (!m_gitService) {
         return Result<void>::failure(QStringLiteral("Git service is not available."));
     }
@@ -80,7 +125,6 @@ Result<void> ChangesController::stageFile(const QString& repoPath, const QString
         return result;
     }
 
-    // 暂存成功后自动刷新变更列表
     refreshChanges(repoPath);
 
     emit fileStaged(true, filePath, QString());
@@ -89,11 +133,17 @@ Result<void> ChangesController::stageFile(const QString& repoPath, const QString
 
 Result<void> ChangesController::stageAllFiles(const QString& repoPath)
 {
+    if (m_taskRunner) {
+        m_pendingRepoPath = repoPath;
+        m_taskRunner->stageAllFiles(repoPath);
+        return Result<void>::success();
+    }
+
+    // 回退：同步执行
     if (!m_gitService) {
         return Result<void>::failure(QStringLiteral("Git service is not available."));
     }
 
-    // 暂存全部：对所有未暂存的文件执行 stageFile
     const Result<QList<FileChange>> statusResult = m_gitService->status(repoPath);
 
     if (statusResult.isFailure()) {
@@ -114,7 +164,6 @@ Result<void> ChangesController::stageAllFiles(const QString& repoPath)
         }
     }
 
-    // 刷新变更列表
     refreshChanges(repoPath);
 
     return Result<void>::success();
@@ -122,6 +171,13 @@ Result<void> ChangesController::stageAllFiles(const QString& repoPath)
 
 Result<void> ChangesController::unstageFile(const QString& repoPath, const QString& filePath)
 {
+    if (m_taskRunner) {
+        m_pendingRepoPath = repoPath;
+        m_taskRunner->unstageFile(repoPath, filePath);
+        return Result<void>::success();
+    }
+
+    // 回退：同步执行
     if (!m_gitService) {
         return Result<void>::failure(QStringLiteral("Git service is not available."));
     }
@@ -134,7 +190,6 @@ Result<void> ChangesController::unstageFile(const QString& repoPath, const QStri
         return result;
     }
 
-    // 取消暂存成功后自动刷新变更列表
     refreshChanges(repoPath);
 
     emit fileUnstaged(true, filePath, QString());
@@ -167,7 +222,6 @@ Result<void> ChangesController::unstageAllFiles(const QString& repoPath)
         }
     }
 
-    // 刷新变更列表
     refreshChanges(repoPath);
 
     return Result<void>::success();
@@ -175,6 +229,13 @@ Result<void> ChangesController::unstageAllFiles(const QString& repoPath)
 
 Result<void> ChangesController::commit(const QString& repoPath, const QString& message)
 {
+    if (m_taskRunner) {
+        m_pendingRepoPath = repoPath;
+        m_taskRunner->commit(repoPath, message);
+        return Result<void>::success();
+    }
+
+    // 回退：同步执行
     if (!m_gitService) {
         return Result<void>::failure(QStringLiteral("Git service is not available."));
     }
@@ -187,7 +248,6 @@ Result<void> ChangesController::commit(const QString& repoPath, const QString& m
         return result;
     }
 
-    // 提交成功后自动刷新变更列表
     if (m_diffLineModel) {
         m_diffLineModel->clear();
     }
@@ -200,17 +260,64 @@ Result<void> ChangesController::commit(const QString& repoPath, const QString& m
 
 Result<void> ChangesController::discardChanges(const QString& repoPath, const QString& filePath)
 {
-    // discardChanges 需要 GitService::restoreFile(repoPath, filePath)
-    // 对应 git restore <file> 或 git checkout -- <file>。
-    // 当前 GitService API 尚未提供文件级丢弃变更的方法，
-    // 该功能需要在 GitService 层增加 restoreFile 或 discardFile 接口后完善。
     Q_UNUSED(repoPath);
     Q_UNUSED(filePath);
+    if (!m_gitService) {
+        return Result<void>::failure(QStringLiteral("Git service is not available."));
+    }
 
-    const QString errorMessage =
-        QStringLiteral("discardChanges requires GitService::restoreFile which is not yet implemented.");
-    emit errorOccurred(QStringLiteral("discardChanges"), errorMessage);
-    return Result<void>::failure(errorMessage);
+    const Result<void> result = m_gitService->restoreFile(repoPath, filePath);
+
+    if (result.isFailure()) {
+        emit errorOccurred(QStringLiteral("discardChanges"), result.errorMessage());
+        return result;
+    }
+
+    // 丢弃成功后自动刷新变更列表
+    refreshChanges(repoPath);
+
+    return Result<void>::success();
+}
+
+Result<void> ChangesController::ignoreFile(const QString& repoPath, const QString& filePath)
+{
+    if (!m_gitService) {
+        return Result<void>::failure(QStringLiteral("Git service is not available."));
+    }
+
+    // 取文件路径的最后一段作为忽略模式
+    const QString pattern = filePath.section(QLatin1Char('/'), -1);
+
+    const Result<void> result = m_gitService->addToGitignore(repoPath, pattern);
+
+    if (result.isFailure()) {
+        emit errorOccurred(QStringLiteral("ignoreFile"), result.errorMessage());
+        return result;
+    }
+
+    // 忽略成功后自动刷新变更列表
+    refreshChanges(repoPath);
+
+    return Result<void>::success();
+}
+
+Result<void> ChangesController::renameFile(const QString& repoPath, const QString& oldPath, const QString& newPath)
+{
+    if (!m_gitService) {
+        return Result<void>::failure(QStringLiteral("Git service is not available."));
+    }
+
+    const Result<void> result = m_gitService->renameFile(repoPath, oldPath, newPath);
+
+    if (result.isFailure()) {
+        emit errorOccurred(QStringLiteral("renameFile"), result.errorMessage());
+        return result;
+    }
+
+    // 重命名成功后自动刷新变更列表
+    refreshChanges(repoPath);
+
+    return Result<void>::success();
 }
 
 FileChangeModel* ChangesController::fileChangeModel() const
@@ -231,5 +338,59 @@ void ChangesController::clear()
 
     if (m_diffLineModel) {
         m_diffLineModel->clear();
+    }
+}
+
+// -- 私有槽：接收 GitTaskRunner 异步结果 --
+
+void ChangesController::onFileStaged(bool success, const QString& repoPath, const QString& filePath, const QString& errorMessage)
+{
+    if (success) {
+        refreshChanges(repoPath);
+    } else {
+        emit errorOccurred(QStringLiteral("stageFile"), errorMessage);
+    }
+    emit fileStaged(success, filePath, errorMessage);
+}
+
+void ChangesController::onFileUnstaged(bool success, const QString& repoPath, const QString& filePath, const QString& errorMessage)
+{
+    if (success) {
+        refreshChanges(repoPath);
+    } else {
+        emit errorOccurred(QStringLiteral("unstageFile"), errorMessage);
+    }
+    emit fileUnstaged(success, filePath, errorMessage);
+}
+
+void ChangesController::onCommitFinished(bool success, const QString& repoPath, const QString& errorMessage)
+{
+    if (success) {
+        if (m_diffLineModel) m_diffLineModel->clear();
+        refreshChanges(repoPath);
+    } else {
+        emit errorOccurred(QStringLiteral("commit"), errorMessage);
+    }
+    emit commitFinished(success, errorMessage);
+}
+
+void ChangesController::onDiffLoaded(bool success, const QString& repoPath, const QString& filePath, const Diff& diff, const QString& errorMessage)
+{
+    Q_UNUSED(repoPath);
+    if (success && m_diffLineModel) {
+        m_diffLineModel->setDiff(diff);
+    }
+    if (!success) {
+        emit errorOccurred(QStringLiteral("loadDiff"), errorMessage);
+    }
+    emit diffLoaded(success, filePath, errorMessage);
+}
+
+void ChangesController::onAllFilesStaged(bool success, const QString& repoPath, const QString& errorMessage)
+{
+    if (success) {
+        refreshChanges(repoPath);
+    } else {
+        emit errorOccurred(QStringLiteral("stageAllFiles"), errorMessage);
     }
 }

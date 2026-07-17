@@ -1,0 +1,710 @@
+# 阶段 5：AI Commit Message 模块 —— 修改建议文档
+#
+# 本文档基于「二五计划.txt」第六节的要求和现有代码库的实际情况编写，
+# 提供详细的修改建议、架构设计、实现注意事项和风险评估。
+# 仅在 help 目录中输出建议，不做任何代码修改。
+#
+# 生成日期：2026-07-11
+# ============================================================================
+
+一、总体概述
+-----------
+
+本模块的目标是：用户在 ChangesPage 暂存文件后，点击"AI 生成 Commit Message"
+按钮，系统将暂存区 diff 发送给 AI 服务（如 OpenAI API），自动生成符合
+Conventional Commits 规范的提交信息，并预填到 CommitPanel 中供用户编辑。
+
+涉及层级（自上而下）：
+  UI（AICommitPanel / CommitPanel 改造）
+  → Controller（AICommitController）
+  → Service（CommitMessageService → AIService）
+  → Infrastructure（AIClient：HTTP 通信）
+  → Domain（CommitMessageSuggestion）
+
+数据流：
+  git diff --cached → CommitMessageService → AIService → AIClient → AI API
+                                                                        ↓
+  CommitPanel ← AICommitPanel ← CommitMessageSuggestion ← 解析后的 JSON
+
+二、现有代码库分析与关键发现
+---------------------------
+
+### 2.1 GitService 现状
+
+GitService 已有 `rawDiff(repoPath, filePath, staged)` 方法（gitservice.h:47-49）。
+当 staged=true 时相当于 `git diff --cached`，即暂存区 diff。
+计划中要求的 `stagedDiffRaw(repoPath)` 等价于 `rawDiff(repoPath, QString(), true)`。
+
+建议：添加 `stagedDiffRaw(repoPath)` 作为便利方法，内部委托给现有 `rawDiff`。
+
+### 2.2 SettingsService 现状
+
+SettingsService 已经提供了通用的 `value(key, defaultValue)` 和 `setValue(key, value)`
+方法（基于 QSettings），可以灵活扩展任意配置项，无需修改头文件即可新增 AI 配置。
+
+两种方案：
+  A) 使用现有泛型接口：通过约定 key 名（如 "ai/provider", "ai/apiKey", "ai/model"），
+     直接在调用方读写，不需要修改 SettingsService 头文件。
+  B) 添加专用 getter/setter（如计划中建议的 aiProvider() / setAIProvider() 等），
+     类型更安全、语义更明确。
+
+建议：采用方案 B，新增专用方法，与现有 gitExecutablePath() / theme() 等风格一致。
+
+### 2.3 基础设施层现状
+
+当前 infrastructure/ 目录只有：
+  - gitcommandexecutor（Git 命令执行器）
+  - result / error（结果类型）
+  - logger（日志）
+  - PathUtils / ResultUtils（工具类）
+
+问题：项目目前没有 HTTP 客户端基础设施。AIClient 需要发起 HTTPS 请求到 AI 服务
+API（如 api.openai.com）。这在 Phase 9（GitHub/PR）中也需要，但 Phase 9 计划了
+独立的 HttpClient。
+
+关键设计决策：AIClient 是否应该复用 Phase 9 的 HttpClient？
+  建议：在 infrastructure 中创建一个独立的 AIClient，专注于 AI API 通信。
+  Phase 9 时可以将公共 HTTP 逻辑（连接、超时、重试）抽取到 HttpClient 基类中，
+  AIClient 和 GitHubApiClient 都从它继承。这样既避免当前过度抽象，又为未来重构
+  留有清晰路径。
+
+### 2.4 CommitPanel 现状
+
+CommitPanel（ui/commitpanel.h）是一个简单组件：
+  - QPlainTextEdit 消息输入框
+  - QPushButton 提交按钮
+  - 接口：setMessage(), message(), clear(), setCommitEnabled(), setReadOnly()
+  - 信号：commitRequested(message), messageChanged(text)
+
+改造方向：CommitPanel 本身保持简洁，在其上方或内部添加一个"AI 生成"按钮区域。
+两种布局方案：
+  A) 在 CommitPanel 标题行（Commit Message label + Commit 按钮）中间插入
+     "AI Generate" 按钮 → 修改 CommitPanel 本身
+  B) 创建独立的 AICommitPanel 包装组件，内嵌 CommitPanel + AI 按钮区域
+     → 不修改 CommitPanel 接口，ChangesPage 使用 AICommitPanel 替代 CommitPanel
+
+建议：采用方案 B。创建 AICommitPanel 作为 CommitPanel 的增强包装器，
+这样 CommitPanel 保持向后兼容（其他使用 CommitPanel 的地方不受影响），
+AI 功能集中在新组件中。
+
+### 2.5 ChangesPage 现状
+
+ChangesPage（ui/changespage.h）的布局结构：
+  - 上：文件列表（staged / unstaged）+ 右侧 DiffViewer/ConflictResolver
+  - 下：CommitPanel
+
+改造方向：将底部的 CommitPanel 替换为 AICommitPanel（或可选地切换显示）。
+ChangesPage 提供 commitPanel() 访问器（changespage.h:40），需要考虑
+返回类型是否保持不变。
+
+建议：AICommitPanel 继承 QWidget 并组合 CommitPanel，对外暴露
+CommitPanel* commitPanel() 方法以保持 ChangesPage 兼容。
+ChangesPage 只需将 `m_commitPanel = new CommitPanel` 替换为
+`m_commitPanel = new AICommitPanel` 中的内嵌 CommitPanel 获取。
+
+### 2.6 AppContext 依赖注入模式
+
+AppContext::createDefaultObjects() 按顺序创建所有服务和控制器，
+然后通过 setter 注入到 MainController。新增模块需要：
+  1. 在 createDefaultObjects() 中创建 AIClient、AIService、CommitMessageService、
+     AICommitController、CommitMessageSuggestionModel
+  2. 在头文件中添加前向声明和成员 unique_ptr
+  3. 在 shutdown() 中添加对应的 reset() 调用
+  4. 添加公共访问器方法
+  5. 将 AICommitController 注入到 MainController
+
+### 2.7 测试框架
+
+测试采用 xUnit 风格：每个测试类有 runAll() 方法，逐测试节点调用并返回 bool。
+测试使用 QTemporaryDir 创建真实 Git 仓库进行集成测试。
+空指针保护测试是必须的。
+
+三、详细修改建议（逐文件）
+-------------------------
+
+### 3.1 新增文件
+
+#### 3.1.1 src/domain/CommitMessageSuggestion.h / .cpp
+
+目的：承载 AI 生成的提交信息建议数据。
+
+建议字段：
+```cpp
+class CommitMessageSuggestion {
+public:
+    // 生成的完整提交信息（如 "feat(auth): add OAuth2 login support"）
+    QString fullMessage;
+
+    // 类型（如 feat, fix, chore, docs, refactor, test 等）
+    QString type;
+
+    // 影响范围（可为空）
+    QString scope;
+
+    // 标题行（不含 type 和 scope 的部分）
+    QString subject;
+
+    // 正文（详细描述）
+    QString body;
+
+    // 原始 AI 响应文本（用于调试和用户查看完整返回）
+    QString rawResponse;
+
+    // 是否为有效的解析结果
+    bool isValid;
+};
+```
+
+注意事项：
+  - 遵循现有 domain 类模式（Stash, ConflictFile, MergeFileContent）
+  - 提供默认构造函数
+  - 不需要 QObject 继承（纯数据类）
+  - 如果需要 Q_PROPERTY 供 Model 使用，考虑继承 QObject（参考 Branch 的做法）
+
+#### 3.1.2 src/domain/CommitMessageSuggestion.cpp
+
+建议实现：
+  - 默认构造函数，isValid 初始化为 false
+  - 静态工厂方法 `static CommitMessageSuggestion fromJson(const QString& json)`
+    用于解析 AI API 返回的 JSON
+  - 静态工厂方法 `static CommitMessageSuggestion fromPlainText(const QString& text)`
+    用于 AI 返回纯文本时的回退处理
+
+#### 3.1.3 src/infrastructure/AIClient.h / .cpp
+
+目的：封装与 AI 服务 API 的 HTTPS 通信。
+
+建议接口：
+```cpp
+class AIClient {
+public:
+    struct Config {
+        QString provider;    // "openai" / "anthropic" / "local"
+        QString apiKey;      // API 密钥
+        QString model;       // 模型名称，如 "gpt-4o", "gpt-4o-mini"
+        QString baseUrl;     // API 基础 URL，默认 https://api.openai.com/v1
+        int timeoutMs = 30000;  // 请求超时
+    };
+
+    explicit AIClient(QObject* parent = nullptr);
+
+    void setConfig(const Config& config);
+    Config config() const;
+
+    // 发送聊天补全请求，返回 AI 响应文本
+    Result<QString> chatComplete(const QString& systemPrompt,
+                                  const QString& userMessage);
+
+private:
+    Config m_config;
+
+    // 使用 Qt Network（QNetworkAccessManager）实现 HTTP POST
+    // 构建 OpenAI-compatible API 请求体（JSON）
+    // 解析响应
+};
+```
+
+关键技术决策：
+  - 使用 Qt 的 QNetworkAccessManager 进行 HTTP 通信（Qt 原生支持）
+  - 请求格式采用 OpenAI Chat Completions API 兼容格式
+    （Anthropic 等其他提供商可通过 baseUrl 和 model 区分）
+  - 需要处理网络错误、超时、HTTP 错误状态码、API 返回错误
+  - 建议使用 QEventLoop 或 callback 实现同步风格的异步等待
+    （注意：避免阻塞 UI 线程，应在后台线程或使用 GitTaskRunner 模式）
+
+!重要：现有 GitTaskRunner 使用 QThread + 信号槽模式处理异步 Git 命令。
+AIClient 的网络请求也是异步的。建议：
+  - AIClient 内部使用 QNetworkAccessManager（事件驱动），
+  - 对外提供同步/异步两种调用方式（参考 GitTaskRunner 模式），
+  - 或者直接由 AICommitController 在后台线程中调用同步封装。
+
+#### 3.1.4 src/services/AIService.h / .cpp
+
+目的：在 AIClient 之上提供面向业务场景的 AI 调用接口。
+
+建议接口：
+```cpp
+class AIService {
+public:
+    AIService(AIClient* client, SettingsService* settingsService);
+
+    // 从设置中加载 API 配置并同步到 AIClient
+    void reloadConfig();
+
+    // 发送文本补全请求
+    Result<QString> complete(const QString& systemPrompt,
+                              const QString& userPrompt);
+
+    // 生成 commit message（由 CommitMessageService 调用时使用的具体方法）
+    // 可以预设 system prompt 模板
+
+private:
+    AIClient* m_client;           // 不持有所有权
+    SettingsService* m_settings;  // 不持有所有权
+};
+```
+
+职责：
+  - 管理 AI 配置的加载与刷新
+  - 封装通用的 prompt 模板逻辑
+  - 处理 AI 响应格式化
+  - 调用方不需要直接接触 AIClient
+
+#### 3.1.5 src/services/CommitMessageService.h / .cpp
+
+目的：组合 GitService 和 AIService，实现"暂存区 diff → AI → Commit Message"的
+完整流程。
+
+建议接口：
+```cpp
+class CommitMessageService {
+public:
+    CommitMessageService(GitService* gitService, AIService* aiService);
+
+    // 核心方法：从暂存区 diff 生成提交信息建议
+    Result<CommitMessageSuggestion> generateFromStagedDiff(
+        const QString& repoPath);
+
+    // 从指定 diff 文本生成提交信息（用于测试和灵活场景）
+    Result<CommitMessageSuggestion> generateFromDiff(
+        const QString& diffText);
+
+private:
+    GitService*  m_gitService;  // 不持有所有权
+    AIService*   m_aiService;   // 不持有所有权
+
+    // 构建发送给 AI 的 prompt（组合 system prompt + diff 内容）
+    QString buildSystemPrompt() const;
+    QString buildUserPrompt(const QString& diffText) const;
+
+    // 解析 AI 返回的文本为 CommitMessageSuggestion
+    CommitMessageSuggestion parseAIResponse(const QString& response) const;
+};
+```
+
+核心逻辑：
+  1. 调用 GitService::stagedDiffRaw(repoPath) 获取暂存区 diff
+  2. 检查 diff 是否为空（空则返回错误）
+  3. 构建 prompt：
+     - system: "你是一个 Git 提交信息生成专家。请根据 Conventional Commits
+       规范（feat/fix/chore/docs/refactor/test/style/perf/ci）生成提交信息。
+       返回 JSON 格式：{"type": "...", "scope": "...", "subject": "...",
+       "body": "..."}"
+     - user: 暂存区 diff 文本
+  4. 调用 AIService::complete() 发送请求
+  5. 解析返回的 JSON，构造 CommitMessageSuggestion
+  6. 返回结果
+
+重要的错误处理场景（来自测试节点）：
+  - 无 staged diff → 返回错误 "No staged changes found"
+  - AI API 调用失败 → 返回包含具体错误信息的 Result::failure
+  - AI 返回格式无法解析 → 回退为纯文本模式（将整个返回作为 message）
+
+#### 3.1.6 src/controllers/AICommitController.h / .cpp
+
+目的：连接 CommitMessageService 和 UI，协调 AI 生成流程。
+
+建议接口：
+```cpp
+class AICommitController : public QObject {
+    Q_OBJECT
+public:
+    AICommitController(CommitMessageService* service,
+                       CommitMessageSuggestionModel* model,
+                       QObject* parent = nullptr);
+
+    // 触发生成
+    void generate(const QString& repoPath);
+
+    // 将选中的建议填充到 CommitPanel
+    void applySuggestion(int index);
+
+    // 检查是否有暂存的变更
+    void checkStagedChanges(const QString& repoPath);
+
+signals:
+    // 生成成功
+    void generationSucceeded(const CommitMessageSuggestion& suggestion);
+
+    // 生成失败
+    void generationFailed(const QString& errorMessage);
+
+    // 正在生成（用于 UI 显示 loading 状态）
+    void generationStarted();
+    void generationFinished();
+
+    // 暂存区状态变化（无暂存时禁用 AI 按钮）
+    void stagedChangesAvailable(bool available);
+
+private:
+    CommitMessageService*         m_service;  // 不持有所有权
+    CommitMessageSuggestionModel* m_model;    // 不持有所有权
+};
+```
+
+注意：generate() 是耗时操作（网络请求），不应阻塞 UI 线程。
+方案：使用异步模式（通过 GitTaskRunner 风格或直接 connect lambda）。
+如果使用同步阻塞（QEventLoop），必须在工作线程中调用。
+建议参考 ChangesController 的做法，或者直接用 QtConcurrent::run。
+
+#### 3.1.7 src/models/CommitMessageSuggestionModel.h / .cpp
+
+目的：将 CommitMessageSuggestion 数据适配为 Qt Model/View 模式的模型。
+
+建议设计：
+  - 可以继承 BaseListModel<CommitMessageSuggestion>（如果存在并且合适），
+    或直接继承 QAbstractListModel
+  - 提供方法：setSuggestions(), suggestionAt(), clear()
+  - 角色：FullMessageRole, TypeRole, ScopeRole, SubjectRole, BodyRole
+
+注意：查看 models/ 目录下的 BaseListModel.h，如果有这个模板基类则继承它。
+否则参考 StashListModel 或 BranchListModel 的模式。
+
+#### 3.1.8 src/ui/AICommitPanel.h / .cpp
+
+目的：增强版提交面板，在 CommitPanel 基础上添加 AI 生成功能。
+
+建议设计：
+```cpp
+class AICommitPanel : public QWidget {
+    Q_OBJECT
+public:
+    explicit AICommitPanel(QWidget* parent = nullptr);
+
+    // 暴露内嵌的 CommitPanel，保持与现有 ChangesPage 的兼容
+    CommitPanel* commitPanel() const;
+
+    // 设置 AI 功能是否启用（未配置 API Key 时禁用）
+    void setAIEnabled(bool enabled);
+
+    // 设置生成按钮的 loading 状态
+    void setGenerating(bool generating);
+
+    // 显示生成结果供用户选择（如多个备选消息）
+    void showSuggestions(const CommitMessageSuggestion& suggestion);
+
+signals:
+    // 用户请求 AI 生成 commit message
+    void generateRequested();
+
+    // 用户确认使用某个建议
+    void suggestionApplied(const QString& message);
+
+private:
+    CommitPanel*   m_commitPanel;   // 内嵌的原始提交面板
+    QPushButton*  m_aiGenerateButton;  // "AI Generate" 按钮
+    QLabel*       m_statusLabel;   // 显示生成状态
+    // 可选：建议预览区域（下拉选择多个备选方案）
+};
+```
+
+布局建议：
+```
+┌──────────────────────────────────────────────┐
+│ Commit Message    [🤖 AI Generate] [✓ Commit]│
+│                                              │
+│ ┌──────────────────────────────────────────┐ │
+│ │ feat(auth): add OAuth2 login support     │ │ ← 预填在此
+│ │                                          │ │
+│ │                                          │ │
+│ └──────────────────────────────────────────┘ │
+│ ⓘ AI suggestion applied. You can edit it.   │ ← 状态提示
+└──────────────────────────────────────────────┘
+```
+
+#### 3.1.9 tests/services/AIServiceTest.cpp / .h
+
+测试节点：
+  1. 空指针保护：AIService(nullptr, nullptr) → 调用失败
+  2. 空指针保护：AIService(client, nullptr) → 调用失败
+  3. API Key 未配置 → 返回明确错误
+  4. （可选）Mock AIClient 测试 → 需要设计 IT 接口或使用依赖注入 mock
+
+注：真实的 AI API 调用不适合在自动化测试中使用（需要密钥 + 费用 + 网络），
+可以考虑引入接口抽象（IAIClient），在测试中 mock。
+
+#### 3.1.10 tests/services/CommitMessageServiceTest.cpp / .h
+
+测试节点（来自计划）：
+  1. 空指针保护：CommitMessageService(nullptr, nullptr) → 失败
+  2. 空指针保护：CommitMessageService(gitService, nullptr) → 失败
+  3. 无 staged diff 时 generateFromStagedDiff 返回错误
+  4. 有 staged diff 时 generateFromStagedDiff 调用 AI 服务
+  5. AI 请求失败时返回错误
+  6. AI 返回格式错误时能正常回退
+
+注：测试点 3（有 staged diff）需要真实 Git 仓库 + mock AIService。
+
+建议：为 AIClient 引入接口（IAIClient 或使用函数指针/模板），
+使 CommitMessageService 可注入 mock AI 服务。
+
+### 3.2 修改文件
+
+#### 3.2.1 src/services/GitService.h / .cpp
+
+修改内容：
+  - 新增方法 `Result<QString> stagedDiffRaw(const QString& repoPath) const;`
+
+实现（gitservice.cpp 中新增）：
+```cpp
+Result<QString> GitService::stagedDiffRaw(const QString& repoPath) const
+{
+    return rawDiff(repoPath, QString(), true);  // staged=true
+}
+```
+
+注意：`rawDiff` 第一个参数是 repoPath，第二个是 filePath（空=全部），
+第三个是 staged。确认现有 rawDiff 的 staged 参数含义一致。
+
+复杂度：低（仅新增一个便利委托方法）。
+
+#### 3.2.2 src/services/SettingsService.h / .cpp
+
+修改内容：新增 AI 相关的 6 个方法（3 对 getter/setter）：
+
+```cpp
+// AI 提供商（如 "openai", "anthropic", "local"）
+QString aiProvider() const;
+void setAIProvider(const QString& provider);
+
+// AI API 密钥
+QString aiApiKey() const;
+void setAIApiKey(const QString& apiKey);
+
+// AI 模型名称（如 "gpt-4o", "gpt-4o-mini", "claude-opus-4-8"）
+QString aiModel() const;
+void setAIModel(const QString& model);
+```
+
+实现：使用统一的 key 命名空间 "ai/provider", "ai/apiKey", "ai/model"。
+
+安全考虑：API Key 存储在 QSettings 中（Windows 上为注册表或 INI 文件），
+属于明文存储。这是 Qt 应用的常见做法。如需要更高安全性，
+可提示用户使用系统密钥链（Phase 2 优化项）。
+
+注意：aiApiKey 返回值应谨慎处理，避免在日志中明文输出。
+
+#### 3.2.3 src/ui/CommitPanel.h / .cpp
+
+修改内容：轻量改动，仅支持外部向标题行插入额外控件。
+
+方案 A（最小改动）：在 CommitPanel 标题行提供一个 QHBoxLayout 访问器，
+允许 AICommitPanel 向其中插入"AI Generate"按钮。
+
+```cpp
+// 新增方法
+QHBoxLayout* headerLayout() const;
+```
+
+方案 B（不改动 CommitPanel）：AICommitPanel 完全在 CommitPanel 上方
+添加控件，不侵入 CommitPanel 布局。
+
+建议：采用方案 B，CommitPanel 完全不变。AICommitPanel 自行管理布局：
+```
+AICommitPanel (QVBoxLayout)
+  ├─ AI 按钮行（generate 按钮 + 状态标签）
+  ├─ CommitPanel（内嵌）
+  └─ 状态/建议预览区域
+```
+
+这样 CommitPanel.h/.cpp 无需任何修改。（与计划略有不同，但更安全）
+
+#### 3.2.4 src/ui/ChangesPage.h / .cpp
+
+修改内容：将底部的 CommitPanel 替换或包装为 AICommitPanel。
+
+具体改动点：
+  1. 前向声明添加 AICommitPanel
+  2. 成员变量类型从 CommitPanel* 改为 AICommitPanel*
+     或新增 AICommitPanel* m_aiCommitPanel 成员
+  3. setupUi() 中将创建 CommitPanel 替换为创建 AICommitPanel
+  4. commitPanel() 访问器通过 AICommitPanel 获取内嵌的 CommitPanel 返回
+
+改动量：ChangesPage.h 约 3-5 行，ChangesPage.cpp 约 10-15 行。
+
+兼容性：commitPanel() 返回类型仍为 CommitPanel*，不影响现有信号连接。
+
+#### 3.2.5 src/app/AppContext.h / .cpp
+
+修改内容：注册新的服务和控制器。
+
+AppContext.h 需要添加：
+  - 前向声明：AIClient, AIService, CommitMessageService,
+               AICommitController, CommitMessageSuggestionModel
+  - 成员变量：unique_ptr<AIClient>, unique_ptr<AIService>,
+              unique_ptr<CommitMessageService>, unique_ptr<AICommitController>,
+              unique_ptr<CommitMessageSuggestionModel>
+  - 公共访问器方法
+
+AppContext.cpp 需要修改：
+  - createDefaultObjects()：创建上述对象实例并注入依赖
+  - shutdown()：按依赖顺序销毁（先 controller → service → client）
+  - 构造函数初始化列表：对应指针置 nullptr
+
+创建顺序（注意依赖关系）：
+  1. AIClient
+  2. AIService(AIClient*, SettingsService*)
+  3. CommitMessageService(GitService*, AIService*)
+  4. CommitMessageSuggestionModel
+  5. AICommitController(CommitMessageService*, CommitMessageSuggestionModel*)
+
+#### 3.2.6 src/controllers/MainController.h / .cpp（可能需要）
+
+根据计划，不需要修改 MainController。但如果 AICommitController 需要
+由 MainController 统一调度（如切换仓库时刷新），则需要：
+  - 添加 setAICommitController() 注入方法
+  - 在 switchToRepository() 中调用相关检查
+
+建议：暂时不注入 MainController，AICommitController 由 ChangesPage
+或其父组件直接驱动。MainController 保持简洁。
+
+#### 3.2.7 src/ui/MainWindow.h / .cpp（可能需要）
+
+如果 ChangesPage 替换了底部的 CommitPanel，MainWindow 中通过
+changesPage()->commitPanel() 访问的代码需验证兼容性。
+MainWindow 中的 m_commitMessageEdit 和 m_commitButton 兼容引用
+需要通过 AICommitPanel 间接访问。
+
+#### 3.2.8 src/main.cpp
+
+修改内容：如果添加了新的测试类，需要注册测试运行参数。
+
+添加：
+  - AiServiceTestArgument = "--run-aiservicetest"
+  - CommitMessageServiceTestArgument = "--run-commitmessageservicetest"
+  - 注册到 detectRunMode() 和 runAllTests() 中
+
+四、Prompt 设计建议
+-------------------
+
+CommitMessageService 使用的 System Prompt 建议：
+
+```
+You are an expert Git commit message generator. Analyze the git diff
+and generate a commit message following the Conventional Commits
+specification (https://www.conventionalcommits.org/).
+
+Rules:
+1. Determine the type: feat, fix, chore, docs, refactor, test, style,
+   perf, ci, build
+2. If applicable, include the scope in parentheses
+3. Write a concise subject line (≤72 chars) in imperative mood
+4. If the changes are complex, provide a body explaining WHY (not what)
+5. Respond ONLY with a valid JSON object:
+   {"type": "...", "scope": "...", "subject": "...", "body": "..."}
+6. If scope is not clear, omit it
+7. The body field may be empty for simple changes
+```
+
+User Prompt 格式：
+```
+Generate a commit message for the following staged changes:
+
+<git diff output here>
+```
+
+五、实现顺序建议
+---------------
+
+推荐分步实现（每步可独立测试和审查）：
+
+Step 1：基础设施层
+  - CommitMessageSuggestion domain 类
+  - GitService::stagedDiffRaw() 方法
+  - SettingsService AI 配置方法
+
+Step 2：AI 通信层
+  - AIClient（QNetworkAccessManager 实现）
+  - AIService（配置加载 + prompt 管理）
+
+Step 3：业务层
+  - CommitMessageService（diff → prompt → AI → 解析）
+  - CommitMessageSuggestionModel
+
+Step 4：UI 层
+  - AICommitPanel 组件
+  - ChangesPage 集成改造
+  - AICommitController
+
+Step 5：集成与测试
+  - AppContext 依赖注入集成
+  - Settings 对话框添加 AI 配置页面
+  - 测试套件
+
+六、Settings 对话框修改建议
+---------------------------
+
+PreferencesDialog（ui/preferencesdialog.h）目前只有：
+  - 默认仓库路径
+  - Git 用户名/邮箱
+
+建议新增 AI 配置分组（在对话框中添加一个 "AI" 选项卡或分组框）：
+  - AI Provider 下拉选择（OpenAI / Anthropic / Custom）
+  - API Key 输入框（密码模式，不显示明文）
+  - Model 输入框或下拉选择（gpt-4o / gpt-4o-mini / claude-opus-4-8 等）
+  - 可选：Custom API Base URL（供代理或私有部署使用）
+
+七、风险评估与缓解措施
+---------------------
+
+### 7.1 API Key 安全
+风险：API Key 明文存储在 QSettings 中，可能被其他进程读取。
+缓解：使用 QSettings 的加密存储或系统凭证管理器（Windows Credential
+      Manager / macOS Keychain），但这是 Phase 2 的优化项。
+
+### 7.2 网络依赖
+风险：AI 生成功能依赖外部网络，离线或网络慢时用户体验差。
+缓解：
+  - 设置合理的超时时间（30s）
+  - AI 生成过程中显示 loading 动画，允许取消
+  - 异步执行，不阻塞 UI 线程
+  - 未来可支持本地模型（Ollama 等）
+
+### 7.3 AI 返回质量不可控
+风险：AI 可能返回不规范的格式或无意义的消息。
+缓解：
+  - 严格的 JSON 解析 + 纯文本回退机制
+  - 生成的建议始终展示给用户，由用户最终确认/编辑
+  - 不自动提交，必须用户手动点击 Commit 按钮
+
+### 7.4 依赖 Qt Network 模块
+风险：当前 CMakeLists.txt 可能未链接 Qt Network 模块。
+缓解：确认 CMakeLists.txt 中添加 `find_package(Qt6 REQUIRED COMPONENTS
+      ... Network ...)` 和 `target_link_libraries(... Qt6::Network)`。
+
+八、与后续阶段的关联
+-------------------
+
+### 与 Phase 6（AI Code Review）的关系
+  - AIClient 和 AIService 被两个模块共享 → 现在设计时要考虑通用性
+  - CodeReviewService 也使用 AIService + GitService 模式
+  - CommitMessageSuggestion 和 ReviewFinding 是同级 domain 类
+
+### 与 Phase 7（CLI / Git Hook）的关系
+  - CLI 命令 `sakigit commit-message --repo .` 直接调用 CommitMessageService
+  - 服务层设计时预留纯 headless 调用能力（不依赖 QWidget）
+
+### 与 Phase 9（GitHub / PR）的关系
+  - Phase 9 的 HttpClient 可以基于 Phase 5 的 AIClient 经验构建
+  - 或提取公共 HTTP 基类两者共享
+
+九、总结
+-------
+
+本模块的核心复杂度在于：
+  1. 新增 HTTP 通信基础设施（AIClient）
+  2. AI prompt 工程的设计与调优
+  3. UI 交互的异步处理（加载状态、错误反馈、可编辑预览）
+
+建议的总代码量估计：
+  - 新增文件：约 18 个文件（9 对 .h/.cpp）
+  - 修改文件：约 5-8 个文件
+  - 新增代码行数：约 1500-2000 行（含测试）
+  - 修改代码行数：约 100-200 行
+
+关键设计原则：
+  - 遵循现有的 Service → Controller → Model → UI 分层架构
+  - AI 生成的建议始终由用户最终确认和编辑
+  - CommitPanel 向后兼容，AI 功能通过 AICommitPanel 包装增量添加
+  - AIClient 保持简单，面向 OpenAI 兼容 API，预留扩展点
+  - 所有错误路径有明确处理和用户提示

@@ -7,6 +7,7 @@
 #include <QString>
 #include <QStringList>
 
+class GitTaskRunner;
 class SyncService;
 
 class SyncController : public BaseController
@@ -16,6 +17,9 @@ class SyncController : public BaseController
 public:
     // 使用同步服务构造控制器
     explicit SyncController(SyncService* syncService, QObject* parent = nullptr);
+
+    // 注入异步任务执行器
+    void setGitTaskRunner(GitTaskRunner* taskRunner);
 
     // 从远程仓库获取最新信息
     void fetch(const QString& repoPath, const QString& remoteName = QStringLiteral("origin"));
@@ -53,9 +57,17 @@ signals:
 
     // 操作发生错误
 
+private slots:
+    void onFetchFinished(bool success, const QString& repoPath, const QString& remoteName, const QString& errorMessage);
+    void onPullFinished(bool success, const QString& repoPath, const QString& errorMessage);
+    void onPushFinished(bool success, const QString& repoPath, const QString& remoteName, const QString& branchName, const QString& errorMessage);
+
 private:
-    // 同步业务服务
+    // 同步业务服务（回退用）
     SyncService* m_syncService;
+
+    // 异步任务执行器
+    GitTaskRunner* m_taskRunner = nullptr;
 };
 
 #endif // SYNCCONTROLLER_H

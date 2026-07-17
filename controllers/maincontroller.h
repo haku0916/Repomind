@@ -7,8 +7,11 @@
 class BranchController;
 class ChangesController;
 class ConflictController;
+class PullRequestController;
 class GitService;
+class GitTaskRunner;
 class HistoryController;
+class RemoteController;
 class RepositoryController;
 class SettingsService;
 class StashController;
@@ -28,10 +31,13 @@ public:
     void setHistoryController(HistoryController* controller);
     void setBranchController(BranchController* controller);
     void setStashController(StashController* controller);
+    void setRemoteController(RemoteController* controller);
     void setSyncController(SyncController* controller);
     void setConflictController(ConflictController* controller);
+    void setPullRequestController(PullRequestController* controller);
     void setGitService(GitService* gitService);
     void setSettingsService(SettingsService* settingsService);
+    void setGitTaskRunner(GitTaskRunner* taskRunner);
 
     // -- 操作 --
     // 切换仓库并刷新全部数据
@@ -53,8 +59,10 @@ public:
     HistoryController* historyController() const;
     BranchController* branchController() const;
     StashController* stashController() const;
+    RemoteController* remoteController() const;
     SyncController* syncController() const;
     ConflictController* conflictController() const;
+    PullRequestController* pullRequestController() const;
 
 signals:
     // 仓库切换完成
@@ -92,6 +100,12 @@ private:
     // Stash 管理控制器
     StashController* m_stashController;
 
+    // Remote 管理控制器
+    RemoteController* m_remoteController;
+
+    // Pull Request 控制器
+    PullRequestController* m_pullRequestController;
+
     // 远程同步控制器
     SyncController* m_syncController;
 
@@ -103,6 +117,9 @@ private:
 
     // 用户配置服务
     SettingsService* m_settingsService;
+
+    // 异步任务执行器
+    GitTaskRunner* m_gitTaskRunner = nullptr;
 
     // 当前仓库路径
     QString m_currentRepoPath;

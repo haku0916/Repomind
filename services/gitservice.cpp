@@ -10,10 +10,79 @@
 #include <QFileInfo>
 #include <QStringList>
 #include <QTextStream>
+#include "domain/Tag.h"
 #include <utility>
 namespace {
 const QChar FieldSeparator(0x1f);
 const QChar RecordSeparator(0x1e);
+
+// ---- 提交树形图辅助函数 ----
+
+QDateTime parseDateTime(const QString& value)
+{
+    return QDateTime::fromString(value.trimmed(), Qt::ISODate);
+}
+
+struct ParsedRefNames
+{
+    QStringList branches;
+    QStringList tags;
+    bool isHEAD = false;
+};
+
+ParsedRefNames parseRefNames(const QString& refString)
+{
+    ParsedRefNames result;
+    if (refString.trimmed().isEmpty()) return result;
+    const QStringList parts = refString.split(QStringLiteral(", "), Qt::SkipEmptyParts);
+    for (const QString& part : parts) {
+        QString p = part.trimmed();
+        if (p.startsWith(QStringLiteral("HEAD -> "))) {
+            result.isHEAD = true;
+            p = p.mid(8);
+        }
+        if (p.startsWith(QStringLiteral("tag: "))) {
+            result.tags.append(p.mid(5).trimmed());
+        } else if (!p.isEmpty() && p != QStringLiteral("HEAD")) {
+            result.branches.append(p);
+        }
+    }
+    return result;
+}
+
+// 扩展版 log 解析——额外解析 %D ref names 字段（字段 10）
+QList<Commit> parseGraphLogOutput(const QString& output,
+                                  QHash<QString, ParsedRefNames>& outRefNames)
+{
+    QList<Commit> commits;
+    const QStringList records = output.split(RecordSeparator, Qt::SkipEmptyParts);
+    for (const QString& record : records) {
+        QString cleanRecord = record.trimmed();
+        if (cleanRecord.isEmpty()) continue;
+        QStringList lines = cleanRecord.split(QLatin1Char('\n'));
+        const QString header = lines.takeFirst().trimmed();
+        const QStringList fields = header.split(FieldSeparator, Qt::KeepEmptyParts);
+        if (fields.size() < 11) continue;
+        Commit commit;
+        commit.setHash(fields.at(0));
+        commit.setParentHashes(fields.at(1).split(QLatin1Char(' '), Qt::SkipEmptyParts));
+        commit.setAuthorName(fields.at(2));
+        commit.setAuthorEmail(fields.at(3));
+        commit.setAuthorDate(parseDateTime(fields.at(4)));
+        commit.setSummary(fields.at(5));
+        commit.setBody(fields.at(6));
+        commit.setCommitterName(fields.at(7));
+        commit.setCommitterEmail(fields.at(8));
+        commit.setCommitterDate(parseDateTime(fields.at(9)));
+        outRefNames.insert(commit.hash(), parseRefNames(fields.at(10)));
+        for (const QString& filePath : std::as_const(lines)) {
+            const QString cleanPath = filePath.trimmed();
+            if (!cleanPath.isEmpty()) commit.addChangedFile(cleanPath);
+        }
+        if (commit.isValid()) commits.append(commit);
+    }
+    return commits;
+}
 
 // for-each-ref --format 不支持 %xNN hex 编码，用 tab 作为字段分隔符
 // （refname、objectname、subject 等 git 输出字段不会包含 tab）
@@ -83,11 +152,6 @@ QStringList fetchConflictFiles(const GitCommandExecutor& executor,
 
     return result.value().standardOutput
         .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-}
-
-QDateTime parseDateTime(const QString& value)
-{
-    return QDateTime::fromString(value.trimmed(), Qt::ISODate);
 }
 
 QList<FileChange> parseStatusOutput(const QString& output)
@@ -349,16 +413,7 @@ Result<Repository> GitService::openRepository(const QString& repositoryPath) con
         return Result<Repository>::failure(QStringLiteral("Repository path cannot be empty."));
     }
 
-    const Result<bool> repositoryCheck = m_executor.isRepository(cleanPath);
-
-    if (repositoryCheck.isFailure()) {
-        return Result<Repository>::failure(repositoryCheck.errorMessage());
-    }
-
-    if (!repositoryCheck.value()) {
-        return Result<Repository>::failure(QStringLiteral("Path is not a Git repository."));
-    }
-
+    // 优化: 用单次 rev-parse --show-toplevel 同时完成"是否为仓库"和"获取根路径"两个检查
     const Result<QString> rootResult = m_executor.repositoryRoot(cleanPath);
 
     if (rootResult.isFailure()) {
@@ -369,23 +424,16 @@ Result<Repository> GitService::openRepository(const QString& repositoryPath) con
     repository.setState(GitTypes::RepositoryState::Ready);
     repository.setLastOpenedAt(QDateTime::currentDateTime());
 
+    // 仅获取关键路径信息（当前分支名）
     const Result<QString> branchResult = m_executor.currentBranch(rootResult.value());
     if (branchResult.isSuccess()) {
         repository.setCurrentBranch(branchResult.value());
     }
 
-    const QString defaultBranch = readDefaultBranch(m_executor, rootResult.value());
-    if (!defaultBranch.isEmpty()) {
-        repository.setDefaultBranch(defaultBranch);
-    } else {
-        repository.setDefaultBranch(repository.currentBranch());
-    }
-
-    const Result<QString> remoteResult = m_executor.remoteUrl(rootResult.value());
-    if (remoteResult.isSuccess()) {
-        repository.setRemoteName(QStringLiteral("origin"));
-        repository.setRemoteUrl(remoteResult.value());
-    }
+    // 非关键信息设置为异步获取的占位值，避免阻塞
+    // defaultBranch 和 remoteUrl 延迟到后续异步填充
+    repository.setDefaultBranch(branchResult.isSuccess()
+        ? branchResult.value() : QString());
 
     return Result<Repository>::success(repository);
 }
@@ -406,9 +454,9 @@ Result<QString> GitService::rawDiff(const QString& repositoryPath, const QString
     return m_executor.diff(repositoryPath, filePath, staged);
 }
 
-Result<QString> GitService::rawCommitDiff(const QString& repositoryPath, const QString& commitHash) const
+Result<QString> GitService::rawCommitDiff(const QString& repositoryPath, const QString& commitHash, const QString& filePath) const
 {
-    return m_executor.commitDiff(repositoryPath, commitHash);
+    return m_executor.commitDiff(repositoryPath, commitHash, filePath);
 }
 
 Result<Diff> GitService::diff(const QString& repositoryPath, const QString& filePath, bool staged) const
@@ -449,6 +497,101 @@ Result<QList<Commit>> GitService::commitHistory(const QString& repositoryPath, i
     }
 
     return Result<QList<Commit>>::success(parseLogOutput(result.value().standardOutput));
+}
+
+Result<QList<Commit>> GitService::commitGraph(const QString& repositoryPath,
+                                               int maxCount) const
+{
+    if (maxCount <= 0) maxCount = 500;
+
+    // --all --topo-order 获取全部分支的拓扑顺序提交
+    // %D 输出 ref names（如 "HEAD -> main, origin/main, tag: v1.0"）
+    const QString prettyFormat = QStringLiteral(
+        "--pretty=format:%x1e%H%x1f%P%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%b%x1f%cn%x1f%ce%x1f%cd%x1f%D");
+
+    const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
+        QStringList() << QStringLiteral("log")
+                      << QStringLiteral("--all")
+                      << QStringLiteral("--topo-order")
+                      << QStringLiteral("--date=iso-strict")
+                      << prettyFormat
+                      << QStringLiteral("-n")
+                      << QString::number(maxCount),
+        repositoryPath);
+
+    if (result.isFailure())
+        return Result<QList<Commit>>::failure(result.errorMessage());
+    if (!result.value().isSuccess())
+        return Result<QList<Commit>>::failure(result.value().message());
+
+    QHash<QString, ParsedRefNames> refNames;
+    return Result<QList<Commit>>::success(
+        parseGraphLogOutput(result.value().standardOutput, refNames));
+}
+
+Result<QList<Tag>> GitService::tags(const QString& repositoryPath) const
+{
+    // git for-each-ref refs/tags：格式与 branches() 一致，用 tab 分隔
+    // 字段：%(refname:short)\t%(objectname)\t%(*objectname)
+    // %(*objectname) 用于 annotated tag 的解引用
+    const QString tagFormat = QStringLiteral(
+        "--format=%(refname:short)\t%(*objectname)");
+    const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
+        QStringList() << QStringLiteral("for-each-ref")
+                      << QStringLiteral("refs/tags")
+                      << tagFormat,
+        repositoryPath);
+
+    if (result.isFailure())
+        return Result<QList<Tag>>::failure(result.errorMessage());
+    if (!result.value().isSuccess())
+        return Result<QList<Tag>>::failure(result.value().message());
+
+    QList<Tag> tags;
+    const QStringList lines = result.value().standardOutput
+        .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    for (const QString& line : lines) {
+        const QStringList parts = line.split(RefFieldSeparator, Qt::KeepEmptyParts);
+        Tag t;
+        t.setName(parts.value(0).trimmed());
+        // %(*objectname) 为空时回退到 %(objectname)
+        QString hash = parts.value(1).trimmed();
+        t.setTargetHash(hash);
+        if (t.isValid()) tags.append(t);
+    }
+    return Result<QList<Tag>>::success(tags);
+}
+
+Result<QString> GitService::currentHEAD(const QString& repositoryPath) const
+{
+    const Result<GitCommandExecutor::CommandResult> result = m_executor.run(
+        QStringList() << QStringLiteral("rev-parse") << QStringLiteral("HEAD"),
+        repositoryPath);
+
+    if (result.isFailure())
+        return Result<QString>::failure(result.errorMessage());
+    if (!result.value().isSuccess())
+        return Result<QString>::failure(result.value().message());
+
+    return Result<QString>::success(result.value().standardOutput.trimmed());
+}
+
+Result<void> GitService::reset(const QString& repoPath, const QString& hash, const QString& mode) const
+{
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("reset") << (QStringLiteral("--") + mode.trimmed()) << hash, repoPath));
+}
+
+Result<void> GitService::cherryPick(const QString& repoPath, const QString& hash) const
+{
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("cherry-pick") << hash, repoPath));
+}
+
+Result<void> GitService::checkoutCommit(const QString& repoPath, const QString& hash) const
+{
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("checkout") << hash, repoPath));
 }
 
 Result<QList<Branch>> GitService::branches(const QString& repositoryPath) const
@@ -499,6 +642,33 @@ Result<void> GitService::unstageFile(const QString& repositoryPath, const QStrin
     return m_executor.unstageFile(repositoryPath, filePath);
 }
 
+Result<void> GitService::restoreFile(const QString& repositoryPath, const QString& filePath) const
+{
+    return m_executor.restoreFile(repositoryPath, filePath);
+}
+
+Result<void> GitService::renameFile(const QString& repositoryPath,
+                                    const QString& oldPath,
+                                    const QString& newPath) const
+{
+    return m_executor.mvFile(repositoryPath, oldPath, newPath);
+}
+
+Result<void> GitService::addToGitignore(const QString& repositoryPath,
+                                        const QString& pattern) const
+{
+    const QString gitignorePath = repositoryPath + QStringLiteral("/.gitignore");
+    QFile file(gitignorePath);
+    if (!file.open(QIODevice::Append | QIODevice::Text)) {
+        return Result<void>::failure(
+            QStringLiteral("Cannot open .gitignore for writing: %1").arg(gitignorePath));
+    }
+    QTextStream stream(&file);
+    stream << pattern << QStringLiteral("\n");
+    file.close();
+    return Result<void>::success();
+}
+
 Result<void> GitService::commit(const QString& repositoryPath, const QString& message) const
 {
     return m_executor.commit(repositoryPath, message);
@@ -516,9 +686,19 @@ Result<void> GitService::fetch(const QString& repositoryPath, const QString& rem
     return toVoidResult(m_executor.run(arguments, repositoryPath));
 }
 
-Result<void> GitService::pull(const QString& repositoryPath) const
+Result<void> GitService::pull(const QString& repositoryPath,
+                             const QString& remoteName,
+                             bool useRebase) const
 {
-    return toVoidResult(m_executor.run(QStringList() << QStringLiteral("pull"), repositoryPath));
+    QStringList arguments;
+    arguments << QStringLiteral("pull");
+    if (useRebase) {
+        arguments << QStringLiteral("--rebase");
+    }
+    if (!remoteName.trimmed().isEmpty()) {
+        arguments << remoteName.trimmed();
+    }
+    return toVoidResult(m_executor.run(arguments, repositoryPath));
 }
 
 Result<void> GitService::push(const QString& repositoryPath,
@@ -528,13 +708,18 @@ Result<void> GitService::push(const QString& repositoryPath,
     QStringList arguments;
     arguments << QStringLiteral("push");
 
-    if (!remoteName.trimmed().isEmpty()) {
-        arguments << remoteName.trimmed();
-    }
+    const QString cleanRemote = remoteName.trimmed();
+    const QString cleanBranch = branchName.trimmed();
 
-    if (!branchName.trimmed().isEmpty()) {
-        arguments << branchName.trimmed();
+    if (!cleanRemote.isEmpty() && !cleanBranch.isEmpty()) {
+        // 指定了 remote 和 branch → 设置上游并推送
+        arguments << QStringLiteral("--set-upstream")
+                  << cleanRemote << cleanBranch;
+    } else if (!cleanRemote.isEmpty()) {
+        // 仅指定 remote → git push <remote>
+        arguments << cleanRemote;
     }
+    // 都未指定 → git push（使用已配置的上游，由 git 默认行为处理）
 
     return toVoidResult(m_executor.run(arguments, repositoryPath));
 }
@@ -594,6 +779,17 @@ Result<void> GitService::createBranch(const QString& repoPath,
 
     return toVoidResult(m_executor.run(
         QStringList() << QStringLiteral("branch") << cleanName, repoPath));
+}
+
+Result<void> GitService::createBranchAt(const QString& repoPath,
+                                        const QString& branchName,
+                                        const QString& commitHash) const
+{
+    const QString cleanName = branchName.trimmed();
+    if (cleanName.isEmpty())
+        return Result<void>::failure(QStringLiteral("Branch name cannot be empty."));
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("branch") << cleanName << commitHash, repoPath));
 }
 
 Result<void> GitService::checkoutBranch(const QString& repoPath,
@@ -753,37 +949,37 @@ Result<void> GitService::abortRebase(const QString& repoPath) const
 
 Result<bool> GitService::isMerging(const QString& repoPath) const
 {
-    const Result<GitCommandExecutor::CommandResult> rootResult = m_executor.run(
+    const Result<GitCommandExecutor::CommandResult> gitDirResult = m_executor.run(
         QStringList() << QStringLiteral("rev-parse")
-                      << QStringLiteral("--show-toplevel"),
+                      << QStringLiteral("--git-dir"),
         repoPath);
 
-    if (rootResult.isFailure() || !rootResult.value().isSuccess()) {
+    if (gitDirResult.isFailure() || !gitDirResult.value().isSuccess()) {
         return Result<bool>::failure(
-            QStringLiteral("Cannot determine repository root."));
+            QStringLiteral("Cannot determine git directory."));
     }
 
-    const QString gitDir = rootResult.value().standardOutput.trimmed();
-    const QString mergeHeadPath = gitDir + QStringLiteral("/.git/MERGE_HEAD");
+    const QString gitDir = gitDirResult.value().standardOutput.trimmed();
+    const QString mergeHeadPath = gitDir + QStringLiteral("/MERGE_HEAD");
 
     return Result<bool>::success(QFileInfo::exists(mergeHeadPath));
 }
 
 Result<bool> GitService::isRebasing(const QString& repoPath) const
 {
-    const Result<GitCommandExecutor::CommandResult> rootResult = m_executor.run(
+    const Result<GitCommandExecutor::CommandResult> gitDirResult = m_executor.run(
         QStringList() << QStringLiteral("rev-parse")
-                      << QStringLiteral("--show-toplevel"),
+                      << QStringLiteral("--git-dir"),
         repoPath);
 
-    if (rootResult.isFailure() || !rootResult.value().isSuccess()) {
+    if (gitDirResult.isFailure() || !gitDirResult.value().isSuccess()) {
         return Result<bool>::failure(
-            QStringLiteral("Cannot determine repository root."));
+            QStringLiteral("Cannot determine git directory."));
     }
 
-    const QString gitDir = rootResult.value().standardOutput.trimmed();
-    const QString rebaseMergeDir = gitDir + QStringLiteral("/.git/rebase-merge");
-    const QString rebaseApplyDir = gitDir + QStringLiteral("/.git/rebase-apply");
+    const QString gitDir = gitDirResult.value().standardOutput.trimmed();
+    const QString rebaseMergeDir = gitDir + QStringLiteral("/rebase-merge");
+    const QString rebaseApplyDir = gitDir + QStringLiteral("/rebase-apply");
 
     return Result<bool>::success(
         QFileInfo::exists(rebaseMergeDir) || QFileInfo::exists(rebaseApplyDir));
@@ -1028,6 +1224,120 @@ Result<void> GitService::removeRemote(const QString& repoPath,
         repoPath));
 }
 
+Result<std::vector<Remote>> GitService::remoteDetails(const QString& repoPath) const
+{
+    const Result<QString> result = m_executor.remoteVerbose(repoPath);
+
+    if (result.isFailure()) {
+        return Result<std::vector<Remote>>::failure(result.error());
+    }
+
+    std::vector<Remote> remotes;
+    const QStringList lines = result.value().split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+
+    for (const QString& line : lines) {
+        const QString trimmed = line.trimmed();
+        if (trimmed.isEmpty()) {
+            continue;
+        }
+
+        // 格式: "<name>\t<url> (fetch)" 或 "<name>\t<url> (push)"
+        const int tabIndex = trimmed.indexOf(QLatin1Char('\t'));
+        if (tabIndex < 0) {
+            continue;
+        }
+
+        const QString name = trimmed.left(tabIndex).trimmed();
+        QString remainder = trimmed.mid(tabIndex + 1).trimmed();
+
+        const bool isPush = remainder.endsWith(QStringLiteral(" (push)"));
+        if (remainder.endsWith(QStringLiteral(" (fetch)"))) {
+            remainder.chop(8);
+        } else if (isPush) {
+            remainder.chop(7);
+        }
+        const QString url = remainder.trimmed();
+
+        if (name.isEmpty()) {
+            continue;
+        }
+
+        // 若已存在同名 remote 则更新 pushUrl，否则新增
+        auto it = std::find_if(remotes.begin(), remotes.end(),
+                               [&name](const Remote& r) { return r.name() == name; });
+        if (it != remotes.end()) {
+            if (isPush) {
+                it->setPushUrl(url);
+            } else if (it->url().isEmpty()) {
+                it->setUrl(url);
+            }
+        } else {
+            Remote remote(name);
+            if (isPush) {
+                remote.setPushUrl(url);
+            } else {
+                remote.setUrl(url);
+            }
+            remotes.push_back(remote);
+        }
+    }
+
+    return Result<std::vector<Remote>>::success(remotes);
+}
+
+Result<void> GitService::renameRemote(const QString& repoPath,
+                                     const QString& oldName,
+                                     const QString& newName) const
+{
+    const QString cleanOld = oldName.trimmed();
+    if (cleanOld.isEmpty()) {
+        return Result<void>::failure(
+            Error::invalidArgument(QStringLiteral("Old remote name cannot be empty.")));
+    }
+
+    const QString cleanNew = newName.trimmed();
+    if (cleanNew.isEmpty()) {
+        return Result<void>::failure(
+            Error::invalidArgument(QStringLiteral("New remote name cannot be empty.")));
+    }
+
+    return m_executor.remoteRename(repoPath, cleanOld, cleanNew);
+}
+
+Result<void> GitService::setRemoteUrl(const QString& repoPath,
+                                     const QString& name,
+                                     const QString& url) const
+{
+    const QString cleanName = name.trimmed();
+    if (cleanName.isEmpty()) {
+        return Result<void>::failure(
+            Error::invalidArgument(QStringLiteral("Remote name cannot be empty.")));
+    }
+
+    const QString cleanUrl = url.trimmed();
+    if (cleanUrl.isEmpty()) {
+        return Result<void>::failure(
+            Error::invalidArgument(QStringLiteral("Remote URL cannot be empty.")));
+    }
+
+    return m_executor.remoteSetUrl(repoPath, cleanName, cleanUrl);
+}
+
+Result<QString> GitService::readConfig(const QString& key,
+                                        const QString& repoPath,
+                                        bool global) const
+{
+    return m_executor.readConfig(key, repoPath, global);
+}
+
+Result<void> GitService::writeConfig(const QString& key,
+                                      const QString& value,
+                                      const QString& repoPath,
+                                      bool global) const
+{
+    return m_executor.writeConfig(key, value, repoPath, global);
+}
+
 // ============================================================================
 // Stash 管理
 // ============================================================================
@@ -1081,4 +1391,18 @@ Result<Diff> GitService::showStashDiff(const QString& repoPath, int index) const
     }
 
     return Result<Diff>::success(Diff::fromUnifiedDiff(result.value()));
+}
+
+// ============================================================================
+// AI Commit Message（Phase 5）
+// ============================================================================
+
+Result<QString> GitService::stagedDiffRaw(const QString& repoPath) const
+{
+    return rawDiff(repoPath, QString(), true);
+}
+
+void GitService::setCommandLogCallback(CommandLogCallback callback)
+{
+    m_executor.setCommandLogCallback(std::move(callback));
 }

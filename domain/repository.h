@@ -45,9 +45,6 @@ public:
     QDateTime lastOpenedAt() const;
     void setLastOpenedAt(const QDateTime& lastOpenedAt);
 
-    bool isFavorite() const;
-    void setFavorite(bool favorite);
-
     bool isValid() const;
     bool hasRemote() const;
     bool isMissing() const;
@@ -75,7 +72,6 @@ private:
     GitTypes::RepositoryState m_state;
 
     QDateTime m_lastOpenedAt;
-    bool m_favorite;
 };
 
 Q_DECLARE_METATYPE(Repository)

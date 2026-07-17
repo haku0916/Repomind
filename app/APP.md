@@ -51,7 +51,7 @@
    → QCoreApplication::setOrganizationName/ApplicationName/ApplicationVersion
 2. initializeLogger()
    → Logger::instance() 配置控制台+文件输出（Debug 级别）
-   → 日志路径 = <AppLocalDataLocation>/logs/repomind.log
+   → 日志路径 = <AppLocalDataLocation>/logs/sakigit.log
    → installQtMessageHandler()
 3. initializeServices()
    → 创建 SettingsService(orgName, appName)

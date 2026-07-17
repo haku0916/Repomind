@@ -1,0 +1,1020 @@
+=================================================================
+REMOTE 模块技术文档
+=================================================================
+
+版本：v1.0（基于 SakiGit main 分支）
+日期：2026-07-10
+目录：D:/Qt/project/SakiGit/src/
+定位：完整实现 Git Remote 多仓库管理的横切模块——覆盖从底层 Git 命令执行
+      到上层 UI 交互的全部六层架构，支持 Remote 的增删改查与重命名。
+
+=================================================================
+零、模块总览
+=================================================================
+
+0.1 Remote 功能简介
+------------------
+  Git Remote（远程仓库）用于管理代码仓库与外部托管平台（GitHub、GitLab 等）
+  之间的连接。每个 Remote 包含一个名称（如 origin）和一个或多个 URL（fetch /
+  push）。
+
+  SakiGit 的 Remote 模块提供完整的 Remote 管理能力：
+    - 列出当前仓库的所有 Remote 及其 URL（list）
+    - 添加新的 Remote（add）
+    - 删除指定 Remote（remove）
+    - 重命名 Remote（rename）
+    - 修改 Remote URL（set-url）
+
+  该模块独立于已有的 SyncService（fetch/pull/push），聚焦于 Remote 配置层面。
+  两者分工明确：Remote 模块管理"连接配置"，SyncService 执行"数据同步"。
+
+0.2 新增文件清单
+---------------
+  domain/
+    Remote.h / Remote.cpp                     — Remote 数据类
+  services/
+    RemoteService.h / RemoteService.cpp       — Remote 业务门面
+  models/
+    RemoteListModel.h / RemoteListModel.cpp   — Qt 列表模型
+  controllers/
+    RemoteController.h / RemoteController.cpp — UI-Service 桥接控制器
+  ui/
+    RemoteSettingsPage.h / RemoteSettingsPage.cpp — Remote 管理页面
+  test/
+    RemoteServiceTest.h / RemoteServiceTest.cpp   — RemoteService 测试（5 项）
+
+0.3 修改文件清单
+---------------
+  infrastructure/
+    gitcommandexecutor.h / .cpp  — 新增 3 个 remote Git 命令封装方法
+  services/
+    gitservice.h / .cpp          — 新增 3 个 remote 业务方法 + 输出解析器
+  controllers/
+    maincontroller.h / .cpp      — 新增 RemoteController 依赖注入与生命周期管理
+  app/
+    appcontext.h / .cpp          — 新增 RemoteService、RemoteListModel、
+                                   RemoteController 的创建、持有与销毁
+    application.cpp              — 新增 Remote 信号连接与模型绑定
+  ui/
+    mainwindow.h / .cpp          — 新增 RemoteSettingsPage 标签页、信号转发、
+                                   remote 模型 setter
+  CMakeLists.txt                 — 注册全部 12 个新文件
+  main.cpp                       — 注册 RemoteServiceTest 测试套件入口
+
+=================================================================
+一、设计思路
+=================================================================
+
+1.1 分层定位
+-----------
+  Remote 模块严格遵循 SakiGit 的四色架构，自下而上依次为：
+
+    infrastructure → domain → services → models/controllers → ui
+        (蓝)           (绿)      (绿)        (橙)            (红)
+
+  每层职责明确，上层通过指针注入或信号/槽机制依赖下层，下层不感知上层。
+  以 Branch 模块为模板，保持一致的命名、结构和错误处理模式。
+
+1.2 数据流向
+-----------
+  读取流程（list）：
+    MainController::switchToRepository()
+      → RemoteController::loadRemotes() → RemoteService::listRemotes()
+        → GitService::remoteDetails() → GitCommandExecutor::remoteVerbose()
+          → QProcess("git remote -v") → 解析原始文本
+            → std::vector<Remote> → RemoteListModel::setRemotes()
+              → Qt Model/View 自动刷新 UI
+
+  变更流程（add / remove / rename / set-url）：
+    RemoteSettingsPage 信号 → MainWindow 转发
+      → Application: remoteController()->addRemote() 等
+        → RemoteService → GitService → GitCommandExecutor → git CLI
+          → 成功后自动调用 loadRemotes() 刷新列表
+            → emit operationFinished 信号通知 UI
+
+1.3 设计原则
+-----------
+  - 参照已有模块：以 Branch 模块（Branch / BranchService / BranchController /
+    BranchListModel / BranchesPage）为模板，保持一致的结构和错误处理。
+  - 值语义：Remote 为可拷贝值类型，通过 Q_DECLARE_METATYPE 注册。
+  - Result<T> 单子：所有方法返回 Result<T>，不抛异常。
+  - 空指针保护：RemoteService 所有方法首行检查 gitService_ 非空。
+  - 自动刷新：add / remove / rename / set-url 成功后自动调用 loadRemotes()。
+  - 信号驱动：Controller 通过 Qt 信号通知操作结果，UI 通过信号请求操作。
+  - SyncService 解耦：Remote 模块专注于配置管理，与 SyncService（同步操作）
+    完全独立，两者通过 GitService 共享底层 Git 命令执行器。
+
+1.4 与 SyncService 的关系
+-------------------------
+  ┌──────────────────┬─────────────────────────┬──────────────────────┐
+  │ 特征             │ SyncService             │ RemoteService        │
+  ├──────────────────┼─────────────────────────┼──────────────────────┤
+  │ 职责             │ 数据同步（fetch/pull/push）│ Remote 配置 CRUD     │
+  │ listRemotes      │ 返回 QStringList（仅名称）│ 返回 vector<Remote>  │
+  │ addRemote        │ ✓                       │ ✓（含参数校验）       │
+  │ removeRemote     │ ✓                       │ ✓（含参数校验）       │
+  │ renameRemote     │ ✗                       │ ✓                    │
+  │ setRemoteUrl     │ ✗                       │ ✓                    │
+  │ 返回类型         │ QList<T> / QStringList   │ std::vector<T>       │
+  └──────────────────┴─────────────────────────┴──────────────────────┘
+
+=================================================================
+二、domain/Remote —— 远程仓库数据类
+=================================================================
+
+2.1 概述
+-------
+  Remote 是一个纯数据类，表示 git remote -v 输出中的单条远程仓库记录。
+  它不包含任何业务逻辑，仅提供 getter/setter、验证和显示方法。
+
+2.2 文件位置
+-----------
+  domain/Remote.h
+  domain/Remote.cpp
+
+2.3 成员变量
+-----------
+  QString  m_name     — Remote 名称（如 "origin"、"upstream"），空字符串表示无效
+  QString  m_url      — fetch URL（如 "https://github.com/user/repo.git"）
+  QString  m_pushUrl  — push URL（通常与 fetch URL 相同，可单独设置）
+
+2.4 公开方法
+-----------
+  // 构造
+  Remote()                                  — 默认构造，m_name 为空
+  Remote(const QString& name)               — 仅指定名称
+  Remote(const QString& name, const QString& url) — 指定名称和 fetch URL
+
+  // 属性读写
+  QString name() const                      — 返回 m_name
+  void setName(const QString&)              — 设置名称（自动 trim）
+  QString url() const                       — 返回 m_url
+  void setUrl(const QString&)               — 设置 URL（自动 trim）
+  QString pushUrl() const                   — 返回 m_pushUrl
+  void setPushUrl(const QString&)           — 设置 push URL（自动 trim）
+
+  // 判断
+  bool isValid() const                      — m_name 非空时为有效
+
+  // 显示
+  QString displayName() const               — 返回名称，空时显示 "Unnamed remote"
+  QString displayUrl() const                — 返回 URL，空时显示 "(no URL)"
+
+  // 比较
+  bool operator==(const Remote&) const      — 按 m_name 比较
+  bool operator!=(const Remote&) const
+
+2.5 Qt 元类型注册
+----------------
+  Q_DECLARE_METATYPE(Remote) 声明于头文件末尾，允许在 QVariant 中传递。
+
+2.6 设计决策
+-----------
+  - 以 name 作为唯一标识：git remote 命令始终使用名称引用 Remote。
+  - pushUrl 与 url 分离存储：支持 fetch/push URL 不同的场景（如 Git 镜像）。
+  - displayUrl() 在 url 为空时返回 "(no URL)"；pushUrl 为空时同一 Remote 的
+    url() 退化为通用 URL。
+
+=================================================================
+三、infrastructure/GitCommandExecutor —— 新增 Remote 方法
+=================================================================
+
+3.1 概述
+-------
+  在 GitCommandExecutor 中新增 3 个 public 方法，封装 git remote 子命令的
+  QProcess 调用。这些方法遵循与现有方法完全一致的错误处理模式。
+  原有 remoteUrl() 方法（获取单个 origin URL）保持不变。
+
+3.2 新增方法详细说明
+-------------------
+
+  3.2.1  remoteVerbose(repositoryPath) → Result<QString>
+  ─────────────────────────────────────────────────────
+    Git 命令：git remote -v
+    用途：获取所有 Remote 的详细列表原始文本。
+    返回：标准输出文本，每行格式 "<name>\t<url> (fetch|push)"。
+    注意：该命令即使没有 Remote 也不会报错，返回空字符串。
+
+  3.2.2  remoteRename(repositoryPath, oldName, newName) → Result<void>
+  ─────────────────────────────────────────────────────────────────────
+    Git 命令：git remote rename <old> <new>
+    用途：将 Remote 从旧名称重命名为新名称。
+    参数：repositoryPath — 仓库路径
+          oldName        — 当前 Remote 名称
+          newName        — 新 Remote 名称
+    上下文：oldName、newName 附加到错误信息中。
+    错误：名称为空 → InvalidArgument；Git 命令失败 → gitCommandError
+
+  3.2.3  remoteSetUrl(repositoryPath, name, url) → Result<void>
+  ────────────────────────────────────────────────────────────
+    Git 命令：git remote set-url <name> <url>
+    用途：修改指定 Remote 的 fetch URL。
+    参数：repositoryPath — 仓库路径
+          name           — Remote 名称
+          url            — 新的 URL
+    上下文：remoteName 附加到错误信息中。
+    错误：名称或 URL 为空 → InvalidArgument；Git 命令失败 → gitCommandError
+
+3.3 实现模式（所有方法一致）
+--------------------------
+  1. 构造 QStringList arguments
+  2. 调用 run(arguments, repositoryPath)
+  3. 判断 result.isFailure() → 返回失败（进程启动失败）
+  4. 判断 !result.value().isSuccess() → 返回失败（Git 命令返回非零）
+  5. 返回成功 + 解析结果
+
+3.4 错误上下文
+------------
+  所有 fail 路径通过 gitCommandError() 附加：
+    - operation      — 方法名（"remoteVerbose" / "remoteRename" / "remoteSetUrl"）
+    - repositoryPath — 仓库路径
+    - arguments      — 命令参数
+    - exitCode       — Git 进程退出码（仅 Git 错误时）
+    - oldName        — 重命名时的旧名称
+    - newName        — 重命名时的新名称
+    - remoteName     — set-url 时的 Remote 名称
+
+=================================================================
+四、services/GitService —— 新增 Remote 方法
+=================================================================
+
+4.1 概述
+-------
+  在 GitService 的 public 接口中新增 3 个 Remote 操作方法，并在方法内部
+  实现 git remote -v 输出解析逻辑。
+
+4.2 新增方法
+-----------
+
+  4.2.1  remoteDetails(repoPath) → Result<std::vector<Remote>>
+  ────────────────────────────────────────────────────────────
+    调用 m_executor.remoteVerbose(repoPath) 获取原始文本，
+    解析 "git remote -v" 输出为 Remote 向量。
+    每一行格式：<name>\t<url> (fetch|push)
+    解析逻辑：
+      - 按 '\n' 分割
+      - 按 '\t' 提取 name 和 remainder
+      - 从 remainder 中去除 " (fetch)" 或 " (push)" 后缀得 URL
+      - 若已存在同名 Remote（同一名称出现两次：fetch + push），
+        则更新 pushUrl；否则新增
+    容错：空行跳过；不含 '\t' 的行跳过。
+
+  4.2.2  renameRemote(repoPath, oldName, newName) → Result<void>
+  ──────────────────────────────────────────────────────────────
+    参数校验：oldName 为空 → InvalidArgument
+              newName 为空 → InvalidArgument
+    委托 m_executor.remoteRename(repoPath, oldName, newName)。
+
+  4.2.3  setRemoteUrl(repoPath, name, url) → Result<void>
+  ───────────────────────────────────────────────────────
+    参数校验：name 为空 → InvalidArgument
+              url 为空 → InvalidArgument
+    委托 m_executor.remoteSetUrl(repoPath, name, url)。
+
+=================================================================
+五、services/RemoteService —— 远程仓库操作门面
+=================================================================
+
+5.1 概述
+-------
+  RemoteService 是非 QObject 类。它持有 GitService*（非拥有指针），
+  提供 listRemotes / addRemote / removeRemote / renameRemote / setRemoteUrl
+  五个业务方法。所有方法在首行检查 gitService_ == nullptr，返回失败 Result。
+  遵循与 BranchService、StashService 完全一致的结构模式。
+
+5.2 文件位置
+-----------
+  services/RemoteService.h
+  services/RemoteService.cpp
+
+5.3 构造
+-------
+  explicit RemoteService(GitService* gitService)
+    — 注入 GitService 指针（非拥有），存储于 gitService_ 成员。
+
+5.4 公开方法
+-----------
+  Result<std::vector<Remote>> listRemotes(const QString& repoPath) const
+    → gitService_->remoteDetails(repoPath)
+    [空指针检查] → [直接返回]
+
+  Result<void> addRemote(const QString& repoPath,
+                         const QString& name,
+                         const QString& url) const
+    → name 非空校验 → url 非空校验 → gitService_->addRemote(repoPath, name, url)
+
+  Result<void> removeRemote(const QString& repoPath, const QString& name) const
+    → name 非空校验 → gitService_->removeRemote(repoPath, name)
+
+  Result<void> renameRemote(const QString& repoPath,
+                            const QString& oldName,
+                            const QString& newName) const
+    → oldName 非空校验 → newName 非空校验
+      → gitService_->renameRemote(repoPath, oldName, newName)
+
+  Result<void> setRemoteUrl(const QString& repoPath,
+                            const QString& name,
+                            const QString& url) const
+    → name 非空校验 → url 非空校验
+      → gitService_->setRemoteUrl(repoPath, name, url)
+
+5.5 空指针保护模式（所有方法一致）
+--------------------------------
+  if (gitService_ == nullptr) {
+      return Result<T>::failure("GitService is not initialized.");
+  }
+
+5.6 参数校验策略
+--------------
+  - name / oldName / newName：trim 后为空 → 返回失败
+  - url：trim 后为空 → 返回失败
+  - 校验在 RemoteService 层完成，GitService 层也保留二次校验
+  - 重复名称检测：由 Git 底层命令（git remote add）返回错误，
+    RemoteService 不做预先检测，遵循 Git 原生行为
+
+=================================================================
+六、models/RemoteListModel —— 远程仓库 Qt 列表模型
+=================================================================
+
+6.1 概述
+-------
+  RemoteListModel 继承 QAbstractListModel，将 std::vector<Remote> 包装为
+  Qt Model/View 框架可消费的数据源。UI 层通过 QAbstractItemModel* 接口
+  使用它，无需包含具体模型头文件。
+
+6.2 文件位置
+-----------
+  models/RemoteListModel.h
+  models/RemoteListModel.cpp
+
+6.3 自定义角色枚举
+-----------------
+  enum Role {
+      NameRole    = Qt::UserRole + 1,  // Remote 名称 (QString)
+      UrlRole     = Qt::UserRole + 2,  // fetch URL (QString)
+      PushUrlRole = Qt::UserRole + 3,  // push URL，与 fetch 相同时退化 (QString)
+  };
+
+6.4 QAbstractListModel 接口实现
+------------------------------
+  int rowCount(parent) const          — 返回 remotes_.size()
+  QVariant data(index, role) const    — 按角色返回对应字段
+  QHash<int, QByteArray> roleNames() const — 返回角色名映射（QML 兼容）
+
+  data() 的角色映射：
+  ┌────────────────────┬─────────────────────────────────────────┐
+  │ Role               │ 返回内容                                 │
+  ├────────────────────┼─────────────────────────────────────────┤
+  │ Qt::DisplayRole    │ remote.displayName()（如 "origin"）       │
+  │ NameRole           │ remote.displayName()                     │
+  │ UrlRole            │ remote.url()                             │
+  │ PushUrlRole        │ remote.pushUrl()，空时退化返回 url()       │
+  │ Qt::ToolTipRole    │ remote.displayUrl()                      │
+  │ 无效索引/越界/未支持 │ QVariant()（无效值）                     │
+  └────────────────────┴─────────────────────────────────────────┘
+
+6.5 公开方法
+-----------
+  void setRemotes(const std::vector<Remote>& remotes)
+    — 整体替换列表（beginResetModel → 赋值 → endResetModel）
+
+  Remote remoteAt(int row) const
+    — 按行号获取 Remote 副本；越界返回无效 Remote
+
+  QString remoteNameAt(int row) const
+    — 按行号获取 Remote 名称；越界返回空字符串
+
+  void clear()
+    — 清空列表（空列表时无操作，避免不必要的 reset）
+
+6.6 内部存储
+-----------
+  std::vector<Remote> remotes_
+    — 非 QList，与项目其他 Model 保持一致
+
+=================================================================
+七、controllers/RemoteController —— 远程仓库操作控制器
+=================================================================
+
+7.1 概述
+-------
+  RemoteController 继承 QObject，连接 RemoteSettingsPage 信号到 RemoteService
+  调用。持有 RemoteService* 和 RemoteListModel*（均非拥有）。
+  所有变更操作成功后自动调用 loadRemotes() 刷新模型。
+  所有失败通过 errorOccurred 信号通知 MainController。
+
+7.2 文件位置
+-----------
+  controllers/RemoteController.h
+  controllers/RemoteController.cpp
+
+7.3 构造
+-------
+  explicit RemoteController(RemoteService* remoteService,
+                            RemoteListModel* remoteListModel,
+                            QObject* parent = nullptr)
+
+7.4 公开方法
+-----------
+  // 读操作
+  void loadRemotes(repoPath)
+    — service->listRemotes(repoPath) → model->setRemotes(remotes)
+      → emit remotesLoaded(success, errorMessage)
+      失败时附加 emit errorOccurred("loadRemotes", errorMessage)
+
+  // 写操作（均自动调用 loadRemotes 刷新）
+  Result<void> addRemote(repoPath, name, url)
+    — service->addRemote(repoPath, name, url) → loadRemotes(repoPath)
+
+  Result<void> removeRemote(repoPath, name)
+    — service->removeRemote(repoPath, name) → loadRemotes(repoPath)
+
+  Result<void> renameRemote(repoPath, oldName, newName)
+    — service->renameRemote(repoPath, oldName, newName) → loadRemotes(repoPath)
+
+  Result<void> setRemoteUrl(repoPath, name, url)
+    — service->setRemoteUrl(repoPath, name, url) → loadRemotes(repoPath)
+
+  // 模型访问
+  RemoteListModel* remoteListModel() const
+  void clear()  — model->clear()
+
+7.5 信号
+-------
+  remotesLoaded(bool success, const QString& errorMessage)
+    — Remote 列表加载完成（无论成功或失败）
+
+  operationFinished(const QString& operation, bool success,
+                    const QString& errorMessage)
+    — 单次操作完成。operation 取值：
+      "addRemote" / "removeRemote" / "renameRemote" / "setRemoteUrl"
+
+  errorOccurred(const QString& operation, const QString& errorMessage)
+    — 发生错误时发出，被 MainController 连接以转发全局错误
+
+7.6 私有成员
+-----------
+  RemoteService*    m_remoteService     — 非拥有
+  RemoteListModel*  m_remoteListModel   — 非拥有
+
+7.7 自动刷新策略
+---------------
+  add / remove / rename / set-url 成功后自动调用 loadRemotes()。
+  原因：任何变更操作都会改变 Remote 列表状态，需刷新以保持 UI 一致性。
+
+=================================================================
+八、ui/RemoteSettingsPage —— 远程仓库管理页面
+=================================================================
+
+8.1 概述
+-------
+  RemoteSettingsPage 继承 QWidget，提供 Remote 列表浏览和完整 CRUD 操作的
+  UI。设计风格与 StashPage、BranchesPage 保持一致，通过右键菜单提供高级操作。
+
+8.2 文件位置
+-----------
+  ui/RemoteSettingsPage.h
+  ui/RemoteSettingsPage.cpp
+
+8.3 UI 布局
+----------
+  ┌─────────────────────────────────────────────┐
+  │ Remote Repositories                         │  ← 标题（QLabel）
+  ├─────────────────────────────────────────────┤
+  │ origin    https://github.com/user/repo.git  │
+  │ upstream  https://github.com/up/repo.git    │  ← Remote 列表（QListView）
+  │                                             │
+  ├─────────────────────────────────────────────┤
+  │ Name:  [ remote 名称输入框           ]      │
+  │ URL:   [ remote URL 输入框            ]      │  ← 添加表单（QFormLayout）
+  │                        [ Add Remote ]       │
+  └─────────────────────────────────────────────┘
+
+8.4 子控件
+---------
+  QListView*    m_remoteListView  — Remote 列表视图（交替行颜色、只读、右键菜单）
+  QLineEdit*    m_nameEdit        — Remote 名称输入框
+  QLineEdit*    m_urlEdit         — Remote URL 输入框
+  QPushButton*  m_addButton       — "Add Remote" 按钮
+
+8.5 公开方法
+-----------
+  void setModel(QAbstractItemModel* model)  — 通过抽象接口注入模型
+  QAbstractItemModel* model() const         — 返回当前模型
+  QListView* listView() const               — 返回列表视图
+
+8.6 信号
+-------
+  addRequested(const QString& name, const QString& url)
+    — 用户填写名称和 URL 后点击"Add Remote"
+
+  removeRequested(const QString& name)
+    — 用户在右键菜单中点击"Remove"
+
+  renameRequested(const QString& oldName, const QString& newName)
+    — 用户在右键菜单中点击"Rename..."后输入新名称
+
+  setUrlRequested(const QString& name, const QString& url)
+    — 用户在右键菜单中点击"Change URL..."后输入新 URL
+
+8.7 右键菜单
+-----------
+  ┌────────────────┐
+  │ Rename...      │  → QInputDialog::getText → emit renameRequested
+  │ Change URL...  │  → QInputDialog::getText → emit setUrlRequested
+  ├────────────────┤
+  │ Remove         │  → emit removeRequested
+  └────────────────┘
+
+  名称来源：index.data(RemoteListModel::NameRole).toString()
+  URL 来源：index.data(RemoteListModel::UrlRole).toString()
+
+8.8 交互细节
+-----------
+  - 名称输入框：placeholder 为 "Remote name (e.g. origin)"
+  - URL 输入框：placeholder 为 "Remote URL (e.g. https://github.com/user/repo.git)"
+  - 添加按钮：名称或 URL 为空时点击无反应（静默忽略）
+  - 添加成功后：输入框自动清空
+  - Rename / Change URL：使用 QInputDialog::getText 弹窗输入新值，
+    取消或输入为空/输入与原值相同时不发出信号
+
+8.9 信号路由
+-----------
+  RemoteSettingsPage 信号 → MainWindow 信号转发 → Application 连接
+
+  MainWindow::setupCentralArea() 中建立以下连接：
+    connect(m_remoteSettingsPage, &RemoteSettingsPage::addRequested,
+            this, &MainWindow::addRemoteRequested);
+    connect(m_remoteSettingsPage, &RemoteSettingsPage::removeRequested,
+            this, &MainWindow::removeRemoteRequested);
+    connect(m_remoteSettingsPage, &RemoteSettingsPage::renameRequested,
+            this, &MainWindow::renameRemoteRequested);
+    connect(m_remoteSettingsPage, &RemoteSettingsPage::setUrlRequested,
+            this, &MainWindow::setRemoteUrlRequested);
+
+=================================================================
+九、MainWindow —— 集成 RemoteSettingsPage
+=================================================================
+
+9.1 新增 Page 枚举
+-----------------
+  enum Page {
+      ChangesPageIdx = 0,
+      HistoryPageIdx,
+      BranchesPageIdx,
+      StashesPageIdx,
+      RemotesPageIdx,     // 新增：Remote 标签页索引 = 4
+      SettingsPageIdx     // 原索引 = 4 → 5
+  };
+
+9.2 新增成员
+-----------
+  RemoteSettingsPage* m_remoteSettingsPage  — Remote 页面实例（由 MainWindow 拥有）
+
+9.3 新增公开方法
+---------------
+  void setRemoteListModel(QAbstractItemModel* model)
+    — 设置 Remote 列表模型 → m_remoteSettingsPage->setModel(model)
+    [含空指针保护]
+
+  QAbstractItemModel* remoteListModel() const
+    — 返回 Remote 列表模型 → m_remoteSettingsPage->model()
+    [含空指针保护]
+
+9.4 新增信号（从 RemoteSettingsPage 转发）
+----------------------------------------
+  void addRemoteRequested(const QString& name, const QString& url)
+  void removeRemoteRequested(const QString& name)
+  void renameRemoteRequested(const QString& oldName, const QString& newName)
+  void setRemoteUrlRequested(const QString& name, const QString& url)
+
+9.5 setupCentralArea() 改动
+--------------------------
+  - 在 "Stashes" 和 "Settings" 标签之间添加 "Remotes" 标签页
+  - 创建 m_remoteSettingsPage = new RemoteSettingsPage(m_pageStack)
+  - 添加 m_remoteSettingsPage 到 m_pageStack（索引 4）
+  - 连接 RemoteSettingsPage 的 4 个操作信号到 MainWindow 对应信号
+
+=================================================================
+十、MainController —— 集成 RemoteController
+=================================================================
+
+10.1 概述
+--------
+  MainController 新增对 RemoteController 的依赖注入管理和生命周期调度。
+  在 switchToRepository / closeCurrentRepository / refreshAll 三个
+  生命周期方法中同步调度 RemoteController。
+
+10.2 新增方法
+------------
+  void setRemoteController(RemoteController* controller)
+    — 设置 RemoteController，断开旧连接，建立新连接（模式同 setStashController）
+
+  RemoteController* remoteController() const
+    — 获取 RemoteController 指针
+
+10.3 成员变量
+------------
+  RemoteController* m_remoteController  — 初始化为 nullptr
+
+10.4 生命周期调度
+----------------
+  在以下方法中添加 RemoteController 调用：
+
+  switchToRepository(repoPath):
+    if (m_remoteController) { m_remoteController->loadRemotes(repoPath); }
+
+  closeCurrentRepository():
+    if (m_remoteController) { m_remoteController->clear(); }
+
+  refreshAll():
+    if (m_remoteController) { m_remoteController->loadRemotes(m_currentRepoPath); }
+
+10.5 错误信号连接
+----------------
+  connectErrorSignals() 中新增 RemoteController：
+    QObject::connect(m_remoteController, &RemoteController::errorOccurred,
+                     this, &MainController::onSubControllerError);
+
+  → RemoteController 的错误将被转发为 MainController::globalError 信号。
+
+=================================================================
+十一、Application —— 信号编排
+=================================================================
+
+11.1 概述
+--------
+  Application 类负责将 RemoteSettingsPage 的操作信号连接到 RemoteController
+  的方法调用，并将 RemoteController 的结果信号连接到 UI 反馈（Toast 通知）。
+
+11.2 bindMainWindowModels()
+--------------------------
+  新增模型绑定：
+    m_mainWindow->setRemoteListModel(m_appContext->remoteListModel());
+
+11.3 connectMainWindowSignals() 新增连接
+--------------------------------------
+  addRemoteRequested    → remoteController()->addRemote(repoPath, name, url)
+  removeRemoteRequested → remoteController()->removeRemote(repoPath, name)
+  renameRemoteRequested → remoteController()->renameRemote(repoPath, oldName, newName)
+  setRemoteUrlRequested → remoteController()->setRemoteUrl(repoPath, name, url)
+
+  每个操作模式一致：
+    1. ensureCurrentRepository() 校验
+    2. showInfo("Adding/Removing/Renaming/Updating remote...")
+    3. 调用 controller 方法
+    4. 若失败 → showError(operation, errorMessage)
+
+11.4 connectControllerSignals() 新增连接
+--------------------------------------
+  RemoteController::remotesLoaded:
+    失败时 → showError("Load remotes", errorMessage)
+
+  RemoteController::operationFinished:
+    成功 → showInfo("Remote operation completed.")
+    失败 → showError(operation, errorMessage)
+
+=================================================================
+十二、AppContext —— DI 容器扩展
+=================================================================
+
+12.1 概述
+--------
+  AppContext 是应用的依赖注入容器。新增 RemoteService、RemoteListModel、
+  RemoteController 的完整生命周期管理（创建 → 注入 → 销毁）。
+
+12.2 新增成员变量
+----------------
+  std::unique_ptr<RemoteService>     m_remoteService
+  std::unique_ptr<RemoteListModel>   m_remoteListModel
+  std::unique_ptr<RemoteController>  m_remoteController
+
+12.3 新增访问器
+--------------
+  RemoteService* remoteService() const
+  RemoteListModel* remoteListModel() const
+  RemoteController* remoteController() const
+
+12.4 生命周期
+------------
+  createDefaultObjects() 创建顺序（在 Stash 模块之后，Sync 模块之前）：
+    1. m_remoteService    = make_unique<RemoteService>(m_gitService.get())
+    2. m_remoteListModel  = make_unique<RemoteListModel>(this)
+    3. m_remoteController = make_unique<RemoteController>(
+                              m_remoteService.get(),
+                              m_remoteListModel.get(), this)
+    4. m_mainController->setRemoteController(m_remoteController.get())
+
+  shutdown() 销毁顺序：
+    m_remoteController.reset()
+    m_remoteListModel.reset()
+    m_remoteService.reset()
+
+  clearRepositoryData() 清空模型：
+    if (m_remoteListModel) { m_remoteListModel->clear(); }
+
+=================================================================
+十三、Git 命令参考
+=================================================================
+
+13.1 底层命令映射
+----------------
+  ┌──────────────────────────────────┬────────────────────────────────────┐
+  │ SakiGit 方法                     │ Git 命令                            │
+  ├──────────────────────────────────┼────────────────────────────────────┤
+  │ remoteVerbose()                   │ git remote -v                      │
+  │ remoteRename(old, new)            │ git remote rename <old> <new>      │
+  │ remoteSetUrl(name, url)           │ git remote set-url <name> <url>    │
+  │ listRemotes() [GitService 已有]   │ git remote                         │
+  │ addRemote(name, url) [已有]       │ git remote add <name> <url>        │
+  │ removeRemote(name) [已有]         │ git remote remove <name>           │
+  └──────────────────────────────────┴────────────────────────────────────┘
+
+13.2 编码设置
+------------
+  所有 git 命令通过 GitCommandExecutor::run() 执行，自动附加：
+    -c core.quotepath=false   — 确保中文路径不转义
+    -c i18n.logOutputEncoding=utf-8
+    -c i18n.commitEncoding=utf-8
+  环境变量：LANG=C.UTF-8, LC_ALL=C.UTF-8
+
+13.3 remoteVerbose 输出格式
+-------------------------
+  git remote -v 标准输出示例：
+    origin  https://github.com/user/repo.git (fetch)
+    origin  https://github.com/user/repo.git (push)
+    upstream        https://github.com/other/repo.git (fetch)
+    upstream        https://github.com/other/repo.git (push)
+
+  解析要点：
+    - 每个 Remote 出现两次（fetch + push），第二次出现时更新 pushUrl
+    - 名称与 URL 之间以 '\t' 分隔
+    - URL 后缀 " (fetch)" 或 " (push)"（8 或 7 个字符）
+    - 无 Remote 时输出为空字符串
+
+=================================================================
+十四、测试覆盖
+=================================================================
+
+14.1 RemoteServiceTest（5 项）
+-----------------------------
+  集成测试（使用 QTemporaryDir 创建真实 Git 仓库）：
+
+    1. addRemoteTest
+       — git init + 初始提交 → addRemote("origin", URL)
+         → listRemotes 验证 "origin" 存在且 URL 匹配
+
+    2. removeRemoteTest
+       — addRemote("todelete", URL) → removeRemote("todelete")
+         → listRemotes 验证 "todelete" 不存在
+
+    3. setRemoteUrlTest
+       — addRemote("origin", oldUrl) → setRemoteUrl("origin", newUrl)
+         → listRemotes 验证 URL 已更新为 newUrl
+
+    4. renameRemoteTest
+       — addRemote("oldname", URL) → renameRemote("oldname", "newname")
+         → listRemotes 验证 "oldname" 不存在、"newname" 存在
+
+    5. duplicateRemoteNameTest
+       — addRemote("origin", url1) → addRemote("origin", url2)
+         → 验证第二次调用返回失败（Git 禁止同名 Remote）
+
+  辅助函数：
+    initTempRepo(path)  — git init + 初始空提交（满足 remote 操作前提）
+
+14.2 测试运行
+-----------
+  命令行入口（main.cpp 注册）：
+    SakiGit.exe --run-remoteservicetest
+    SakiGit.exe --run-all-tests（包含上述测试）
+
+  测试模式使用 QCoreApplication（无 GUI），不创建窗口。
+
+=================================================================
+十五、完整调用链示例
+=================================================================
+
+15.1 添加 Remote
+---------------
+  用户在输入框填写名称和 URL → 点击 "Add Remote"
+    → RemoteSettingsPage::handleAddClicked()
+      → 校验名称和 URL 非空
+      → emit addRequested(name, url)
+        → MainWindow::addRemoteRequested 信号
+          → Application: remoteController()->addRemote(repoPath, name, url)
+            [1] 空指针检查
+            → RemoteService::addRemote(repoPath, name, url)
+              [2] name 非空校验
+              [3] url 非空校验
+              → GitService::addRemote(repoPath, name, url)
+                → GitCommandExecutor: git remote add <name> <url>
+                → 返回 Result<void>
+              → 返回 Result<void>
+            [4] 若成功 → loadRemotes(repoPath) // 自动刷新
+            → emit operationFinished("addRemote", true, "")
+              → Application: showInfo("Remote operation completed.")
+
+15.2 重命名 Remote
+-----------------
+  用户在列表项上右键 → 点击 "Rename..."
+    → RemoteSettingsPage::handleContextMenu()
+      → QInputDialog::getText 输入新名称
+      → emit renameRequested(oldName, newName)
+        → MainWindow::renameRemoteRequested 信号
+          → Application: remoteController()->renameRemote(repoPath, oldName, newName)
+            [1] 空指针检查
+            → RemoteService::renameRemote(repoPath, oldName, newName)
+              [2] oldName/newName 非空校验
+              → GitService::renameRemote(repoPath, oldName, newName)
+                → GitCommandExecutor: git remote rename <old> <new>
+            [3] 若成功 → loadRemotes(repoPath)
+            → emit operationFinished("renameRemote", true, "")
+
+15.3 删除 Remote
+---------------
+  用户在列表项上右键 → 点击 "Remove"
+    → RemoteSettingsPage::handleContextMenu()
+      → emit removeRequested(name)
+        → MainWindow::removeRemoteRequested 信号
+          → Application: remoteController()->removeRemote(repoPath, name)
+            [1] 空指针检查
+            → RemoteService::removeRemote(repoPath, name)
+              [2] name 非空校验
+              → GitService::removeRemote(repoPath, name)
+                → GitCommandExecutor: git remote remove <name>
+            [3] 若成功 → loadRemotes(repoPath)
+
+15.4 修改 Remote URL
+-------------------
+  用户在列表项上右键 → 点击 "Change URL..."
+    → RemoteSettingsPage::handleContextMenu()
+      → QInputDialog::getText 输入新 URL
+      → emit setUrlRequested(name, newUrl)
+        → MainWindow::setRemoteUrlRequested 信号
+          → Application: remoteController()->setRemoteUrl(repoPath, name, newUrl)
+            [1] 空指针检查
+            → RemoteService::setRemoteUrl(repoPath, name, newUrl)
+              [2] name/url 非空校验
+              → GitService::setRemoteUrl(repoPath, name, newUrl)
+                → GitCommandExecutor: git remote set-url <name> <url>
+            [3] 若成功 → loadRemotes(repoPath)
+
+=================================================================
+十六、错误处理体系
+=================================================================
+
+16.1 错误传递链
+--------------
+  每个层次均可能产生错误，按以下链路传递到 UI：
+
+  QProcess 失败 / Git 命令失败
+    → GitCommandExecutor: Result<T>::failure(gitCommandError(...))
+      → GitService: 直接透传
+        → RemoteService: 直接透传（附加 nullptr 检查 + 参数校验）
+          → RemoteController: 捕获失败 → emit errorOccurred(operation, msg)
+            → MainController::onSubControllerError(operation, msg)
+              → emit globalError(operation, msg)
+
+16.2 各层错误类型
+----------------
+  ┌────────────────────┬──────────────────────────────────────────┐
+  │ 层级                │ 错误类型                                 │
+  ├────────────────────┼──────────────────────────────────────────┤
+  │ GitCommandExecutor │ ProcessFailed / Timeout / GitError       │
+  │ GitService         │ InvalidArgument（名称为空）+ 透传        │
+  │ RemoteService      │ nullptr 检查 + InvalidArgument + 透传    │
+  │ RemoteController   │ nullptr 检查 + 捕获 Failure → 信号       │
+  └────────────────────┴──────────────────────────────────────────┘
+
+16.3 错误上下文信息
+-----------------
+  每个 gitCommandError 附加以下上下文：
+    operation       — 操作名（remoteVerbose/remoteRename/remoteSetUrl）
+    repositoryPath  — 仓库路径
+    arguments       — 完整命令行参数
+    exitCode        — Git 退出码
+    oldName         — 重命名时的旧名称
+    newName         — 重命名时的新名称
+    remoteName      — set-url 时的 Remote 名称
+
+=================================================================
+十七、依赖关系图
+=================================================================
+
+17.1 Remote 模块内部依赖
+-----------------------
+  GitCommandExecutor (infrastructure)
+      ↑ (值组合)
+  GitService ────────────────────────┐
+      ↑ (指针注入)                    │
+  RemoteService                       │
+      ↑ (指针注入)                    │
+  RemoteController ───────┐           │
+      │                    │           │
+      │ (拥有)             │ (拥有)    │ (拥有)
+      ↓                    ↓           ↓
+  RemoteListModel    RemoteSettingsPage  [GitService 在 AppContext 中持有]
+
+17.2 与现有模块的关系
+--------------------
+  Remote 模块与 Branch、Stash 模块并列，无直接依赖关系。
+  与 SyncService 功能互补但接口独立。
+  共享基础设施：
+    - GitCommandExecutor（值组合于 GitService）
+    - GitService（指针注入于 RemoteService）
+    - Result<T> / Error（基础设施类型）
+    - GitTypes（domain 工具函数，复用 RemoteProvider 枚举）
+
+17.3 AppContext 中的创建顺序
+--------------------------
+  1. GitService
+  2. BranchService ←──┐
+  3. StashService  ←──┼─ 均依赖 GitService*，创建顺序无关
+  4. RemoteService ←──┘
+  5. SyncService
+  6. BranchListModel
+  7. StashListModel
+  8. RemoteListModel   ← 独立，创建顺序无关
+  9. BranchController  ← 依赖 BranchService + BranchListModel
+  10. StashController  ← 依赖 StashService + StashListModel + DiffLineModel
+  11. RemoteController ← 依赖 RemoteService + RemoteListModel
+  12. SyncController
+  13. MainController   ← setRemoteController(m_remoteController.get())
+
+=================================================================
+十八、与 Branch 模块的文件对照表
+=================================================================
+
+  ┌──────────────────────────────┬──────────────────────────────────┐
+  │ Branch 模块                   │ Remote 模块                      │
+  ├──────────────────────────────┼──────────────────────────────────┤
+  │ domain/branch.h               │ domain/Remote.h                  │
+  │ services/branchservice.h      │ services/RemoteService.h         │
+  │ models/branchlistmodel.h      │ models/RemoteListModel.h         │
+  │ controllers/branchcontroller.h│ controllers/RemoteController.h   │
+  │ ui/branchespage.h             │ ui/RemoteSettingsPage.h          │
+  │ test/BranchServiceTest.h      │ test/RemoteServiceTest.h         │
+  │ test/BranchListModelTest.h    │ （待补充）                        │
+  └──────────────────────────────┴──────────────────────────────────┘
+
+=================================================================
+十九、开发过程要点
+=================================================================
+
+19.1 踩坑记录
+------------
+  问题 1：application.cpp 缺少 RemoteListModel 完整头文件
+  ────────────────────────────────────────────────────
+  现象：运行客户端时 application.cpp:281 行崩溃。
+  原因：application.cpp 显式包含了其他所有具体模型头文件
+        （StashListModel.h、BranchListModel.h 等），但遗漏了
+        RemoteListModel.h。导致编译器无法看到 RemoteListModel
+        → QAbstractItemModel 的继承关系，指针向上转型出错。
+  修复：添加 #include "models/RemoteListModel.h"。
+
+  问题 2：MainWindow::setRemoteListModel 缺少空指针保护
+  ──────────────────────────────────────────────────
+  现象：若 m_remoteSettingsPage 尚未构造即调用 setRemoteListModel，
+        将发生空指针解引用崩溃。
+  修复：为 setRemoteListModel() 和 remoteListModel() 添加空指针检查。
+
+19.2 设计决策
+------------
+  - RemoteService 与 SyncService 分离：
+    原有 SyncService 包含 listRemotes / addRemote / removeRemote，
+    返回 QStringList。Remote 模块新建 RemoteService，提供完整的
+    Remote 对象（含 URL），新增 renameRemote 和 setRemoteUrl，
+    且不影响 SyncService 原有逻辑。两者通过 GitService 共享底层能力。
+
+  - remoteVerbose 解析策略：
+    每个 Remote 在 git remote -v 输出中出现两次（fetch + push）。
+    解析时先检查是否已存在同名 Remote，若存在则更新 pushUrl；
+    否则新建 Remote 并设置 url（fetch URL）。
+
+  - 重复名称检测依赖 Git：
+    不预先查询列表做重复检测，而是依赖 git remote add 命令自身的
+    错误返回。这种方式保持与 Git CLI 行为完全一致，且避免了
+    TOCTOU 竞态问题。
+
+=================================================================
+二十、未来扩展方向
+=================================================================
+
+  - RemoteListModelTest：补充 RemoteListModel 的单元测试（rowCount、
+    data、roleNames、remoteAt、clear、setRemotes 替换）
+  - fetch/push URL 独立设置：当前 setRemoteUrl 仅修改 fetch URL，
+    可扩展为分别设置 fetch 和 push URL（git remote set-url --push）
+  - Remote 详情面板：点击列表项显示 Remote 详细信息（fetch URL、
+    push URL、RemoteProvider 类型）
+  - Remote Provider 图标：根据 URL 自动识别 GitHub / GitLab /
+    Bitbucket 并显示对应图标（已有 GitTypes::RemoteProvider）
+  - 默认分支关联：Remote 与 Branch 模块联动，显示每个 Remote 的
+    默认分支信息
+  - 批量操作：多选 Remote 并批量删除
+  - 异步执行：将 Remote 操作加入 GitTaskRunner 以支持后台执行和进度显示
+  - Remote 列表在 Branches 页面的应用：通过 Remote 名称过滤分支列表
+
+=================================================================
+文档结束
+=================================================================

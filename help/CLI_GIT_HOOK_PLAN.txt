@@ -1,0 +1,1195 @@
+================================================================================
+  CLI / Git Hook 模块 —— 修改建议文档
+  基于「二五计划.txt」第八节（阶段 7），结合实际代码分析
+  日期：2026-07-13
+================================================================================
+
+重要声明：本文档仅提供修改建议，不直接改动任何源代码。
+请在审阅后决定是否采纳各项建议。
+
+
+一、当前状态总结
+================================================================================
+
+1. CLI 模块（src/cli/）尚未创建：
+   - 计划新增的 9 个源文件（CliMain、CliApplication、CliCommandParser、
+     GenerateCommitCommand、ReviewCommand）均不存在
+   - 计划新增的 3 个测试文件均不存在
+
+2. Git Hook 集成代码尚未实现：
+   - 无 pre-commit / commit-msg / pre-push hook 模板
+   - .git/hooks/ 目录下仅有 Git 自带的 .sample 示例文件
+
+3. 可复用的现有资产：
+   - CommitMessageService::generateFromStagedDiff(repoPath) —— 已实现，直接复用
+   - CommitMessageService::generateFromDiff(diffText) —— 已实现，供 CLI 直接调用
+   - CodeReviewService::reviewStagedDiff(repoPath) —— 已实现，直接复用
+   - CodeReviewService::reviewWorkingTreeDiff(repoPath) —— 已实现，直接复用
+   - CodeReviewService::reviewDiff(diffText) —— 已实现，供 CLI/测试调用
+   - AIService —— 已实现，通过 AppContext 获取
+   - AIClient —— 已实现，支持 OpenAI 兼容 API
+   - GitService —— 已实现，80+ 方法全覆盖
+   - SettingsService —— 已实现，AI 配置项（provider/apiKey/model）就绪
+   - AppContext —— 已实现，依赖注入容器完善
+   - main.cpp 已有的命令行参数解析框架（detectRunMode / printHelp 模式）可参考
+
+4. 已有的 CLI 原型代码：
+   - main.cpp:28-337 包含 21 个测试模式的 CLI 参数解析，使用 RunMode 枚举 +
+     detectRunMode() + printHelp() + runAllTests() 模式
+   - 该模式证明项目已经可以在 headless（QCoreApplication）模式下运行，
+     不需要 QApplication / GUI 依赖
+
+5. 关键发现：
+   - Phase 5/6 的服务层设计已经考虑了 CLI 可调用性：
+     - CommitMessageService::generateFromDiff(QString) 不依赖 GitService，
+       可直接接收任意 diff 文本 → 非常适合 CLI 场景
+     - CodeReviewService::reviewDiff(QString) 同样不依赖 GitService，
+       可接收任意 diff 文本
+   - 但 AIService 依赖 SettingsService 获取 API 配置，CLI 需要能初始化
+     SettingsService（已支持，SettingsService 不依赖 GUI）
+
+
+二、对二五计划原方案的补充与修改建议
+================================================================================
+
+------------------------------------------------------------------------------
+建议 1：总体架构设计
+------------------------------------------------------------------------------
+
+原计划在 src/cli/ 目录下放置以下文件：
+  CliMain.cpp, CliApplication, CliCommandParser, GenerateCommitCommand, ReviewCommand
+
+建议的完整文件清单和职责划分：
+
+  src/cli/
+  ├─ CliMain.cpp                  -- CLI 入口（int main() 替代品）
+  ├─ CliApplication.h/.cpp        -- Headless 应用启动器（初始化服务、执行命令）
+  ├─ CliCommandParser.h/.cpp      -- 命令行参数解析器（子命令 + 选项）
+  ├─ CliCommand.h                 -- 命令抽象基类（接口）
+  ├─ GenerateCommitCommand.h/.cpp -- commit-message 子命令实现
+  ├─ ReviewCommand.h/.cpp         -- review 子命令实现
+  └─ CliResult.h                  -- CLI 输出结果结构体（退出码 + 标准输出 + 错误输出）
+
+  tests/cli/
+  ├─ CliCommandParserTest.cpp     -- 参数解析测试
+  ├─ GenerateCommitCommandTest.cpp -- commit-message 命令测试
+  └─ ReviewCommandTest.cpp        -- review 命令测试
+
+相比原计划，建议新增两个文件：
+  - CliCommand.h：命令抽象基类，定义统一的 run() 接口，便于后续扩展新子命令
+  - CliResult.h：统一的 CLI 输出结构，包含退出码、stdout 文本、stderr 文本
+
+理由：
+  - 当前只有 2 个子命令，但后续可能扩展（如 sakigit config、sakigit hook install）
+  - 统一基类使 CliCommandParser 和测试更加规整
+  - CliResult 结构体统一了命令的返回契约（便于测试断言）
+
+
+------------------------------------------------------------------------------
+建议 2：CliCommand 抽象基类设计
+------------------------------------------------------------------------------
+
+```cpp
+// src/cli/CliCommand.h
+#ifndef CLICOMMAND_H
+#define CLICOMMAND_H
+
+#include "CliResult.h"
+#include <QString>
+#include <QStringList>
+
+// CLI 子命令抽象基类。
+// 每个子命令（commit-message、review）实现此接口。
+class CliCommand
+{
+public:
+    virtual ~CliCommand() = default;
+
+    // 返回子命令名称（如 "commit-message", "review"）
+    virtual QString name() const = 0;
+
+    // 返回子命令的简短描述
+    virtual QString description() const = 0;
+
+    // 返回子命令的使用说明（参数格式）
+    virtual QString usage() const = 0;
+
+    // 执行命令
+    // args: 该子命令的参数列表（不含命令名本身）
+    virtual CliResult run(const QStringList& args) = 0;
+};
+
+#endif // CLICOMMAND_H
+```
+
+```cpp
+// src/cli/CliResult.h
+#ifndef CLIRESULT_H
+#define CLIRESULT_H
+
+#include <QString>
+
+// CLI 命令执行结果。
+// 统一封装退出码、标准输出和错误输出，便于测试断言。
+struct CliResult
+{
+    int     exitCode = 0;     // 0 = 成功，非 0 = 失败
+    QString stdOut;           // 标准输出（JSON 格式）
+    QString stdErr;           // 错误输出（人类可读）
+
+    static CliResult success(const QString& output = QString());
+    static CliResult failure(int code, const QString& error);
+};
+
+#endif // CLIRESULT_H
+```
+
+退出码约定（遵循 Unix 惯例）：
+  - 0：成功
+  - 1：一般错误（参数无效、repo 路径不存在、无 staged diff 等）
+  - 2：AI 服务错误（网络超时、API 返回错误等）
+  - 3：AI 未配置（SettingsService 中缺少 API Key）
+
+
+------------------------------------------------------------------------------
+建议 3：CliCommandParser 设计
+------------------------------------------------------------------------------
+
+原计划仅列出文件名，现补充详细接口设计：
+
+```cpp
+// src/cli/CliCommandParser.h
+#ifndef CLICOMMANDPARSER_H
+#define CLICOMMANDPARSER_H
+
+#include <QString>
+#include <QStringList>
+#include <QMap>
+#include <memory>
+
+class CliCommand;
+
+// 命令行参数解析器。
+// 支持子命令模式（如 git 的 commit、push 等），
+// 解析 --repo <path>、--staged、--help 等选项。
+class CliCommandParser
+{
+public:
+    CliCommandParser();
+
+    // 注册一个子命令（如 "commit-message"、"review"）
+    void registerCommand(std::unique_ptr<CliCommand> command);
+
+    // 解析命令行参数并返回对应的子命令和参数
+    // 成功：返回 {commandName, commandArgs} 对
+    // 失败：返回错误信息
+    struct ParseResult {
+        bool           ok = false;
+        QString        commandName;   // 匹配到的子命令名
+        QStringList    commandArgs;   // 传递给子命令的参数
+        QString        errorMessage;  // 解析失败时的错误信息
+        bool           showHelp = false; // 用户请求帮助
+    };
+
+    ParseResult parse(const QStringList& args) const;
+
+    // 打印全局帮助信息（列出所有子命令）
+    QString globalHelp() const;
+
+    // 打印特定子命令的帮助信息
+    QString commandHelp(const QString& commandName) const;
+
+private:
+    QMap<QString, CliCommand*> m_commands;
+    std::vector<std::unique_ptr<CliCommand>> m_commandStorage;
+};
+```
+
+解析规则（参照原计划建议的 CLI 命令格式）：
+
+  sakigit commit-message --repo <path>
+  sakigit review --repo <path>
+  sakigit review --repo <path> --staged
+  sakigit --help
+  sakigit commit-message --help
+
+解析流程：
+  1. 提取第一个非选项参数作为子命令名（"commit-message" 或 "review"）
+  2. 从 --repo 选项提取仓库路径（若未提供则默认 "." 即当前目录）
+  3. --staged 标志仅对 review 子命令有效；commit-message 总是使用暂存区
+  4. --help 可出现在任何位置（全局级别或子命令后）
+
+
+------------------------------------------------------------------------------
+建议 4：GenerateCommitCommand 设计
+------------------------------------------------------------------------------
+
+```cpp
+// src/cli/GenerateCommitCommand.h
+#ifndef GENERATECOMMITCOMMAND_H
+#define GENERATECOMMITCOMMAND_H
+
+#include "CliCommand.h"
+
+class CommitMessageService;
+class SettingsService;
+
+// commit-message 子命令。
+// 获取暂存区 diff，调用 AI 服务生成符合 Conventional Commits 的提交信息。
+class GenerateCommitCommand : public CliCommand
+{
+public:
+    GenerateCommitCommand(CommitMessageService* commitMessageService,
+                          SettingsService* settingsService);
+
+    QString name() const override;
+    QString description() const override;
+    QString usage() const override;
+    CliResult run(const QStringList& args) override;
+
+private:
+    CommitMessageService* m_commitMessageService; // 不持有所有权
+    SettingsService*      m_settingsService;      // 不持有所有权
+
+    // 将 CommitMessageSuggestion 格式化为 JSON 输出
+    QString formatOutput(const CommitMessageSuggestion& suggestion) const;
+};
+```
+
+核心逻辑（run 方法流程）：
+  1. 解析 --repo 参数（默认 "."）
+  2. 检查 SettingsService 中 AI 是否已配置（aiApiKey 非空）
+     → 未配置返回 exitCode=3 + 错误提示
+  3. 调用 CommitMessageService::generateFromStagedDiff(repoPath)
+  4. 错误处理：
+     - repo 路径不存在 → exitCode=1 + "Repository not found: <path>"
+     - 无暂存变更 → exitCode=1 + "No staged changes found. Please stage files first."
+     - AI 调用失败 → exitCode=2 + 网络错误详情
+     - AI 返回格式错误 → exitCode=2 + 原始返回内容（供调试）
+  5. 成功：将 CommitMessageSuggestion 格式化为 JSON 输出到 stdout
+
+标准输出格式（JSON，便于脚本解析）：
+
+```json
+{
+  "success": true,
+  "type": "feat",
+  "scope": "auth",
+  "subject": "add OAuth2 login support",
+  "body": "Implemented OAuth2 authorization code flow...",
+  "fullMessage": "feat(auth): add OAuth2 login support\\n\\nImplemented OAuth2..."
+}
+```
+
+JSON 输出格式设计理由：
+  - 脚本可通过 `sakigit commit-message --repo . | jq .fullMessage` 提取结果
+  - Git Hook（commit-msg）可解析 JSON 将消息填入 .git/COMMIT_EDITMSG
+  - 包含 raw 的 fullMessage 便于直接使用，type/scope/subject/body 可单独引用
+
+
+------------------------------------------------------------------------------
+建议 5：ReviewCommand 设计
+------------------------------------------------------------------------------
+
+```cpp
+// src/cli/ReviewCommand.h
+#ifndef REVIEWCOMMAND_H
+#define REVIEWCOMMAND_H
+
+#include "CliCommand.h"
+
+class CodeReviewService;
+class SettingsService;
+
+// review 子命令。
+// 获取 diff（暂存区或工作区），调用 AI 服务进行代码审查。
+class ReviewCommand : public CliCommand
+{
+public:
+    ReviewCommand(CodeReviewService* codeReviewService,
+                  SettingsService* settingsService);
+
+    QString name() const override;
+    QString description() const override;
+    QString usage() const override;
+    CliResult run(const QStringList& args) override;
+
+private:
+    CodeReviewService* m_codeReviewService; // 不持有所有权
+    SettingsService*    m_settingsService;   // 不持有所有权
+
+    // 将 vector<ReviewFinding> 格式化为 JSON 输出
+    QString formatOutput(const std::vector<ReviewFinding>& findings) const;
+};
+```
+
+核心逻辑（run 方法流程）：
+  1. 解析 --repo 参数（默认 "."）
+  2. 解析 --staged 标志：
+     - 有 --staged → 审查暂存区（调用 reviewStagedDiff）
+     - 无 --staged → 审查工作区（调用 reviewWorkingTreeDiff）
+  3. 检查 AI 配置
+  4. 调用对应的 CodeReviewService 方法
+  5. 错误处理同 GenerateCommitCommand
+  6. 成功：将所有 findings 输出为 JSON 数组
+
+标准输出格式：
+
+```json
+{
+  "success": true,
+  "findings": [
+    {
+      "file": "src/main.cpp",
+      "line": 42,
+      "severity": "critical",
+      "category": "bug",
+      "title": "Potential null pointer dereference",
+      "message": "The pointer 'config' may be null at this point...",
+      "suggestion": "Add a null check before dereferencing..."
+    }
+  ],
+  "summary": {
+    "total": 5,
+    "critical": 1,
+    "high": 2,
+    "medium": 1,
+    "low": 1,
+    "info": 0
+  }
+}
+```
+
+额外考虑 —— 非零退出码与审查结果的关系：
+  如果发现有 critical 或 high 级别的 finding，建议 exitCode 仍返回 0
+  （命令执行成功），但在 JSON 中标记 "hasIssues": true。
+  用户可通过 jq 检查决定是否阻断 CI。
+  但也可以提供 --strict 选项，使存在 critical/high 问题时返回非零退出码，
+  用于 CI/CD 流水线中直接阻断构建。
+
+```bash
+# 宽松模式（默认）：总是返回 0
+sakigit review --repo . --staged
+
+# 严格模式：有 critical/high 时返回 1
+sakigit review --repo . --staged --strict
+```
+
+
+------------------------------------------------------------------------------
+建议 6：CliApplication 设计
+------------------------------------------------------------------------------
+
+```cpp
+// src/cli/CliApplication.h
+#ifndef CLIAPPLICATION_H
+#define CLIAPPLICATION_H
+
+#include <QCoreApplication>
+#include <memory>
+#include <QString>
+
+class AppContext;
+class CliCommandParser;
+
+// CLI 应用启动器（Headless 模式）。
+// 职责：
+//   1. 初始化 QCoreApplication（不需要 GUI）
+//   2. 创建 AppContext 并初始化所有服务（SettingsService、GitService、
+//      AIClient、AIService、CommitMessageService、CodeReviewService）
+//   3. 注册所有子命令到 CliCommandParser
+//   4. 解析命令行参数并分发到对应子命令
+//   5. 输出结果到 stdout/stderr，返回退出码
+class CliApplication
+{
+public:
+    CliApplication(int argc, char* argv[]);
+    ~CliApplication();
+
+    // 禁止拷贝
+    CliApplication(const CliApplication&) = delete;
+    CliApplication& operator=(const CliApplication&) = delete;
+
+    // 执行 CLI 工作流，返回退出码
+    int run();
+
+private:
+    QCoreApplication m_app; // 必须先于其他成员构造（Qt 要求）
+
+    std::unique_ptr<AppContext> m_context;
+    std::unique_ptr<CliCommandParser> m_parser;
+
+    // 初始化上下文中的服务（与 GUI 模式共享 AppContext::initialize()）
+    void initializeServices();
+
+    // 注册所有子命令
+    void registerCommands();
+
+    // 检查 AI 是否已配置
+    bool isAIConfigured() const;
+};
+
+#endif // CLIAPPLICATION_H
+```
+
+关键设计决策 —— 与 GUI Application 的关系：
+
+  当前 main.cpp 通过 detectRunMode() 决定启动 GUI 还是运行测试。
+  建议 CLI 模块采用两种方案之一：
+
+  方案 A（推荐）：独立入口文件 CliMain.cpp
+    - CliMain.cpp 包含独立的 int main(int argc, char* argv[])
+    - CMakeLists.txt 中将 CliMain.cpp 和 main.cpp 二选一编译，
+      或编译为两个独立可执行文件（SakiGit.exe + sakigit.exe）
+    - 优点：职责完全分离，CLI 绝不链接 GUI 相关代码
+    - 缺点：需要管理两个构建目标
+
+  方案 B：扩展现有 main.cpp
+    - 在 main.cpp 中新增 RunMode::Cli 分支
+    - 检测到 CLI 子命令时走 CliApplication 路径
+    - 优点：单一可执行文件，分发简单
+    - 缺点：CLI 模式仍需链接 Qt::Widgets（即使不使用），增大二进制体积
+
+  建议：采用方案 A，编译为两个可执行文件：
+    - SakiGit.exe（GUI，链接 Qt::Widgets）
+    - sakigit.exe（CLI，仅链接 Qt::Core + Qt::Network）
+    这符合 Unix 工具的哲学，也便于分发（CI 环境不需要 Qt Widgets 依赖）。
+
+  如果不想管理两个二进制文件，方案 B 也可以接受。当前代码已有
+  QCoreApplication vs QApplication 的区分逻辑（main.cpp:261-320），
+  可在此框架上扩展。
+
+
+------------------------------------------------------------------------------
+建议 7：CMakeLists.txt 修改建议
+------------------------------------------------------------------------------
+
+### 7.1 方案 A：两个独立可执行文件
+
+```cmake
+# === CLI 可执行文件（Headless） ===
+set(CLI_SOURCES
+    src/cli/CliMain.cpp
+    src/cli/CliApplication.h
+    src/cli/CliApplication.cpp
+    src/cli/CliCommandParser.h
+    src/cli/CliCommandParser.cpp
+    src/cli/CliCommand.h
+    src/cli/CliResult.h
+    src/cli/GenerateCommitCommand.h
+    src/cli/GenerateCommitCommand.cpp
+    src/cli/ReviewCommand.h
+    src/cli/ReviewCommand.cpp
+)
+
+# CLI 需要与 GUI 共享的服务层和基础设施层
+set(CLI_SHARED_SOURCES
+    src/app/AppContext.h
+    src/app/AppContext.cpp
+    src/domain/CommitMessageSuggestion.h
+    src/domain/CommitMessageSuggestion.cpp
+    src/domain/ReviewFinding.h
+    src/domain/ReviewFinding.cpp
+    src/services/GitService.h
+    src/services/GitService.cpp
+    src/services/AIService.h
+    src/services/AIService.cpp
+    src/services/CommitMessageService.h
+    src/services/CommitMessageService.cpp
+    src/services/CodeReviewService.h
+    src/services/CodeReviewService.cpp
+    src/services/SettingsService.h
+    src/services/SettingsService.cpp
+    src/infrastructure/GitCommandExecutor.h
+    src/infrastructure/GitCommandExecutor.cpp
+    src/infrastructure/AIClient.h
+    src/infrastructure/AIClient.cpp
+    src/infrastructure/HttpClient.h
+    src/infrastructure/HttpClient.cpp
+    src/infrastructure/result.h
+    src/infrastructure/result.cpp
+    src/infrastructure/error.h
+    src/infrastructure/error.cpp
+    src/infrastructure/logger.h
+    src/infrastructure/logger.cpp
+    src/infrastructure/PathUtils.h
+    src/infrastructure/ResultUtils.h
+    src/domain/gittypes.h
+    src/domain/gittypes.cpp
+    src/domain/domainUtils.h
+    src/domain/Operators.h
+    # ... 其他 CLI 需要的 domain 类
+)
+
+add_executable(sakigit
+    ${CLI_SOURCES}
+    ${CLI_SHARED_SOURCES}
+)
+
+target_link_libraries(sakigit PRIVATE
+    Qt6::Core
+    Qt6::Network
+)
+
+# sakigit 不链接 Qt6::Widgets（headless 模式）
+```
+
+### 7.2 方案 B：单一可执行文件（扩展 main.cpp）
+
+```cmake
+# 在现有 SakiGit 目标的源文件列表中添加：
+set(CLI_SOURCES
+    src/cli/CliApplication.h
+    src/cli/CliApplication.cpp
+    src/cli/CliCommandParser.h
+    src/cli/CliCommandParser.cpp
+    src/cli/CliCommand.h
+    src/cli/CliResult.h
+    src/cli/GenerateCommitCommand.h
+    src/cli/GenerateCommitCommand.cpp
+    src/cli/ReviewCommand.h
+    src/cli/ReviewCommand.cpp
+)
+
+# 所有文件链接到同一个 SakiGit 可执行文件
+target_sources(SakiGit PRIVATE ${CLI_SOURCES})
+```
+
+即使用方案 B，也建议在链接时不强制依赖 Widgets：
+  - CLI 模式使用 QCoreApplication（不创建 Widget）
+  - GUI 模式使用 QApplication
+  - 只要不在 CLI 代码路径中引用 Widget 类，就不会触发实际加载
+
+### 7.3 两种方案对比
+
+| 维度             | 方案 A（两个可执行文件）          | 方案 B（单一可执行文件）        |
+|------------------|----------------------------------|-------------------------------|
+| 二进制体积         | CLI 更小（无 Widgets 依赖）       | 较大                           |
+| CI 部署           | 只需复制 sakigit                 | 需完整 Qt 安装                 |
+| 代码复杂度         | 需管理两个构建目标                | 简单，仅扩展现有 main.cpp       |
+| 测试集成           | 独立测试目标                      | 共用现有测试框架                |
+| 与现有模式一致性   | 新引入                            | 与现有 --run-xxx 测试模式一致   |
+| 推荐度            | ★★★★★（长远更优）                 | ★★★★（快速实现）               |
+
+建议：先用方案 B 快速实现（与现有架构一致），后续可平滑迁移到方案 A。
+
+
+------------------------------------------------------------------------------
+建议 8：现有文件修改建议
+------------------------------------------------------------------------------
+
+### 8.1 main.cpp（方案 B 下需要修改）
+
+如果采用方案 B，需要在 main.cpp 中新增 CLI 入口分支：
+
+```cpp
+// main.cpp 新增内容：
+
+// 新增 CLI 子命令常量
+const char* CliCommitMessageArgument = "commit-message";
+const char* CliReviewArgument       = "review";
+
+// RunMode 枚举新增
+enum class RunMode {
+    // ... 现有枚举 ...
+    Cli,  // 新增：CLI 模式
+};
+
+// detectRunMode() 新增检测逻辑：
+// 如果 argv[1] 是 "commit-message" 或 "review"，返回 RunMode::Cli
+
+// main() switch 新增分支：
+case RunMode::Cli: {
+    CliApplication cliApp(argc, argv);
+    return cliApp.run();
+}
+```
+
+具体修改位置：
+  - main.cpp:31 行之后新增 CLI 参数常量
+  - main.cpp:55-79 行 RunMode 枚举新增 Cli
+  - main.cpp:80-140 行 detectRunMode() 函数新增 CLI 子命令检测
+  - main.cpp:275-316 行 switch 语句新增 Cli 分支
+
+### 8.2 CMakeLists.txt
+
+无论采用哪种方案，都需要在 CMakeLists.txt 中添加 CLI 源文件。
+详见建议 7。
+
+### 8.3 src/services/AIService.h
+
+原计划提到需要修改 AIService.h。当前 AIService 接口（AIService.h:15-41）
+已经满足 CLI 需求：
+  - complete() 方法接受 systemPrompt + userPrompt → 现有接口已够用
+  - reloadConfig() 从 SettingsService 同步配置 → 已满足
+  - isConfigured() 检查配置状态 → 已满足
+
+建议：AIService.h 无需修改。CLI 通过 AppContext 获取已初始化的 AIService 即可。
+
+但如果需要支持 --model 或 --provider 等 CLI 级别的 AI 参数覆盖，可以新增：
+```cpp
+// [可选] 临时覆盖模型设置（不影响持久化配置）
+void setModelOverride(const QString& model);
+void clearModelOverride();
+```
+建议按需添加，初期可不实现。
+
+### 8.4 src/services/CommitMessageService.h
+
+当前接口（CommitMessageService.h:15-31）已满足 CLI 的核心需求：
+  - generateFromStagedDiff(repoPath) → CLI 直接调用
+  - generateFromDiff(diffText) → 支持从 stdin 读取 diff 的场景
+
+建议：CommitMessageService.h 无需修改。现有接口设计已经为 CLI 预留了
+generateFromDiff() 公开方法。
+
+### 8.5 src/services/CodeReviewService.h
+
+当前接口（CodeReviewService.h:16-55）已满足 CLI 的核心需求：
+  - reviewStagedDiff(repoPath) → sakigit review --repo . --staged 调用
+  - reviewWorkingTreeDiff(repoPath) → sakigit review --repo . 调用
+  - reviewDiff(diffText) → 支持从 stdin 读取 diff 的场景
+  - cancel() / isReviewing() → CLI 场景中不需要（同步调用）
+
+建议：CodeReviewService.h 无需修改。现有接口已完全覆盖 CLI 需求，
+且 reviewDiff() 就是为 CLI 和测试设计的（见 AI_CODE_REVIEW_SUGGESTIONS.txt 建议 14）。
+
+### 8.6 src/app/AppContext.h（可能需要）
+
+如果 CLI 需要独立的 AppContext 实例（不共享 GUI 的 AppContext），不需要修改。
+如果 CLI 复用 GUI 的 AppContext，也不需要修改 —— 现有接口已经暴露了所有需要的
+访问器（aiClient()、aiService()、commitMessageService()、codeReviewService()、
+settingsService()、gitService()）。
+
+建议：AppContext.h 不需要修改。
+
+
+------------------------------------------------------------------------------
+建议 9：Git Hook 集成设计
+------------------------------------------------------------------------------
+
+### 9.1 三种 Git Hook 场景
+
+#### pre-commit（提交前审查）
+触发时机：git commit 执行后、提交信息编辑器弹出前
+用途：审查暂存区代码，如有 critical/high 问题则阻止提交
+实现：
+
+```bash
+#!/bin/bash
+# .git/hooks/pre-commit
+
+echo "Running SakiGit AI code review..."
+RESULT=$(sakigit review --repo . --staged --strict 2>&1)
+EXIT_CODE=$?
+
+if [ $EXIT_CODE -ne 0 ]; then
+    echo "❌ AI Code Review found issues:"
+    echo "$RESULT" | jq -r '.findings[] | "[\(.severity)] \(.file):\(.line) - \(.title)"'
+    echo ""
+    echo "Please fix the issues before committing."
+    echo "Use 'git commit --no-verify' to bypass this check."
+    exit 1
+fi
+
+echo "✅ AI Code Review passed."
+```
+
+#### commit-msg（提交信息校验/生成）
+触发时机：提交信息编辑器关闭后
+用途：校验提交信息格式，或为空时自动生成
+实现：
+
+```bash
+#!/bin/bash
+# .git/hooks/commit-msg
+
+COMMIT_MSG_FILE=$1
+COMMIT_MSG=$(cat "$COMMIT_MSG_FILE")
+
+# 如果提交信息为空或只有注释，自动生成
+if [ -z "$(echo "$COMMIT_MSG" | grep -v '^#')" ]; then
+    echo "Commit message is empty. Generating with AI..."
+    SUGGESTION=$(sakigit commit-message --repo . 2>&1)
+
+    if [ $? -eq 0 ]; then
+        FULL_MSG=$(echo "$SUGGESTION" | jq -r '.fullMessage')
+        echo "$FULL_MSG" > "$COMMIT_MSG_FILE"
+        echo "AI-generated commit message written."
+    else
+        echo "Failed to generate commit message. Please write one manually."
+        exit 1
+    fi
+fi
+
+# 校验提交信息格式（Conventional Commits）
+COMMIT_MSG=$(cat "$COMMIT_MSG_FILE")
+if ! echo "$COMMIT_MSG" | head -1 | grep -qE \
+    '^(feat|fix|chore|docs|refactor|test|style|perf|ci|build)(\(.+\))?: .+'; then
+    echo "⚠️  Commit message does not follow Conventional Commits format."
+    echo "   Expected: type(scope): subject"
+    echo "   Proceeding anyway..."
+fi
+```
+
+#### pre-push（推送前审查）
+触发时机：git push 执行前
+用途：审查即将推送的所有新提交
+实现：
+
+```bash
+#!/bin/bash
+# .git/hooks/pre-push
+
+# 获取将要推送的 commit 范围
+REMOTE=$1
+URL=$2
+
+# 读取 stdin 获取 ref 更新信息
+while read LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
+    if [ "$REMOTE_SHA" = "0000000000000000000000000000000000000000" ]; then
+        # 新分支，审查所有提交
+        RANGE="$LOCAL_SHA"
+    else
+        RANGE="$REMOTE_SHA..$LOCAL_SHA"
+    fi
+
+    echo "Reviewing commits in $RANGE..."
+    # 获取 diff 并发送给 AI 审查（通过管道）
+    DIFF=$(git diff "$RANGE" 2>/dev/null)
+    if [ -n "$DIFF" ]; then
+        RESULT=$(echo "$DIFF" | sakigit review --repo . --stdin --strict 2>&1)
+        # ... 处理结果
+    fi
+done
+```
+
+### 9.2 Hook 安装工具
+
+建议在 CLI 中新增 `hook install` 子命令（后续扩展），自动安装 Hook 脚本：
+
+```bash
+sakigit hook install          # 安装所有 hook 到当前仓库
+sakigit hook install pre-commit  # 仅安装 pre-commit
+sakigit hook uninstall        # 卸载
+sakigit hook status           # 查看 hook 安装状态
+```
+
+初期可以手动提供 Hook 脚本模板（放在 help/hooks/ 目录下），用户手动复制到
+.git/hooks/ 目录。后续版本再实现自动安装。
+
+### 9.3 Hook 脚本模板文件
+
+建议在 help/hooks/ 目录下创建以下模板：
+
+  help/hooks/
+  ├─ pre-commit       -- pre-commit hook 模板
+  ├─ commit-msg       -- commit-msg hook 模板
+  └─ pre-push         -- pre-push hook 模板
+
+用户使用方式：
+  cp help/hooks/pre-commit .git/hooks/pre-commit
+  chmod +x .git/hooks/pre-commit
+
+
+------------------------------------------------------------------------------
+建议 10：扩展 CLI 功能（--stdin / --format 等）
+------------------------------------------------------------------------------
+
+原计划仅定义了单个子命令和 --repo / --staged 选项，
+建议增加以下通用选项以增强实用性：
+
+### 10.1 --stdin（从标准输入读取 diff）
+
+用途：允许将任意 diff 管道传给 CLI，不限于仓库上下文
+
+```bash
+# 从管道读取 diff
+git diff HEAD~1 | sakigit review --stdin
+
+# 审查任意 diff 文件
+cat some_diff.patch | sakigit review --stdin
+```
+
+实现：
+  - GenerateCommitCommand：stdin 内容作为 generateFromDiff() 的输入
+  - ReviewCommand：stdin 内容作为 reviewDiff() 的输入
+  - --stdin 与 --repo 互斥
+
+### 10.2 --format（输出格式控制）
+
+用途：控制输出格式，适配不同的消费方
+
+```bash
+sakigit review --repo . --format json   # JSON（默认）
+sakigit review --repo . --format text   # 人类可读的纯文本
+sakigit review --repo . --format short  # 仅输出 file:line:severity:title
+```
+
+建议初期仅实现 JSON 格式，后续按需添加。
+
+### 10.3 --config（指定配置文件路径）
+
+用途：在多项目或 CI 环境中指定不同的 AI 配置
+
+```bash
+sakigit commit-message --repo . --config /path/to/sakigit.conf
+```
+
+建议列为低优先级，初期不实现。
+
+### 10.4 --quiet / --verbose
+
+```bash
+sakigit review --repo . --quiet     # 仅输出 JSON，不输出进度信息
+sakigit review --repo . --verbose   # 输出详细的调试信息
+```
+
+
+------------------------------------------------------------------------------
+建议 11：测试策略建议
+------------------------------------------------------------------------------
+
+### 11.1 原计划测试节点
+
+  1. 参数解析
+  2. repo 路径不存在
+  3. 无 staged diff
+  4. 生成 commit message
+  5. 输出 review 结果
+  6. 非零退出码处理
+
+### 11.2 建议增加的测试节点
+
+  CliCommandParserTest：
+    7.  [新增] 空参数（无子命令）
+    8.  [新增] 未知子命令
+    9.  [新增] --help 全局和子命令级别
+    10. [新增] --repo 参数缺失时的默认值行为
+    11. [新增] --staged 与其他子命令组合
+    12. [新增] 多余参数的处理
+
+  GenerateCommitCommandTest：
+    13. [新增] 正常路径：staged diff 存在 → AI 返回成功
+    14. [新增] AI 未配置（SettingsService aiApiKey 为空）
+    15. [新增] AI 返回非 JSON 文本的容错（回退为纯文本）
+    16. [新增] commit-message 命令不接受 --staged（应忽略或报错）
+    17. [新增] repo 路径为相对路径时的解析
+
+  ReviewCommandTest：
+    18. [新增] --staged 标志切换：reviewStagedDiff vs reviewWorkingTreeDiff
+    19. [新增] 空 diff 返回空 findings 数组
+    20. [新增] --strict 标志的退出码行为
+    21. [新增] review working tree（无暂存变更）场景
+    22. [新增] 多个 finding 的输出排序验证（critical 排最前）
+
+### 11.3 Mock 策略
+
+与 Phase 5/6 的测试一样，建议使用依赖注入模式进行 mock：
+  - 测试中 mock AIClient（注入预设响应）避免实际 API 调用
+  - 使用 QTemporaryDir 创建真实 Git 仓库进行集成测试
+  - 测试 CliResult 的 exitCode + stdOut + stdErr 三元组
+
+### 11.4 测试文件结构
+
+参照现有测试模式（如 CommitMessageServiceTest），每个测试文件仅包含一个
+头文件（.h），测试类模板化，runAll() 方法运行所有测试节点：
+
+```cpp
+// tests/cli/CliCommandParserTest.cpp
+#include "CliCommandParserTest.h"
+// 包含必要的项目头文件
+// 测试节点方法
+// runAll() 入口
+```
+
+
+------------------------------------------------------------------------------
+建议 12：错误处理与用户体验设计
+------------------------------------------------------------------------------
+
+### 12.1 错误输出约定
+
+所有错误信息输出到 stderr，正常结果输出到 stdout。
+脚本可以：
+  - 检查退出码（$?）判断成功/失败
+  - 从 stdout 解析 JSON 结果
+  - 从 stderr 读取人类可读的错误信息
+
+### 12.2 错误消息格式
+
+建议采用统一格式：
+
+```
+sakigit <command>: <error-type>: <detail>
+```
+
+示例：
+```
+sakigit commit-message: error: Repository not found: /path/to/nowhere
+sakigit commit-message: error: No staged changes found. Please stage files first.
+sakigit review: error: AI service not configured. Run 'sakigit config' to set up.
+sakigit review: error: API request timeout after 30 seconds.
+```
+
+### 12.3 进度指示
+
+由于 AI 调用可能需要 10-30 秒，建议在 stderr 输出进度信息（不影响 stdout 的 JSON 解析）：
+
+```
+$ sakigit review --repo . --staged
+Analyzing staged changes... (stderr)
+Fetching 3 files, 157 lines of diff... (stderr)
+Waiting for AI response... (stderr)
+{"success":true,"findings":[...]}  (stdout)
+```
+
+在 --quiet 模式下跳过所有进度输出，仅输出最终的 JSON。
+
+### 12.4 颜色输出
+
+如果 stderr 是终端（isatty），建议使用 ANSI 颜色提升可读性：
+  - 红色：错误信息
+  - 黄色：警告
+  - 绿色：成功
+  - 灰色：进度信息
+
+可通过 --no-color 选项或 NO_COLOR 环境变量禁用。
+
+
+------------------------------------------------------------------------------
+建议 13：与现有主程序的集成方式
+------------------------------------------------------------------------------
+
+### 13.1 CLI 模式检测（方案 B）
+
+现有 main.cpp:80-140 的 detectRunMode() 使用固定参数前缀检测模式。
+建议新增逻辑：
+
+```cpp
+// 在 detectRunMode() 开头新增：
+if (arguments.size() >= 2) {
+    const QString firstArg = arguments.at(1);
+    // 跳过以 '-' 开头的选项（如 --help）
+    if (!firstArg.startsWith('-')) {
+        // 检查是否是 CLI 子命令
+        if (firstArg == "commit-message" ||
+            firstArg == "review" ||
+            firstArg == "hook" ||
+            firstArg == "config") {
+            return RunMode::Cli;
+        }
+    }
+}
+```
+
+### 13.2 main() 中新增 CLI 分支
+
+```cpp
+case RunMode::Cli: {
+    CliApplication cliApp(argc, argv);
+    return cliApp.run();
+}
+```
+
+CliApplication 内部使用 QCoreApplication（不启动 GUI），与现有的测试模式一致。
+
+### 13.3 与 AppContext 的关系
+
+CLI 模式创建自己的 AppContext 实例，调用 initialize() 创建所有必要服务。
+由于不涉及 UI，不需要创建以下对象（可跳过以节省启动时间）：
+  - MainWindow
+  - MainController
+  - 所有 UI 组件（ChangesPage、HistoryPage 等）
+  - 所有 Qt Model 对象
+  - 所有 UI Controller（ChangesController、HistoryController 等）
+
+建议在 AppContext 中新增一个轻量初始化方法 initializeHeadless()，仅创建：
+  - SettingsService（配置读写）
+  - GitService（git 命令执行）
+  - AIClient + AIService（AI 通信）
+  - CommitMessageService + CodeReviewService（业务层）
+
+或者继续保持使用现有的 initialize() 方法（它创建所有对象），
+只是 CLI 不使用 UI 相关对象。这在方案 B 中尤其简单。
+
+
+------------------------------------------------------------------------------
+建议 14：安全与权限考虑
+------------------------------------------------------------------------------
+
+### 14.1 API Key 安全
+
+CLI 模式下 API Key 同样从 QSettings 读取（SettingsService）。
+在 CI 环境中，用户可能没有图形化配置的机会。
+建议支持通过环境变量设置 API 配置：
+
+```bash
+export SAKIGIT_AI_PROVIDER=openai
+export SAKIGIT_AI_API_KEY=sk-xxxxxxxx
+export SAKIGIT_AI_MODEL=gpt-4o
+sakigit commit-message --repo .
+```
+
+优先级：环境变量 > QSettings > 默认值
+
+### 14.2 Hook 中的权限问题
+
+Git Hook 在 git 进程的上下文中运行，继承 git 进程的环境变量。
+确保 Hook 脚本能找到 sakigit 可执行文件（建议将其放在 PATH 中）。
+
+### 14.3 敏感信息泄露防护
+
+Hook 脚本在执行 review 时会将 diff 发送到 AI API。
+用户应知晓此行为并确保：
+  - 不在 diff 中硬编码密钥
+  - 使用 --dry-run 模式预览将要发送的内容
+  - 配置 .sakigitignore 排除敏感文件
+
+
+------------------------------------------------------------------------------
+建议 15：实现顺序建议
+------------------------------------------------------------------------------
+
+推荐分 4 步实现（每步可独立测试和审查）：
+
+Step 1：基础设施（CLI 框架）
+  - CliResult 结构体
+  - CliCommand 抽象基类
+  - CliCommandParser 参数解析器
+  - CMakeLists.txt 集成
+  - 测试：CliCommandParserTest（参数解析覆盖）
+
+Step 2：子命令实现
+  - GenerateCommitCommand（复用 CommitMessageService）
+  - ReviewCommand（复用 CodeReviewService）
+  - CliApplication（初始化 + 命令注册 + 分发）
+  - 测试：GenerateCommitCommandTest、ReviewCommandTest
+
+Step 3：主程序入口
+  - CliMain.cpp（方案 A）或 main.cpp 修改（方案 B）
+  - 端到端集成测试
+
+Step 4：Git Hook 集成
+  - Hook 脚本模板（help/hooks/）
+  - Hook 使用文档
+  - Hook 安装工具（可选，`sakigit hook install`）
+
+
+------------------------------------------------------------------------------
+建议 16：与其他阶段的关系
+------------------------------------------------------------------------------
+
+### 与 Phase 5（AI Commit Message）的关系
+  - CLI 的 commit-message 命令直接复用 CommitMessageService
+  - CommitMessageService::generateFromDiff() 就是为 CLI 场景设计的
+  - CLI 不需要修改 CommitMessageService 的任何代码
+
+### 与 Phase 6（AI Code Review）的关系
+  - CLI 的 review 命令直接复用 CodeReviewService
+  - CodeReviewService::reviewDiff() 就是为 CLI 和测试设计的
+  - AI_CODE_REVIEW_SUGGESTIONS.txt 的建议 14 明确预留了 CLI 扩展空间
+
+### 与 Phase 8（多 Remote 管理）的关系
+  - 无直接关联
+  - 但可以后续扩展 `sakigit remote list/add/remove` CLI 子命令
+
+### 与 Phase 9（GitHub 登录与 Pull Request）的关系
+  - 可以后续扩展 `sakigit pr list/create/merge` CLI 子命令
+  - 当前 CLI 框架通过 CliCommand 抽象基类预留了扩展能力
+
+### 与 Phase 10（测试、打包、质量优化）的关系
+  - CLI 测试套件在 Phase 7 中建立，Phase 10 中完善
+  - CLI 二进制文件的打包和分发在 Phase 10 中处理
+
+
+------------------------------------------------------------------------------
+三、差异对比 —— 原计划与本建议
+------------------------------------------------------------------------------
+
+| 维度                     | 原计划                         | 本建议                          |
+|--------------------------|--------------------------------|---------------------------------|
+| CLI 文件数               | 8 个（4 对 .h/.cpp）           | 10 个（新增 CliCommand.h 基类、CliResult.h） |
+| 子命令模式               | 直接解析参数                   | Command 模式（可扩展）           |
+| 输出格式                 | 未明确                         | JSON（可扩展 text/short）        |
+| 退出码规范               | 仅提到"非零退出码处理"          | 0/1/2/3 四级 + --strict 选项    |
+| --stdin 支持             | 未提及                         | 新增（管道输入 diff）            |
+| --staged 行为            | 仅 review 支持 --staged        | commit-message 默认 staged/     |
+|                          |                                |  - review 通过 --staged 切换     |
+| Git Hook 模板            | 仅文字说明                     | 提供可执行的 Shell 模板文件      |
+| Hook 安装工具            | 未提及                         | 手动复制模板（未来实现自动安装）  |
+| AI 配置未设置时的行为     | 未明确                         | exitCode=3 + 明确错误提示        |
+| 环境变量支持              | 未提及                         | SAKIGIT_AI_* 环境变量支持       |
+| 构建方案                  | 单一可执行文件                 | 建议方案 A（两文件）/ 方案 B 可选 |
+| AIService.h 修改          | 计划修改                       | 建议不需要修改（现有接口已满足）   |
+| CommitMessageService.h    | 计划修改                       | 建议不需要修改（现有接口已满足）   |
+| CodeReviewService.h       | 计划修改                       | 建议不需要修改（现有接口已满足）   |
+| 错误输出格式              | 未明确                         | 统一格式 + stderr/stdout 分离   |
+| 测试节点                  | 6 个                          | 22 个（含新增）                  |
+
+
+------------------------------------------------------------------------------
+四、风险评估与缓解措施
+------------------------------------------------------------------------------
+
+### 4.1 AIService 同步调用阻塞
+风险：AI 网络请求在 CLI 模式下是同步阻塞的（使用 QEventLoop），
+      用户会感知到 10-30 秒的等待。
+缓解：
+  - stderr 输出进度信息，让用户知道程序在运行
+  - 设置合理的超时时间（SettingsService 中可配置）
+  - 未来可支持流式输出（streaming），逐步打印 AI 生成内容
+
+### 4.2 Qt 依赖体积
+风险：CLI 工具需要 Qt 运行时库（Qt6Core、Qt6Network），
+      可能影响在 CI 环境中的分发。
+缓解：
+  - 方案 A（独立 CLI 可执行文件）仅链接 Core + Network，不链接 Widgets
+  - 静态链接 Qt（Phase 10 处理）
+  - 提供 Docker 镜像（Phase 10 处理）
+
+### 4.3 Git Hook 兼容性
+风险：Windows 上的 Git Hook 脚本（Bash shell）需要 Git Bash 或 WSL。
+缓解：
+  - Hook 模板使用 POSIX sh 语法（兼容 Git Bash on Windows）
+  - 同时提供 PowerShell 版本的 Hook 模板（help/hooks/*.ps1）
+
+### 4.4 CI/CD 集成复杂度
+风险：不同 CI 平台的配置方式不同（GitHub Actions、GitLab CI、Jenkins）。
+缓解：
+  - CLI 设计保持通用，不绑定特定 CI 平台
+  - 提供各平台的集成示例（文档形式，不编码）
+
+
+------------------------------------------------------------------------------
+五、总结
+------------------------------------------------------------------------------
+
+本模块的核心复杂度在于：
+  1. CLI 框架设计（命令模式、参数解析、输出格式）
+  2. 与现有服务层的无缝对接（CommitMessageService、CodeReviewService）
+  3. Git Hook 集成（Shell 脚本模板、使用文档）
+  4. Headless 模式的 AppContext 初始化（不依赖 GUI）
+
+好消息是现有服务层（Phase 5/6）设计已经为 CLI 场景预留了接口，
+因此 CLI 模块的实现主要是"胶水代码"——将已有服务包装为命令行接口。
+
+建议的代码量估计：
+  - 新增文件：约 11 个（5 对 .h/.cpp + CliResult.h）
+  - 修改文件：1-2 个（CMakeLists.txt + 可能是 main.cpp）
+  - Hook 模板：3 个 Shell 脚本
+  - 测试文件：3 个
+  - 新增代码行数：约 1000-1500 行（含测试）
+  - 修改代码行数：约 20-50 行
+
+关键设计原则：
+  - Command 模式确保可扩展性（后续添加更多子命令）
+  - JSON 输出确保脚本友好（jq 可解析）
+  - 退出码 + stdout/stderr 分离确保 CI 集成顺畅
+  - 复用现有服务层，CLI 本身不包含业务逻辑
+  - 现有 3 个服务头文件（AIService / CommitMessageService / CodeReviewService）
+    经分析不需要修改，因为它们已经提供了 CLI 所需的公开接口
+
+================================================================================
+  文档结束
+================================================================================

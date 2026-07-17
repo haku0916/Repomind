@@ -18,19 +18,14 @@
 
 RepositorySidebar::RepositorySidebar(QWidget* parent)
     : QWidget(parent),
-    m_titleLabel(nullptr),
     m_emptyLabel(nullptr),
     m_filterEdit(nullptr),
     m_listView(nullptr),
-    m_openButton(nullptr),
-    m_cloneButton(nullptr),
-    m_refreshButton(nullptr),
     m_contextMenu(nullptr),
     m_openAction(nullptr),
     m_cloneAction(nullptr),
     m_refreshAction(nullptr),
     m_removeAction(nullptr),
-    m_favoriteAction(nullptr),
     m_proxyModel(new QSortFilterProxyModel(this)),
     m_emptyText(tr("No repositories")),
     m_busy(false)
@@ -179,15 +174,6 @@ void RepositorySidebar::showContextMenu(const QPoint& position)
     const bool hasRepository = m_contextProxyIndex.isValid();
 
     m_removeAction->setEnabled(hasRepository && !m_busy);
-    m_favoriteAction->setEnabled(hasRepository && !m_busy);
-
-    if (hasRepository) {
-        const QModelIndex sourceIndex = contextSourceIndex();
-        const bool favorite = sourceIndex.data(RepositoryListModel::FavoriteRole).toBool();
-        m_favoriteAction->setText(favorite ? tr("Unfavorite") : tr("Favorite"));
-    } else {
-        m_favoriteAction->setText(tr("Favorite"));
-    }
 
     m_contextMenu->exec(m_listView->viewport()->mapToGlobal(position));
 }
@@ -199,18 +185,6 @@ void RepositorySidebar::handleRemoveAction()
     if (sourceIndex.isValid()) {
         emit removeRepositoryRequested(sourceIndex);
     }
-}
-
-void RepositorySidebar::handleFavoriteAction()
-{
-    const QModelIndex sourceIndex = contextSourceIndex();
-
-    if (!sourceIndex.isValid()) {
-        return;
-    }
-
-    const bool favorite = sourceIndex.data(RepositoryListModel::FavoriteRole).toBool();
-    emit favoriteRepositoryRequested(sourceIndex, !favorite);
 }
 
 void RepositorySidebar::updateEmptyState()
@@ -225,45 +199,23 @@ void RepositorySidebar::updateEmptyState()
 void RepositorySidebar::setupUi()
 {
     setObjectName(QStringLiteral("RepositorySidebar"));
-    setMinimumWidth(220);
-    setMaximumWidth(380);
+    setMinimumWidth(180);
+    setMaximumWidth(300);
 
     m_proxyModel->setFilterCaseSensitivity(Qt::CaseInsensitive);
     m_proxyModel->setFilterRole(RepositoryListModel::DisplayNameRole);
-    m_proxyModel->setDynamicSortFilter(true);
+    // 不使用 dynamicSortFilter，避免 dataChanged 信号被代理模型的全量重排吞掉
 
     auto* rootLayout = new QVBoxLayout(this);
-    rootLayout->setContentsMargins(12, 12, 12, 12);
-    rootLayout->setSpacing(8);
+    rootLayout->setContentsMargins(8, 8, 8, 8);
+    rootLayout->setSpacing(6);
 
-    auto* headerLayout = new QHBoxLayout;
-    headerLayout->setContentsMargins(0, 0, 0, 0);
-    headerLayout->setSpacing(6);
-
-    m_titleLabel = new QLabel(tr("Repositories"), this);
-    m_titleLabel->setObjectName(QStringLiteral("repositorySidebarTitle"));
-
-    m_openButton = new QToolButton(this);
-    m_openButton->setToolTip(tr("Open repository"));
-    m_openButton->setIcon(style()->standardIcon(QStyle::SP_DirOpenIcon));
-
-    m_cloneButton = new QToolButton(this);
-    m_cloneButton->setToolTip(tr("Clone repository"));
-    m_cloneButton->setIcon(style()->standardIcon(QStyle::SP_DriveNetIcon));
-
-    m_refreshButton = new QToolButton(this);
-    m_refreshButton->setToolTip(tr("Refresh repositories"));
-    m_refreshButton->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
-
-    headerLayout->addWidget(m_titleLabel, 1);
-    headerLayout->addWidget(m_openButton);
-    headerLayout->addWidget(m_cloneButton);
-    headerLayout->addWidget(m_refreshButton);
-
+    // Filter input at top
     m_filterEdit = new QLineEdit(this);
     m_filterEdit->setClearButtonEnabled(true);
     m_filterEdit->setPlaceholderText(tr("Filter repositories"));
 
+    // Repository list view (main content)
     m_listView = new QListView(this);
     m_listView->setObjectName(QStringLiteral("repositorySidebarListView"));
     m_listView->setModel(m_proxyModel);
@@ -272,14 +224,38 @@ void RepositorySidebar::setupUi()
     m_listView->setEditTriggers(QListView::NoEditTriggers);
     m_listView->setSelectionMode(QListView::SingleSelection);
 
+    // Empty state label
     m_emptyLabel = new QLabel(m_emptyText, this);
     m_emptyLabel->setObjectName(QStringLiteral("repositorySidebarEmptyLabel"));
     m_emptyLabel->setAlignment(Qt::AlignCenter);
 
-    rootLayout->addLayout(headerLayout);
+    // Bottom button bar: Add + Clone
+    auto* bottomBar = new QHBoxLayout;
+    bottomBar->setContentsMargins(0, 0, 0, 0);
+    bottomBar->setSpacing(4);
+
+    auto* addButton = new QToolButton(this);
+    addButton->setToolTip(tr("Add local repository"));
+    addButton->setIcon(QIcon(QStringLiteral(":/icons/action_open.svg")));
+    addButton->setText(tr("Add"));
+    addButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    addButton->setObjectName(QStringLiteral("sidebarAddButton"));
+
+    auto* cloneButton = new QToolButton(this);
+    cloneButton->setToolTip(tr("Clone repository"));
+    cloneButton->setIcon(QIcon(QStringLiteral(":/icons/action_clone.svg")));
+    cloneButton->setText(tr("Clone"));
+    cloneButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    cloneButton->setObjectName(QStringLiteral("sidebarCloneButton"));
+
+    bottomBar->addWidget(addButton);
+    bottomBar->addWidget(cloneButton);
+    bottomBar->addStretch(1);
+
     rootLayout->addWidget(m_filterEdit);
     rootLayout->addWidget(m_listView, 1);
     rootLayout->addWidget(m_emptyLabel);
+    rootLayout->addLayout(bottomBar);
 }
 
 void RepositorySidebar::setupActions()
@@ -288,22 +264,27 @@ void RepositorySidebar::setupActions()
     m_cloneAction = new QAction(tr("Clone"), this);
     m_refreshAction = new QAction(tr("Refresh"), this);
     m_removeAction = new QAction(tr("Remove"), this);
-    m_favoriteAction = new QAction(tr("Favorite"), this);
 
     m_contextMenu = new QMenu(this);
     m_contextMenu->addAction(m_openAction);
     m_contextMenu->addAction(m_cloneAction);
     m_contextMenu->addAction(m_refreshAction);
     m_contextMenu->addSeparator();
-    m_contextMenu->addAction(m_favoriteAction);
     m_contextMenu->addAction(m_removeAction);
 
-    connect(m_openButton, &QToolButton::clicked,
-            this, &RepositorySidebar::openRepositoryRequested);
-    connect(m_cloneButton, &QToolButton::clicked,
-            this, &RepositorySidebar::cloneRepositoryRequested);
-    connect(m_refreshButton, &QToolButton::clicked,
-            this, &RepositorySidebar::refreshRequested);
+    // Bottom bar buttons: Add → open, Clone → clone
+    // The buttons are accessed by object name since they're local to setupUi
+    QToolButton* addBtn = findChild<QToolButton*>(QStringLiteral("sidebarAddButton"));
+    QToolButton* cloneBtn = findChild<QToolButton*>(QStringLiteral("sidebarCloneButton"));
+
+    if (addBtn) {
+        connect(addBtn, &QToolButton::clicked,
+                this, &RepositorySidebar::openRepositoryRequested);
+    }
+    if (cloneBtn) {
+        connect(cloneBtn, &QToolButton::clicked,
+                this, &RepositorySidebar::cloneRepositoryRequested);
+    }
 
     connect(m_openAction, &QAction::triggered,
             this, &RepositorySidebar::openRepositoryRequested);
@@ -313,8 +294,6 @@ void RepositorySidebar::setupActions()
             this, &RepositorySidebar::refreshRequested);
     connect(m_removeAction, &QAction::triggered,
             this, &RepositorySidebar::handleRemoveAction);
-    connect(m_favoriteAction, &QAction::triggered,
-            this, &RepositorySidebar::handleFavoriteAction);
 
     connect(m_filterEdit, &QLineEdit::textChanged,
             this, &RepositorySidebar::handleFilterTextChanged);
@@ -358,14 +337,15 @@ QModelIndex RepositorySidebar::contextSourceIndex() const
 
 void RepositorySidebar::updateBusyState()
 {
-    m_openButton->setEnabled(!m_busy);
-    m_cloneButton->setEnabled(!m_busy);
-    m_refreshButton->setEnabled(!m_busy);
     m_filterEdit->setEnabled(!m_busy);
 
     m_openAction->setEnabled(!m_busy);
     m_cloneAction->setEnabled(!m_busy);
     m_refreshAction->setEnabled(!m_busy);
     m_removeAction->setEnabled(!m_busy);
-    m_favoriteAction->setEnabled(!m_busy);
+
+    QToolButton* addBtn = findChild<QToolButton*>(QStringLiteral("sidebarAddButton"));
+    QToolButton* cloneBtn = findChild<QToolButton*>(QStringLiteral("sidebarCloneButton"));
+    if (addBtn) addBtn->setEnabled(!m_busy);
+    if (cloneBtn) cloneBtn->setEnabled(!m_busy);
 }

@@ -12,6 +12,7 @@ class QToolButton;
 class CommitPanel;
 class ConflictResolver;
 class DiffViewer;
+class ReviewPanel;
 class QSplitter;
 class QStackedWidget;
 
@@ -34,9 +35,10 @@ public:
     // 设置 diff 数据源
     void setDiffModel(QAbstractItemModel* model);
 
-    // 返回 DiffViewer、ConflictResolver 和 CommitPanel（供外部访问）
+    // 返回 DiffViewer、ConflictResolver、ReviewPanel 和 CommitPanel（供外部访问）
     DiffViewer* diffViewer() const;
     ConflictResolver* conflictResolver() const;
+    ReviewPanel* reviewPanel() const;
     CommitPanel* commitPanel() const;
 
     // 返回文件列表视图
@@ -48,6 +50,9 @@ public:
     // 切换回普通 diff 查看模式
     void showDiffView();
 
+    // 切换到 Code Review 面板（Phase 6）
+    void showReviewPanel();
+
 signals:
     // 文件变更列表项被激活（点击/回车）；staged 标识来自暂存区还是未暂存区
     void fileActivated(const QModelIndex& index, bool staged);
@@ -57,6 +62,15 @@ signals:
 
     // 请求取消暂存指定文件
     void unstageRequested(const QModelIndex& index);
+
+    // 请求丢弃指定文件的更改
+    void discardRequested(const QModelIndex& index);
+
+    // 请求将指定文件添加到 .gitignore
+    void ignoreRequested(const QModelIndex& index);
+
+    // 请求重命名指定文件
+    void renameRequested(const QModelIndex& index);
 
     // 请求暂存全部文件
     void stageAllRequested();
@@ -83,6 +97,7 @@ private:
     QStackedWidget* m_rightPanelStack;
     DiffViewer* m_diffViewer;
     ConflictResolver* m_conflictResolver;
+    ReviewPanel* m_reviewPanel;
     CommitPanel* m_commitPanel;
 };
 

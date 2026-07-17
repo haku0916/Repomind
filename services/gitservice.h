@@ -8,7 +8,9 @@
 #include "domain/filechange.h"
 #include "domain/GitOperationResult.h"
 #include "domain/repository.h"
+#include "domain/Remote.h"
 #include "domain/Stash.h"
+#include "domain/Tag.h"
 #include "infrastructure/gitcommandexecutor.h"
 #include "infrastructure/result.h"
 
@@ -49,7 +51,8 @@ public:
                             bool staged = false) const;
 
     Result<QString> rawCommitDiff(const QString& repositoryPath,
-                                  const QString& commitHash) const;
+                                  const QString& commitHash,
+                                  const QString& filePath = QString()) const;
 
     // 读取指定文件或整个仓库的结构化 diff 对象
     Result<Diff> diff(const QString& repositoryPath,
@@ -59,6 +62,20 @@ public:
     // 读取提交历史列表
     Result<QList<Commit>> commitHistory(const QString& repositoryPath,
                                         int maxCount = 100) const;
+
+    // 读取全部分支的拓扑顺序提交列表（用于提交树形图）
+    Result<QList<Commit>> commitGraph(const QString& repositoryPath,
+                                      int maxCount = 500) const;
+
+    // 读取所有 tag 列表
+    Result<QList<Tag>> tags(const QString& repositoryPath) const;
+
+    // 读取当前 HEAD 指向的提交哈希
+    Result<QString> currentHEAD(const QString& repositoryPath) const;
+
+    Result<void> reset(const QString& repoPath, const QString& hash, const QString& mode = QStringLiteral("soft")) const;
+    Result<void> cherryPick(const QString& repoPath, const QString& hash) const;
+    Result<void> checkoutCommit(const QString& repoPath, const QString& hash) const;
 
     // 读取本地分支和远程分支列表
     Result<QList<Branch>> branches(const QString& repositoryPath) const;
@@ -74,6 +91,19 @@ public:
     Result<void> unstageFile(const QString& repositoryPath,
                              const QString& filePath) const;
 
+    // 丢弃工作区文件的未暂存更改（git restore <file>）
+    Result<void> restoreFile(const QString& repositoryPath,
+                             const QString& filePath) const;
+
+    // 重命名/移动已跟踪文件（git mv <oldPath> <newPath>）
+    Result<void> renameFile(const QString& repositoryPath,
+                            const QString& oldPath,
+                            const QString& newPath) const;
+
+    // 将文件模式追加到仓库根目录的 .gitignore 文件中
+    Result<void> addToGitignore(const QString& repositoryPath,
+                                const QString& pattern) const;
+
     // 创建一次提交
     Result<void> commit(const QString& repositoryPath,
                         const QString& message) const;
@@ -83,7 +113,10 @@ public:
                        const QString& remoteName = QStringLiteral("origin")) const;
 
     // 拉取当前分支的远程更新
-    Result<void> pull(const QString& repositoryPath) const;
+    // useRebase=true 时使用 git pull --rebase（推荐，避免多余的 merge commit）
+    Result<void> pull(const QString& repositoryPath,
+                     const QString& remoteName = QString(),
+                     bool useRebase = true) const;
 
     // 推送当前分支或指定分支到远程仓库
     Result<void> push(const QString& repositoryPath,
@@ -107,6 +140,11 @@ public:
     // 在指定仓库中创建新分支
     Result<void> createBranch(const QString& repoPath,
                               const QString& branchName) const;
+
+    // 在指定提交处创建分支
+    Result<void> createBranchAt(const QString& repoPath,
+                                const QString& branchName,
+                                const QString& commitHash) const;
 
     // 切换到指定分支
     Result<void> checkoutBranch(const QString& repoPath,
@@ -199,6 +237,30 @@ public:
     Result<void> removeRemote(const QString& repoPath,
                               const QString& name) const;
 
+    // 获取 remote 详细信息列表（名称、fetch URL、push URL）
+    Result<std::vector<Remote>> remoteDetails(const QString& repoPath) const;
+
+    // 重命名 remote
+    Result<void> renameRemote(const QString& repoPath,
+                              const QString& oldName,
+                              const QString& newName) const;
+
+    // 修改 remote URL
+    Result<void> setRemoteUrl(const QString& repoPath,
+                              const QString& name,
+                              const QString& url) const;
+
+    // 读取 Git 配置值（默认读取全局配置）
+    Result<QString> readConfig(const QString& key,
+                               const QString& repoPath = QString(),
+                               bool global = true) const;
+
+    // 写入 Git 配置值（默认写入全局配置）
+    Result<void> writeConfig(const QString& key,
+                             const QString& value,
+                             const QString& repoPath = QString(),
+                             bool global = true) const;
+
     // --- Stash 管理 ---
 
     // 列出指定仓库的所有 stash
@@ -215,6 +277,18 @@ public:
 
     // 显示指定索引的 stash diff
     Result<Diff> showStashDiff(const QString& repoPath, int index) const;
+
+    // --- AI Commit Message（Phase 5） ---
+
+    // 获取暂存区原始 diff（等价于 rawDiff(repoPath, QString(), true)）
+    Result<QString> stagedDiffRaw(const QString& repoPath) const;
+
+    // 返回底层 GitCommandExecutor 引用（供 TerminalService 执行用户命令）
+    GitCommandExecutor& executor() { return m_executor; }
+    const GitCommandExecutor& executor() const { return m_executor; }
+
+    // 代理注册命令日志回调到 GitCommandExecutor
+    void setCommandLogCallback(CommandLogCallback callback);
 
 private:
     // 底层 Git 命令执行器

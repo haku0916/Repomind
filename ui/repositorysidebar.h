@@ -80,9 +80,6 @@ signals:
     // 请求移除指定仓库
     void removeRepositoryRequested(const QModelIndex& sourceIndex);
 
-    // 请求收藏或取消收藏指定仓库
-    void favoriteRepositoryRequested(const QModelIndex& sourceIndex, bool favorite);
-
     // 过滤关键字发生变化
     void filterTextChanged(const QString& text);
 
@@ -101,9 +98,6 @@ private slots:
 
     // 处理移除仓库动作
     void handleRemoveAction();
-
-    // 处理收藏仓库动作
-    void handleFavoriteAction();
 
     // 更新空状态提示
     void updateEmptyState();
@@ -128,9 +122,6 @@ private:
     void updateBusyState();
 
 private:
-    // 标题标签
-    QLabel* m_titleLabel;
-
     // 空列表提示标签
     QLabel* m_emptyLabel;
 
@@ -139,15 +130,6 @@ private:
 
     // 仓库列表视图
     QListView* m_listView;
-
-    // 打开仓库按钮
-    QToolButton* m_openButton;
-
-    // 克隆仓库按钮
-    QToolButton* m_cloneButton;
-
-    // 刷新按钮
-    QToolButton* m_refreshButton;
 
     // 右键菜单
     QMenu* m_contextMenu;
@@ -163,9 +145,6 @@ private:
 
     // 移除仓库动作
     QAction* m_removeAction;
-
-    // 收藏仓库动作
-    QAction* m_favoriteAction;
 
     // 仓库过滤代理模型
     QSortFilterProxyModel* m_proxyModel;

@@ -49,15 +49,15 @@ void ToastManager::show(const QString& message, const QString& styleClass, int t
     QString style;
     if (styleClass == QStringLiteral("error")) {
         style = QStringLiteral(
-            "QLabel { background-color: #F8CECC; color: #B85450; border: 1px solid #B85450; "
+            "QLabel { background-color: #3D1F1F; color: #F47067; border: 1px solid #F47067; "
             "border-radius: 6px; padding: 10px 18px; font-size: 13px; }");
     } else if (styleClass == QStringLiteral("success")) {
         style = QStringLiteral(
-            "QLabel { background-color: #D5E8D4; color: #3C763D; border: 1px solid #82B366; "
+            "QLabel { background-color: #1F3D1F; color: #57AB5A; border: 1px solid #2DA44E; "
             "border-radius: 6px; padding: 10px 18px; font-size: 13px; }");
     } else {
         style = QStringLiteral(
-            "QLabel { background-color: #DAE8FC; color: #31708F; border: 1px solid #6C8EBF; "
+            "QLabel { background-color: #1F2E3D; color: #79C0FF; border: 1px solid #539BF5; "
             "border-radius: 6px; padding: 10px 18px; font-size: 13px; }");
     }
     m_label->setStyleSheet(style);

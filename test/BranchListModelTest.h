@@ -69,9 +69,6 @@ public:
     // 检查 indexOfPath / containsPath / indexForPath / repositoryForPath
     bool repositoryListModelPathLookup(QString* errorMessage = nullptr) const;
 
-    // 检查 setFavorite
-    bool repositoryListModelSetFavorite(QString* errorMessage = nullptr) const;
-
     // 检查 repositories() getter
     bool repositoryListModelRepositoriesGetter(QString* errorMessage = nullptr) const;
 

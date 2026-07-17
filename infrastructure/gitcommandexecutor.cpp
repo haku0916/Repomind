@@ -29,6 +29,10 @@ QProcessEnvironment utf8ProcessEnvironment()
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     environment.insert(QStringLiteral("LANG"), QStringLiteral("C.UTF-8"));
     environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C.UTF-8"));
+    // 禁止 Git 通过终端交互式询问用户名/密码。
+    // QProcess 没有分配终端，如果 Git 尝试交互式提示会导致进程挂起直到超时（默认 30s）。
+    // 设置此变量后，Git 会立即失败并返回错误，而不是阻塞。
+    environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
     return environment;
 }
 
@@ -60,7 +64,7 @@ Error gitCommandError(const GitCommandExecutor::CommandResult& result,
 
 GitCommandExecutor::GitCommandExecutor()
     : m_gitExecutablePath(QStringLiteral("git")),
-    m_timeoutMs(30000)
+    m_timeoutMs(120000)
 {
 }
 
@@ -155,6 +159,41 @@ Result<GitCommandExecutor::CommandResult> GitCommandExecutor::run(
     return Result<CommandResult>::success(commandResult);
 }
 
+void GitCommandExecutor::setCommandLogCallback(CommandLogCallback callback)
+{
+    m_commandLogCallback = std::move(callback);
+}
+
+void GitCommandExecutor::setSilentMode(bool silent)
+{
+    m_silentMode = silent;
+}
+
+bool GitCommandExecutor::isSilentMode() const
+{
+    return m_silentMode;
+}
+
+namespace {
+void invokeCommandLog(const CommandLogCallback& callback,
+                      const QStringList& arguments,
+                      const QString& repositoryPath,
+                      const GitCommandExecutor::CommandResult& result,
+                      bool silent)
+{
+    if (!callback || silent)
+        return;
+    const QString cmdLine = QStringLiteral("git ") + arguments.join(QLatin1Char(' '));
+    const int exitCode = result.exitCode;
+    const QString output = result.standardOutput.isEmpty()
+        ? result.standardError
+        : (result.standardError.isEmpty()
+            ? result.standardOutput
+            : result.standardOutput + QLatin1Char('\n') + result.standardError);
+    callback(cmdLine, repositoryPath, exitCode, output);
+}
+} // anonymous namespace
+
 // --- 私有辅助方法：消除每个方法中 run → check failure → check exit code 的样板 ---
 
 Result<QString> GitCommandExecutor::executeAndCheck(
@@ -163,6 +202,8 @@ Result<QString> GitCommandExecutor::executeAndCheck(
     const QString& operationName) const
 {
     const Result<CommandResult> result = run(arguments, repositoryPath);
+    if (!result.isFailure())
+        invokeCommandLog(m_commandLogCallback, arguments, repositoryPath, result.value(), m_silentMode);
 
     if (result.isFailure()) {
         return Result<QString>::failure(result.error());
@@ -182,6 +223,8 @@ Result<void> GitCommandExecutor::executeAndCheckVoid(
     const QString& operationName) const
 {
     const Result<CommandResult> result = run(arguments, repositoryPath);
+    if (!result.isFailure())
+        invokeCommandLog(m_commandLogCallback, arguments, repositoryPath, result.value(), m_silentMode);
 
     if (result.isFailure()) {
         return Result<void>::failure(result.error());
@@ -278,7 +321,8 @@ Result<QString> GitCommandExecutor::diff(const QString& repositoryPath,
 }
 
 Result<QString> GitCommandExecutor::commitDiff(const QString& repositoryPath,
-                                               const QString& commitHash) const
+                                               const QString& commitHash,
+                                               const QString& filePath) const
 {
     const QString cleanHash = commitHash.trimmed();
     if (cleanHash.isEmpty()) {
@@ -288,10 +332,10 @@ Result<QString> GitCommandExecutor::commitDiff(const QString& repositoryPath,
                                   cleanWorkingDirectory(repositoryPath)));
     }
 
-    const QStringList arguments =
-        QStringList() << QStringLiteral("show")
-                      << QStringLiteral("--format=")
-                      << cleanHash;
+    QStringList arguments = QStringList()
+        << QStringLiteral("show") << QStringLiteral("--format=") << cleanHash;
+    if (!filePath.trimmed().isEmpty())
+        arguments << QStringLiteral("--") << filePath.trimmed();
     const Result<QString> result = executeAndCheck(
         arguments, repositoryPath, QStringLiteral("commitDiff"));
     if (result.isFailure())
@@ -350,6 +394,40 @@ Result<void> GitCommandExecutor::unstageFile(const QString& repositoryPath,
     if (result.isFailure())
         return Result<void>::failure(
             result.error().withContextValue(QStringLiteral("filePath"), filePath));
+    return Result<void>::success();
+}
+
+Result<void> GitCommandExecutor::restoreFile(const QString& repositoryPath,
+                                            const QString& filePath) const
+{
+    const QStringList arguments =
+        QStringList() << QStringLiteral("restore") << QStringLiteral("--") << filePath;
+    const Result<void> result = executeAndCheckVoid(
+        arguments, repositoryPath, QStringLiteral("restoreFile"));
+    if (result.isFailure())
+        return Result<void>::failure(
+            result.error().withContextValue(QStringLiteral("filePath"), filePath));
+    return Result<void>::success();
+}
+
+Result<void> GitCommandExecutor::mvFile(const QString& repositoryPath,
+                                        const QString& oldPath,
+                                        const QString& newPath) const
+{
+    const QString cleanOld = oldPath.trimmed();
+    const QString cleanNew = newPath.trimmed();
+    if (cleanOld.isEmpty() || cleanNew.isEmpty()) {
+        return Result<void>::failure(
+            Error::invalidArgument(QStringLiteral("Source and destination paths cannot be empty.")));
+    }
+    const QStringList arguments =
+        QStringList() << QStringLiteral("mv") << cleanOld << cleanNew;
+    const Result<void> result = executeAndCheckVoid(
+        arguments, repositoryPath, QStringLiteral("mvFile"));
+    if (result.isFailure())
+        return Result<void>::failure(
+            result.error().withContextValue(QStringLiteral("oldPath"), cleanOld)
+                .withContextValue(QStringLiteral("newPath"), cleanNew));
     return Result<void>::success();
 }
 
@@ -430,4 +508,122 @@ Result<QString> GitCommandExecutor::stashDiff(const QString& repositoryPath, int
         return Result<QString>::failure(
             result.error().withContextValue(QStringLiteral("stashIndex"), QString::number(index)));
     return result;
+}
+
+Result<QString> GitCommandExecutor::remoteVerbose(const QString& repositoryPath) const
+{
+    const QStringList arguments =
+        QStringList() << QStringLiteral("remote") << QStringLiteral("-v");
+    const Result<CommandResult> result = run(arguments, repositoryPath);
+
+    if (result.isFailure()) {
+        return Result<QString>::failure(result.error());
+    }
+
+    if (!result.value().isSuccess()) {
+        return Result<QString>::failure(
+            gitCommandError(result.value(),
+                            QStringLiteral("remoteVerbose"),
+                            repositoryPath,
+                            arguments));
+    }
+
+    return Result<QString>::success(result.value().standardOutput);
+}
+
+Result<void> GitCommandExecutor::remoteRename(const QString& repositoryPath,
+                                              const QString& oldName,
+                                              const QString& newName) const
+{
+    const QStringList arguments =
+        QStringList() << QStringLiteral("remote") << QStringLiteral("rename")
+                      << oldName.trimmed() << newName.trimmed();
+    const Result<CommandResult> result = run(arguments, repositoryPath);
+
+    if (result.isFailure()) {
+        return Result<void>::failure(result.error());
+    }
+
+    if (!result.value().isSuccess()) {
+        return Result<void>::failure(
+            gitCommandError(result.value(),
+                            QStringLiteral("remoteRename"),
+                            repositoryPath,
+                            arguments)
+                .withContextValue(QStringLiteral("oldName"), oldName.trimmed())
+                .withContextValue(QStringLiteral("newName"), newName.trimmed()));
+    }
+
+    return Result<void>::success();
+}
+
+Result<void> GitCommandExecutor::remoteSetUrl(const QString& repositoryPath,
+                                              const QString& name,
+                                              const QString& url) const
+{
+    const QStringList arguments =
+        QStringList() << QStringLiteral("remote") << QStringLiteral("set-url")
+                      << name.trimmed() << url.trimmed();
+    const Result<CommandResult> result = run(arguments, repositoryPath);
+
+    if (result.isFailure()) {
+        return Result<void>::failure(result.error());
+    }
+
+    if (!result.value().isSuccess()) {
+        return Result<void>::failure(
+            gitCommandError(result.value(),
+                            QStringLiteral("remoteSetUrl"),
+                            repositoryPath,
+                            arguments)
+                .withContextValue(QStringLiteral("remoteName"), name.trimmed()));
+    }
+
+    return Result<void>::success();
+}
+
+Result<QString> GitCommandExecutor::readConfig(const QString& key,
+                                                const QString& workingDirectory,
+                                                bool global) const
+{
+    const QString cleanKey = key.trimmed();
+    if (cleanKey.isEmpty()) {
+        return Result<QString>::failure(
+            Error::invalidArgument(QStringLiteral("Config key cannot be empty.")));
+    }
+
+    QStringList arguments;
+    arguments << QStringLiteral("config");
+    if (global) {
+        arguments << QStringLiteral("--global");
+    }
+    arguments << cleanKey;
+
+    const Result<QString> result = executeAndCheck(
+        arguments, workingDirectory, QStringLiteral("readConfig"));
+    if (result.isFailure())
+        return Result<QString>::failure(
+            result.error().withContextValue(QStringLiteral("configKey"), cleanKey));
+    return Result<QString>::success(result.value().trimmed());
+}
+
+Result<void> GitCommandExecutor::writeConfig(const QString& key,
+                                              const QString& value,
+                                              const QString& workingDirectory,
+                                              bool global) const
+{
+    const QString cleanKey = key.trimmed();
+    if (cleanKey.isEmpty()) {
+        return Result<void>::failure(
+            Error::invalidArgument(QStringLiteral("Config key cannot be empty.")));
+    }
+
+    QStringList arguments;
+    arguments << QStringLiteral("config");
+    if (global) {
+        arguments << QStringLiteral("--global");
+    }
+    arguments << cleanKey << value;
+
+    return executeAndCheckVoid(arguments, workingDirectory, QStringLiteral("writeConfig"));
 }

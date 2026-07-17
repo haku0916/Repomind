@@ -34,7 +34,6 @@ public:
         StateRole,           // 仓库状态枚举值 (int)
         StateTextRole,       // 仓库状态文本
         LastOpenedAtRole,    // 最近打开时间 (QDateTime)
-        FavoriteRole,        // 是否收藏 (bool)
         ValidRole,           // 是否为可用仓库 (bool)
         MissingRole,         // 是否路径缺失 (bool)
         HasRemoteRole        // 是否配置远程仓库 (bool)
@@ -83,8 +82,6 @@ public:
     bool upsertRepository(const Repository& repository);   // 新增或更新，更新返回 true
 
     bool removeRepositoryAt(int row); // 按行号移除
-
-    bool setFavorite(const QString& localPath, bool favorite); // 设置收藏状态
 
 signals:
     void repositoriesChanged();                              // 列表结构或内容变化
