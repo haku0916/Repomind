@@ -153,8 +153,10 @@ pipeline {
                         @echo ============================================
 
                         set PATH=%QT_BASE%\\bin;%MINGW_BASE%\\bin;%PATH%
-                        dir /s /b %BUILD_DIR%\\*.exe
-                        %WORKSPACE%\\%BUILD_DIR%\\SakiGit.exe --run-all-tests
+
+                        REM 将 exe 复制到源码根目录，确保 resources/ 等资源可访问
+                        copy %BUILD_DIR%\\SakiGit.exe .\\
+                        SakiGit.exe --run-all-tests
                     """
                 }
             }
