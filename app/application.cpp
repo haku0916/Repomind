@@ -336,6 +336,10 @@ void Application::initializeMainWindow()
     if (m_appContext && m_appContext->settingsService()) {
         m_mainWindow->setSettingsService(m_appContext->settingsService());
     }
+    // Pass GitService to MainWindow for settings page git config read/write
+    if (m_appContext && m_appContext->gitService()) {
+        m_mainWindow->setGitService(m_appContext->gitService());
+    }
 
     bindMainWindowModels();
     connectMainWindowSignals();
@@ -431,6 +435,30 @@ void Application::connectMainWindowSignals()
         m_appContext->repositoryController()->cloneRepository(dialog.url(), dialog.targetPath());
     });
 
+    // ---- Init Repository ----
+    QObject::connect(window, &MainWindow::initRepositoryRequested, window, [this]() {
+        SettingsService* settings = m_appContext ? m_appContext->settingsService() : nullptr;
+        const QString startPath = settings && !settings->lastOpenedRepositoryPath().isEmpty()
+                                      ? settings->lastOpenedRepositoryPath()
+                                      : QDir::homePath();
+
+        const QString path = QFileDialog::getExistingDirectory(
+            m_mainWindow.get(),
+            QStringLiteral("Select Directory to Initialize"),
+            startPath);
+
+        if (path.isEmpty()) {
+            return;
+        }
+
+        if (settings) {
+            settings->setLastOpenedRepositoryPath(path);
+        }
+
+        showInfo(QStringLiteral("Initializing repository..."));
+        m_appContext->repositoryController()->initRepository(path);
+    });
+
     // ---- 偏好设置 → 切换到内嵌设置页面 ----
     QObject::connect(window, &MainWindow::preferencesRequested, window, [this]() {
         m_mainWindow->setCurrentPage(MainWindow::SettingsPageIdx);
@@ -469,7 +497,9 @@ void Application::connectMainWindowSignals()
         }
 
         showInfo(QStringLiteral("Pushing..."));
-        m_appContext->syncController()->push(currentRepositoryPath());
+        // 传入当前分支名，确保首次推送时 --set-upstream 能正常工作
+        const QString branchName = currentBranchNameForPath(currentRepositoryPath());
+        m_appContext->syncController()->push(currentRepositoryPath(), QString(), branchName);
     });
 
     QObject::connect(window, &MainWindow::repositoryActivated, window, [this](const QModelIndex& index) {
@@ -1236,12 +1266,17 @@ void Application::connectControllerSignals()
         activateRepository(repository);
     });
 
+    QObject::connect(m_appContext->repositoryController(), &RepositoryController::repositoryInitialized,
+                     window, [this](const Repository& repository) {
+        activateRepository(repository);
+    });
+
     QObject::connect(m_appContext->mainController(), &MainController::globalError,
                      window, [this](const QString& title, const QString& message) {
         showError(title, message);
     });
 
-    // PullRequest 和 Auth 控制器的错误信号（MainController 不管理它们）
+    // PullRequest、Auth、Remote 控制器的错误信号（MainController 不管理它们）
     if (m_appContext->pullRequestController()) {
         QObject::connect(m_appContext->pullRequestController(),
                          &PullRequestController::errorOccurred,
@@ -1252,6 +1287,13 @@ void Application::connectControllerSignals()
     if (m_appContext->authController()) {
         QObject::connect(m_appContext->authController(),
                          &AuthController::errorOccurred,
+                         window, [this](const QString& op, const QString& msg) {
+            showError(op, msg);
+        });
+    }
+    if (m_appContext->remoteController()) {
+        QObject::connect(m_appContext->remoteController(),
+                         &RemoteController::errorOccurred,
                          window, [this](const QString& op, const QString& msg) {
             showError(op, msg);
         });
@@ -1375,6 +1417,7 @@ void Application::connectControllerSignals()
                      window, [this](bool success, const QString& errorMessage) {
         if (success) {
             showInfo(QStringLiteral("Push completed."));
+            m_appContext->mainController()->refreshAll();
         } else {
             showError(QStringLiteral("Push"), errorMessage);
         }
@@ -1561,11 +1604,9 @@ void Application::refreshCurrentRepositoryHeader()
         return;
     }
 
-    // 仅在当前分支为空时回退到同步查询
-    if (repository.currentBranch().isEmpty()) {
-        repository.setCurrentBranch(
-            currentBranchNameForPath(repository.localPath(), repository.currentBranch()));
-    }
+    // 每次刷新时都从 git 读取最新的分支名
+    repository.setCurrentBranch(
+        currentBranchNameForPath(repository.localPath(), repository.currentBranch()));
 
     // 优化: 纯文件系统检查，不调用 git 子进程
     QString stateHint;
