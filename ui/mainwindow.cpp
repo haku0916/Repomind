@@ -7,6 +7,7 @@
 #include "repositorysidebar.h"
 #include "PullRequestsPage.h"
 #include "StashPage.h"
+#include "services/gitservice.h"
 #include "services/settingsservice.h"
 #include "TerminalWidget.h"
 
@@ -83,6 +84,7 @@ MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent),
     m_openRepositoryAction(nullptr),
     m_cloneRepositoryAction(nullptr),
+    m_initRepositoryAction(nullptr),
     m_refreshAction(nullptr),
     m_fetchAction(nullptr),
     m_pullAction(nullptr),
@@ -110,7 +112,8 @@ MainWindow::MainWindow(QWidget* parent)
     m_commitMessageEdit(nullptr),
     m_commitButton(nullptr),
     m_busy(false),
-    m_settingsService(nullptr)
+    m_settingsService(nullptr),
+    m_gitService(nullptr)
 {
     setupUi();
 }
@@ -240,6 +243,11 @@ HistoryPage* MainWindow::historyPage() const
 void MainWindow::setCurrentRepository(const QString& name, const QString& path,
                                        const QString& branch, const QString& stateHint)
 {
+    // 切换到不同仓库时清空已选远程（上一个仓库的远程名未必存在于新仓库）
+    if (m_currentRepositoryPath != path.trimmed()) {
+        m_selectedRemote.clear();
+    }
+
     m_currentRepositoryName = name.trimmed();
     m_currentRepositoryPath = path.trimmed();
     m_currentRepositoryBranch = branch.trimmed();
@@ -333,6 +341,11 @@ void MainWindow::clearLoggedInUser()
     m_loginStatusLabel->setVisible(false);
 }
 
+void MainWindow::setGitService(GitService* gitService)
+{
+    m_gitService = gitService;
+}
+
 void MainWindow::setSettingsService(SettingsService* settings)
 {
     m_settingsService = settings;
@@ -416,7 +429,10 @@ void MainWindow::setupActions()
     connect(m_refreshAction, &QAction::triggered,
             this, &MainWindow::refreshRequested);
     connect(m_fetchAction, &QAction::triggered,
-            this, &MainWindow::fetchRequested);
+            this, [this]() {
+        // 携带顶栏下拉框当前选中的远程；为空时由 git 选择默认远程
+        emit fetchRequested(m_selectedRemote);
+    });
     connect(m_pullAction, &QAction::triggered,
             this, &MainWindow::pullRequested);
     connect(m_pushAction, &QAction::triggered,
@@ -426,9 +442,16 @@ void MainWindow::setupActions()
     connect(m_loginAction, &QAction::triggered,
             this, &MainWindow::loginRequested);
 
+    m_initRepositoryAction = new QAction(
+        QIcon(QStringLiteral(":/icons/action_init.svg")), tr("Init"), this);
+
+    connect(m_initRepositoryAction, &QAction::triggered,
+            this, &MainWindow::initRepositoryRequested);
+
     QMenu* fileMenu = menuBar()->addMenu(tr("File"));
     fileMenu->addAction(m_openRepositoryAction);
     fileMenu->addAction(m_cloneRepositoryAction);
+    fileMenu->addAction(m_initRepositoryAction);
     fileMenu->addSeparator();
     fileMenu->addAction(m_preferencesAction);
 
@@ -475,6 +498,13 @@ void MainWindow::setupCentralArea()
 
     connect(repoMenu, &QMenu::aboutToShow, this, [this, repoMenu]() {
         repoMenu->clear();
+
+        // 静态操作：Open / Clone / Init（始终可见，不需要已有仓库）
+        repoMenu->addAction(m_openRepositoryAction);
+        repoMenu->addAction(m_cloneRepositoryAction);
+        repoMenu->addAction(m_initRepositoryAction);
+        repoMenu->addSeparator();
+
         QAbstractItemModel* repoModel = m_repositorySidebar
             ? m_repositorySidebar->repositoryModel() : nullptr;
         const int rowCount = repoModel ? repoModel->rowCount() : 0;
@@ -763,10 +793,13 @@ void MainWindow::setupCentralArea()
         containerAction->setDefaultWidget(container);
         remoteMenu->addAction(containerAction);
 
-        // Left-click → switch current remote (update button text)
-        connect(remoteList, &QListView::clicked, this, [remoteBtn](const QModelIndex& idx) {
+        // Left-click → switch current remote (update button text + record selection)
+        connect(remoteList, &QListView::clicked, this, [this, remoteBtn](const QModelIndex& idx) {
             const QString name = idx.data(Qt::DisplayRole).toString();
-            if (!name.isEmpty()) remoteBtn->setText(tr("Remote\n%1").arg(name));
+            if (!name.isEmpty()) {
+                m_selectedRemote = name;
+                remoteBtn->setText(tr("Remote\n%1").arg(name));
+            }
         });
 
         // Right-click context menu: Rename, Change URL, Remove
@@ -839,13 +872,17 @@ void MainWindow::setupCentralArea()
     // Update remote button text on open (default if none selected)
     connect(remoteMenu, &QMenu::aboutToShow, this, [this, remoteBtn]() {
         if (!m_remoteModel || m_remoteModel->rowCount() == 0) {
+            m_selectedRemote.clear();
             remoteBtn->setText(tr("Remote\nremote"));
             return;
         }
         // Only set default if button still shows placeholder
         if (remoteBtn->text() == tr("Remote\nremote")) {
             const QString first = m_remoteModel->data(m_remoteModel->index(0, 0), Qt::DisplayRole).toString();
-            if (!first.isEmpty()) remoteBtn->setText(tr("Remote\n%1").arg(first));
+            if (!first.isEmpty()) {
+                m_selectedRemote = first;
+                remoteBtn->setText(tr("Remote\n%1").arg(first));
+            }
         }
     });
 
@@ -1023,6 +1060,8 @@ QWidget* MainWindow::createRepositorySidebar()
             m_openRepositoryAction, &QAction::trigger);
     connect(m_repositorySidebar, &RepositorySidebar::cloneRepositoryRequested,
             m_cloneRepositoryAction, &QAction::trigger);
+    connect(m_repositorySidebar, &RepositorySidebar::initRepositoryRequested,
+            m_initRepositoryAction, &QAction::trigger);
     connect(m_repositorySidebar, &RepositorySidebar::refreshRequested,
             m_refreshAction, &QAction::trigger);
     connect(m_repositorySidebar, &RepositorySidebar::repositoryActivated,
@@ -1134,11 +1173,16 @@ QWidget* MainWindow::createSettingsPage()
     saveBtn->setObjectName(QStringLiteral("settingsSaveButton"));
     layout->addWidget(saveBtn);
 
-    // Connect save: read all fields and write to SettingsService
+    // Connect save: read all fields and write to SettingsService + git config
     connect(saveBtn, &QPushButton::clicked, this, [=]() {
         if (!m_settingsService) return;
-        m_settingsService->setValue(QStringLiteral("git/userName"), userNameEdit->text().trimmed());
-        m_settingsService->setValue(QStringLiteral("git/userEmail"), userEmailEdit->text().trimmed());
+
+        const QString newUserName = userNameEdit->text().trimmed();
+        const QString newUserEmail = userEmailEdit->text().trimmed();
+
+        // 1. Save to QSettings (app-level cache for next launch pre-fill)
+        m_settingsService->setValue(QStringLiteral("git/userName"), newUserName);
+        m_settingsService->setValue(QStringLiteral("git/userEmail"), newUserEmail);
         m_settingsService->setDefaultClonePath(defaultPathEdit->text().trimmed());
         m_settingsService->setAIProvider(aiProviderCombo->currentData().toString().isEmpty()
             ? aiProviderCombo->currentText().trimmed()
@@ -1146,13 +1190,46 @@ QWidget* MainWindow::createSettingsPage()
         m_settingsService->setAIApiKey(aiApiKeyEdit->text().trimmed());
         m_settingsService->setAIModel(aiModelEdit->text().trimmed());
         m_settingsService->sync();
+
+        // 2. Write to git config --global (the actual Git config that git commands read)
+        if (m_gitService) {
+            if (!newUserName.isEmpty()) {
+                m_gitService->configSet(QStringLiteral("user.name"), newUserName);
+            }
+            if (!newUserEmail.isEmpty()) {
+                m_gitService->configSet(QStringLiteral("user.email"), newUserEmail);
+            }
+        }
+
         setStatusMessage(tr("Settings saved."), 3000);
     });
 
-    // Populate fields from existing settings
+    // Populate fields: prefer git config --global, fall back to QSettings
     if (m_settingsService) {
-        userNameEdit->setText(m_settingsService->value(QStringLiteral("git/userName")).toString());
-        userEmailEdit->setText(m_settingsService->value(QStringLiteral("git/userEmail")).toString());
+        // Try to read from git config --global first
+        QString gitUserName;
+        QString gitUserEmail;
+        if (m_gitService) {
+            const auto nameResult = m_gitService->configGet(QStringLiteral("user.name"));
+            if (nameResult.isSuccess()) {
+                gitUserName = nameResult.value();
+            }
+            const auto emailResult = m_gitService->configGet(QStringLiteral("user.email"));
+            if (emailResult.isSuccess()) {
+                gitUserEmail = emailResult.value();
+            }
+        }
+
+        // Fall back to QSettings if git config returned empty
+        if (gitUserName.isEmpty()) {
+            gitUserName = m_settingsService->value(QStringLiteral("git/userName")).toString();
+        }
+        if (gitUserEmail.isEmpty()) {
+            gitUserEmail = m_settingsService->value(QStringLiteral("git/userEmail")).toString();
+        }
+
+        userNameEdit->setText(gitUserName);
+        userEmailEdit->setText(gitUserEmail);
         defaultPathEdit->setText(m_settingsService->defaultClonePath());
         const int idx = aiProviderCombo->findData(m_settingsService->aiProvider());
         if (idx >= 0) aiProviderCombo->setCurrentIndex(idx);

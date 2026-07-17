@@ -7,12 +7,12 @@ SyncService::SyncService(GitService* gitService)
 {
 }
 
-Result<void> SyncService::fetch(const QString& repoPath) const
+Result<void> SyncService::fetch(const QString& repoPath, const QString& remoteName) const
 {
     if (!isInitialized())
         return serviceNotInitialized<void>();
 
-    return m_gitService->fetch(repoPath);
+    return m_gitService->fetch(repoPath, remoteName);
 }
 
 Result<void> SyncService::pull(const QString& repoPath) const

@@ -1,6 +1,8 @@
 #ifndef GITTASKRUNNER_H
 #define GITTASKRUNNER_H
 
+#include "domain/Remote.h"
+#include "domain/Stash.h"
 #include "services/gitservice.h"
 
 #include <QList>
@@ -67,8 +69,8 @@ public slots:
     // 异步创建提交
     void commit(const QString& repositoryPath, const QString& message);
 
-    // 异步执行 fetch
-    void fetch(const QString& repositoryPath, const QString& remoteName = QStringLiteral("origin"));
+    // 异步执行 fetch；remoteName 为空时 fetch 默认远程
+    void fetch(const QString& repositoryPath, const QString& remoteName = QString());
 
     // 异步执行 pull
     void pull(const QString& repositoryPath);
@@ -77,6 +79,18 @@ public slots:
     void push(const QString& repositoryPath,
               const QString& remoteName = QString(),
               const QString& branchName = QString());
+
+    // 异步切换分支
+    void checkoutBranch(const QString& repositoryPath, const QString& branchName);
+
+    // 异步读取 stash 列表
+    void loadStashes(const QString& repositoryPath);
+
+    // 异步读取 remote 详细列表
+    void loadRemotes(const QString& repositoryPath);
+
+    // 异步读取提交树形图
+    void loadCommitGraph(const QString& repositoryPath);
 
 signals:
     // 后台任务开始时发出
@@ -169,6 +183,30 @@ signals:
                       const QString& remoteName,
                       const QString& branchName,
                       const QString& errorMessage);
+
+    // 分支切换完成时发出
+    void branchCheckoutFinished(bool success,
+                                const QString& repositoryPath,
+                                const QString& branchName,
+                                const QString& errorMessage);
+
+    // stash 列表加载完成时发出
+    void stashesLoaded(bool success,
+                       const QString& repositoryPath,
+                       const QList<Stash>& stashes,
+                       const QString& errorMessage);
+
+    // remote 列表加载完成时发出
+    void remotesLoaded(bool success,
+                       const QString& repositoryPath,
+                       const QList<Remote>& remotes,
+                       const QString& errorMessage);
+
+    // 提交树形图加载完成时发出
+    void commitGraphLoaded(bool success,
+                           const QString& repositoryPath,
+                           const QList<Commit>& commits,
+                           const QString& errorMessage);
 
 private:
     // 标记一个后台任务开始

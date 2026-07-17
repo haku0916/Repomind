@@ -16,6 +16,11 @@ namespace {
 const QChar FieldSeparator(0x1f);
 const QChar RecordSeparator(0x1e);
 
+// 网络类命令（fetch/pull/push/clone）的超时时间：
+// 默认 30 秒对慢速网络远不够用，进程被杀掉后会把已经（部分）成功的
+// 操作误报为 "Git command timed out"
+constexpr int kNetworkTimeoutMs = 5 * 60 * 1000;
+
 // ---- 提交树形图辅助函数 ----
 
 QDateTime parseDateTime(const QString& value)
@@ -668,16 +673,19 @@ Result<void> GitService::fetch(const QString& repositoryPath, const QString& rem
     QStringList arguments;
     arguments << QStringLiteral("fetch");
 
+    // remoteName 为空时执行不带参数的 git fetch，
+    // 由 git 自行选择默认远程（当前分支的 upstream 远程），不再硬编码 origin
     if (!remoteName.trimmed().isEmpty()) {
         arguments << remoteName.trimmed();
     }
 
-    return toVoidResult(m_executor.run(arguments, repositoryPath));
+    return toVoidResult(m_executor.run(arguments, repositoryPath, kNetworkTimeoutMs));
 }
 
 Result<void> GitService::pull(const QString& repositoryPath) const
 {
-    return toVoidResult(m_executor.run(QStringList() << QStringLiteral("pull"), repositoryPath));
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("pull"), repositoryPath, kNetworkTimeoutMs));
 }
 
 Result<void> GitService::push(const QString& repositoryPath,
@@ -695,7 +703,46 @@ Result<void> GitService::push(const QString& repositoryPath,
         arguments << branchName.trimmed();
     }
 
-    return toVoidResult(m_executor.run(arguments, repositoryPath));
+    const Result<void> result =
+        toVoidResult(m_executor.run(arguments, repositoryPath, kNetworkTimeoutMs));
+
+    // 调用方未显式指定远程/分支、且当前分支没有 upstream 时，
+    // 自动改用 git push -u <remote> <branch> 建立跟踪关系后重试
+    if (result.isFailure()
+        && remoteName.trimmed().isEmpty()
+        && branchName.trimmed().isEmpty()
+        && result.errorMessage().contains(QStringLiteral("no upstream"), Qt::CaseInsensitive)) {
+        return pushSetUpstream(repositoryPath);
+    }
+
+    return result;
+}
+
+Result<void> GitService::pushSetUpstream(const QString& repositoryPath) const
+{
+    const Result<QString> branch = currentBranch(repositoryPath);
+    if (branch.isFailure() || branch.value().isEmpty()) {
+        return Result<void>::failure(
+            QStringLiteral("Current branch has no upstream and could not be determined."));
+    }
+
+    const Result<QStringList> remotes = listRemotes(repositoryPath);
+    if (remotes.isFailure() || remotes.value().isEmpty()) {
+        return Result<void>::failure(
+            QStringLiteral("Current branch has no upstream and no remote is configured."));
+    }
+
+    // 优先使用 origin，不存在时使用第一个 remote
+    const QString remote = remotes.value().contains(QStringLiteral("origin"))
+        ? QStringLiteral("origin")
+        : remotes.value().first();
+
+    return toVoidResult(m_executor.run(
+        QStringList() << QStringLiteral("push")
+                      << QStringLiteral("-u")
+                      << remote
+                      << branch.value(),
+        repositoryPath, kNetworkTimeoutMs));
 }
 
 // ============================================================================
@@ -730,7 +777,8 @@ Result<void> GitService::clone(const QString& url, const QString& targetPath) co
     }
 
     return toVoidResult(m_executor.run(
-        QStringList() << QStringLiteral("clone") << cleanUrl << cleanTarget));
+        QStringList() << QStringLiteral("clone") << cleanUrl << cleanTarget,
+        QString(), kNetworkTimeoutMs));
 }
 
 Result<bool> GitService::isGitRepository(const QString& path) const
@@ -1350,6 +1398,23 @@ Result<Diff> GitService::showStashDiff(const QString& repoPath, int index) const
     }
 
     return Result<Diff>::success(Diff::fromUnifiedDiff(result.value()));
+}
+
+// ============================================================================
+// Git 配置读写
+// ============================================================================
+
+Result<QString> GitService::configGet(const QString& key,
+                                       const QString& repositoryPath) const
+{
+    return m_executor.configGet(key, repositoryPath);
+}
+
+Result<void> GitService::configSet(const QString& key,
+                                    const QString& value,
+                                    const QString& repositoryPath) const
+{
+    return m_executor.configSet(key, value, repositoryPath);
 }
 
 // ============================================================================

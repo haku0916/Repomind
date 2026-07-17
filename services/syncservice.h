@@ -15,8 +15,9 @@ public:
     // 创建同步服务，依赖 GitService
     explicit SyncService(GitService* gitService);
 
-    // 从远程仓库获取最新信息
-    Result<void> fetch(const QString& repoPath) const;
+    // 从远程仓库获取最新信息；remoteName 为空时 fetch 默认远程
+    Result<void> fetch(const QString& repoPath,
+                       const QString& remoteName = QString()) const;
 
     // 拉取当前分支的远程更新
     Result<void> pull(const QString& repoPath) const;

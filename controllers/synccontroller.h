@@ -17,8 +17,8 @@ public:
     // 使用同步服务构造控制器
     explicit SyncController(SyncService* syncService, QObject* parent = nullptr);
 
-    // 从远程仓库获取最新信息
-    void fetch(const QString& repoPath, const QString& remoteName = QStringLiteral("origin"));
+    // 从远程仓库获取最新信息；remoteName 为空时 fetch 默认远程
+    void fetch(const QString& repoPath, const QString& remoteName = QString());
 
     // 拉取当前分支的远程更新
     void pull(const QString& repoPath);
@@ -51,7 +51,7 @@ signals:
     // 远程操作完成
     void remoteOperationFinished(const QString& operation, bool success, const QString& errorMessage);
 
-    // 操作发生错误
+    // 通用错误信号 errorOccurred 继承自 BaseController
 
 private:
     // 同步业务服务

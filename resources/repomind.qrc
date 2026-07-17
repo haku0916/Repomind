@@ -15,6 +15,7 @@
         <file alias="action_push.svg">icons/action_push.svg</file>
         <file alias="action_preferences.svg">icons/action_preferences.svg</file>
         <file alias="action_login.svg">icons/action_login.svg</file>
+        <file alias="action_init.svg">icons/action_init.svg</file>
         <file alias="action_stage_all.svg">icons/action_stage_all.svg</file>
         <file alias="action_unstage_all.svg">icons/action_unstage_all.svg</file>
         <file alias="action_commit.svg">icons/action_commit.svg</file>

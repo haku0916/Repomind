@@ -29,6 +29,9 @@ QProcessEnvironment utf8ProcessEnvironment()
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     environment.insert(QStringLiteral("LANG"), QStringLiteral("C.UTF-8"));
     environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C.UTF-8"));
+    // 禁止 git 在没有终端的情况下等待用户输入凭据，
+    // 否则进程会一直挂起直到超时，被误报为 "Git command timed out"
+    environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
     return environment;
 }
 
@@ -111,11 +114,16 @@ Result<void> GitCommandExecutor::checkGitAvailable() const
 
 Result<GitCommandExecutor::CommandResult> GitCommandExecutor::run(
     const QStringList& arguments,
-    const QString& workingDirectory) const
+    const QString& workingDirectory,
+    int timeoutMs) const
 {
     QProcess process;
     const QStringList effectiveArguments = withStableGitEncoding(arguments);
     process.setProcessEnvironment(utf8ProcessEnvironment());
+
+    // timeoutMs <= 0 时使用默认超时；网络类命令（fetch/pull/push/clone）
+    // 由调用方传入更长的超时时间
+    const int effectiveTimeoutMs = timeoutMs > 0 ? timeoutMs : m_timeoutMs;
 
     if (!workingDirectory.trimmed().isEmpty()) {
         process.setWorkingDirectory(cleanWorkingDirectory(workingDirectory));
@@ -133,7 +141,7 @@ Result<GitCommandExecutor::CommandResult> GitCommandExecutor::run(
                          workingDirectory));
     }
 
-    if (!process.waitForFinished(m_timeoutMs)) {
+    if (!process.waitForFinished(effectiveTimeoutMs)) {
         process.kill();
         process.waitForFinished();
 
@@ -144,7 +152,7 @@ Result<GitCommandExecutor::CommandResult> GitCommandExecutor::run(
                          m_gitExecutablePath,
                          effectiveArguments,
                          workingDirectory)
-                .withContextValue(QStringLiteral("timeoutMs"), QString::number(m_timeoutMs)));
+                .withContextValue(QStringLiteral("timeoutMs"), QString::number(effectiveTimeoutMs)));
     }
 
     CommandResult commandResult;
@@ -517,6 +525,50 @@ Result<void> GitCommandExecutor::remoteRename(const QString& repositoryPath,
     }
 
     return Result<void>::success();
+}
+
+Result<QString> GitCommandExecutor::configGet(const QString& key,
+                                               const QString& repositoryPath) const
+{
+    QStringList arguments;
+    arguments << QStringLiteral("config");
+    if (repositoryPath.trimmed().isEmpty()) {
+        arguments << QStringLiteral("--global");
+    }
+    arguments << key;
+
+    const Result<QString> result = executeAndCheck(
+        arguments,
+        repositoryPath.trimmed().isEmpty() ? QString() : repositoryPath,
+        QStringLiteral("configGet"));
+
+    if (result.isFailure())
+        return result;
+
+    return Result<QString>::success(result.value().trimmed());
+}
+
+Result<void> GitCommandExecutor::configSet(const QString& key,
+                                            const QString& value,
+                                            const QString& repositoryPath) const
+{
+    const QString cleanKey = key.trimmed();
+    if (cleanKey.isEmpty()) {
+        return Result<void>::failure(
+            Error::invalidArgument(QStringLiteral("Config key cannot be empty.")));
+    }
+
+    QStringList arguments;
+    arguments << QStringLiteral("config");
+    if (repositoryPath.trimmed().isEmpty()) {
+        arguments << QStringLiteral("--global");
+    }
+    arguments << cleanKey << value;
+
+    return executeAndCheckVoid(
+        arguments,
+        repositoryPath.trimmed().isEmpty() ? QString() : repositoryPath,
+        QStringLiteral("configSet"));
 }
 
 Result<void> GitCommandExecutor::remoteSetUrl(const QString& repositoryPath,

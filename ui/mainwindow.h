@@ -24,6 +24,7 @@ class HistoryPage;
 class StashPage;
 class TerminalWidget;
 class PullRequestsPage;
+class GitService;
 class SettingsService;
 
 class MainWindow : public QMainWindow
@@ -114,14 +115,19 @@ public:
     // 设置配置服务（供设置页面使用）
     void setSettingsService(SettingsService* settings);
     void clearCommitMessage();
+
+    // 设置 Git 服务（供设置页面将 user.name/email 写入 git config）
+    void setGitService(GitService* gitService);
     void setCommitDetail(const QString& detail);
 
 signals:
     // 仓库操作
     void openRepositoryRequested();
     void cloneRepositoryRequested();
+    void initRepositoryRequested();
     void refreshRequested();
-    void fetchRequested();
+    // fetch 请求；remoteName 为顶栏下拉框当前选中的远程，为空时 fetch 默认远程
+    void fetchRequested(const QString& remoteName);
     void pullRequested();
     void pushRequested();
     void commitRequested(const QString& message);
@@ -197,6 +203,7 @@ private:
     // 动作
     QAction* m_openRepositoryAction;
     QAction* m_cloneRepositoryAction;
+    QAction* m_initRepositoryAction;
     QAction* m_refreshAction;
     QAction* m_fetchAction;
     QAction* m_pullAction;
@@ -251,8 +258,14 @@ private:
     // 配置服务（供设置页面使用）
     SettingsService* m_settingsService;
 
+    // Git 服务（供设置页面将 user.name/email 写入 git config）
+    GitService* m_gitService;
+
     // 远程仓库模型（供顶栏远程下拉菜单使用）
     QAbstractItemModel* m_remoteModel;
+
+    // 顶栏远程下拉框当前选中的远程名；为空时 fetch 默认远程
+    QString m_selectedRemote;
 };
 
 #endif // MAINWINDOW_H

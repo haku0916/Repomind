@@ -15,11 +15,12 @@ void SyncController::fetch(const QString& repoPath, const QString& remoteName)
         return;
     }
 
-    const Result<void> result = m_syncService->fetch(repoPath);
+    const Result<void> result = m_syncService->fetch(repoPath, remoteName);
 
+    // 失败时只发 fetchFinished，UI 已据此弹错误提示；
+    // 不再重复发 errorOccurred，避免同一错误弹出两个提示
     if (result.isFailure()) {
         emit fetchFinished(false, result.errorMessage());
-        emit errorOccurred(QStringLiteral("fetch"), result.errorMessage());
         return;
     }
 
@@ -37,7 +38,6 @@ void SyncController::pull(const QString& repoPath)
 
     if (result.isFailure()) {
         emit pullFinished(false, result.errorMessage());
-        emit errorOccurred(QStringLiteral("pull"), result.errorMessage());
         return;
     }
 
@@ -55,7 +55,6 @@ void SyncController::push(const QString& repoPath)
 
     if (result.isFailure()) {
         emit pushFinished(false, result.errorMessage());
-        emit errorOccurred(QStringLiteral("push"), result.errorMessage());
         return;
     }
 
@@ -73,7 +72,6 @@ void SyncController::push(const QString& repoPath, const QString& remote, const 
 
     if (result.isFailure()) {
         emit pushFinished(false, result.errorMessage());
-        emit errorOccurred(QStringLiteral("push"), result.errorMessage());
         return;
     }
 

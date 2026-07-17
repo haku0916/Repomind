@@ -68,6 +68,9 @@ signals:
     // 请求克隆远程仓库
     void cloneRepositoryRequested();
 
+    // 请求初始化新仓库
+    void initRepositoryRequested();
+
     // 请求刷新仓库列表
     void refreshRequested();
 

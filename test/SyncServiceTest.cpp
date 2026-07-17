@@ -193,7 +193,9 @@ bool SyncServiceTest::removeRemoteNullGitService(QString* errorMessage)
 
 bool SyncServiceTest::fetchWithoutRemote(QString* errorMessage)
 {
-    // 验证对没有配置 remote 的仓库执行 fetch 会失败，而非崩溃
+    // 验证 fetch 的两种行为（与 git CLI 语义一致）：
+    // 1. 不指定远程时执行 git fetch，在没有 remote 的仓库里是无操作、成功返回
+    // 2. 显式指定不存在的远程时应该失败，而非崩溃
     QTemporaryDir tempDir;
     if (!tempDir.isValid()) {
         return fail(errorMessage, QStringLiteral("failed to create temp directory"));
@@ -206,12 +208,20 @@ bool SyncServiceTest::fetchWithoutRemote(QString* errorMessage)
     GitService gitService;
     SyncService service(&gitService);
 
-    const Result<void> result = service.fetch(tempDir.path());
+    // 不指定远程：git fetch 在无 remote 仓库中为无操作，应成功
+    const Result<void> plainResult = service.fetch(tempDir.path());
+    if (plainResult.isFailure()) {
+        return fail(errorMessage,
+                    QStringLiteral("plain fetch in repo without remote should be a no-op success, "
+                                   "but failed: %1").arg(plainResult.errorMessage()));
+    }
 
-    // fetch 在没有 remote 的情况下应该失败
+    // 显式指定不存在的远程：应失败
+    const Result<void> result =
+        service.fetch(tempDir.path(), QStringLiteral("nonexistent-remote"));
     if (result.isSuccess()) {
         return fail(errorMessage,
-                    QStringLiteral("fetch without remote should fail, but succeeded"));
+                    QStringLiteral("fetch with nonexistent remote should fail, but succeeded"));
     }
 
     return true;

@@ -6,6 +6,7 @@
 #include "services/AIService.h"
 #include "controllers/changescontroller.h"
 #include "controllers/CodeReviewController.h"
+#include "controllers/ConflictController.h"
 #include "controllers/historycontroller.h"
 #include "controllers/maincontroller.h"
 #include "controllers/MergeController.h"
@@ -36,6 +37,7 @@
 #include "infrastructure/ICodeHostingProvider.h"
 #include "services/gitservice.h"
 #include "services/ProviderFactory.h"
+#include "services/gittaskrunner.h"
 #include "services/settingsservice.h"
 #include "ui/changespage.h"
 #include "ui/clonedialog.h"
@@ -336,6 +338,11 @@ void Application::initializeMainWindow()
         m_mainWindow->setSettingsService(m_appContext->settingsService());
     }
 
+    // Pass GitService to MainWindow so Settings page can write user.name/email via git config
+    if (m_appContext && m_appContext->gitService()) {
+        m_mainWindow->setGitService(m_appContext->gitService());
+    }
+
     bindMainWindowModels();
     connectMainWindowSignals();
     connectControllerSignals();
@@ -430,6 +437,20 @@ void Application::connectMainWindowSignals()
         m_appContext->repositoryController()->cloneRepository(dialog.url(), dialog.targetPath());
     });
 
+    QObject::connect(window, &MainWindow::initRepositoryRequested, window, [this]() {
+        const QString path = QFileDialog::getExistingDirectory(
+            m_mainWindow.get(),
+            QStringLiteral("Select Folder to Initialize Repository"),
+            QDir::homePath());
+
+        if (path.isEmpty()) {
+            return;
+        }
+
+        showInfo(QStringLiteral("Initializing repository..."));
+        m_appContext->repositoryController()->initRepository(path);
+    });
+
     // ---- 偏好设置 → 切换到内嵌设置页面 ----
     QObject::connect(window, &MainWindow::preferencesRequested, window, [this]() {
         m_mainWindow->setCurrentPage(MainWindow::SettingsPageIdx);
@@ -444,13 +465,14 @@ void Application::connectMainWindowSignals()
         m_appContext->mainController()->refreshAll();
     });
 
-    QObject::connect(window, &MainWindow::fetchRequested, window, [this]() {
+    QObject::connect(window, &MainWindow::fetchRequested, window, [this](const QString& remoteName) {
         if (!ensureCurrentRepository(QStringLiteral("Fetch"))) {
             return;
         }
 
         showInfo(QStringLiteral("Fetching..."));
-        m_appContext->syncController()->fetch(currentRepositoryPath());
+        // 走 GitTaskRunner 异步执行，避免网络操作阻塞 UI 线程
+        m_appContext->gitTaskRunner()->fetch(currentRepositoryPath(), remoteName);
     });
 
     QObject::connect(window, &MainWindow::pullRequested, window, [this]() {
@@ -459,7 +481,7 @@ void Application::connectMainWindowSignals()
         }
 
         showInfo(QStringLiteral("Pulling..."));
-        m_appContext->syncController()->pull(currentRepositoryPath());
+        m_appContext->gitTaskRunner()->pull(currentRepositoryPath());
     });
 
     QObject::connect(window, &MainWindow::pushRequested, window, [this]() {
@@ -468,7 +490,7 @@ void Application::connectMainWindowSignals()
         }
 
         showInfo(QStringLiteral("Pushing..."));
-        m_appContext->syncController()->push(currentRepositoryPath());
+        m_appContext->gitTaskRunner()->push(currentRepositoryPath());
     });
 
     QObject::connect(window, &MainWindow::repositoryActivated, window, [this](const QModelIndex& index) {
@@ -632,9 +654,12 @@ void Application::connectMainWindowSignals()
     });
 
     QObject::connect(window, &MainWindow::checkoutRequested, window, [this](const QString& name) {
-        if (ensureCurrentRepository(QStringLiteral("Checkout branch"))) {
-            m_appContext->branchController()->checkoutBranch(currentRepositoryPath(), name);
+        if (!ensureCurrentRepository(QStringLiteral("Checkout branch"))) {
+            return;
         }
+
+        showInfo(QStringLiteral("Switching branch..."));
+        m_appContext->gitTaskRunner()->checkoutBranch(currentRepositoryPath(), name);
     });
 
     QObject::connect(window, &MainWindow::mergeRequested, window, [this](const QString& /*name*/) {
@@ -1260,8 +1285,11 @@ void Application::connectControllerSignals()
         m_mainWindow->setBusy(false);
     });
 
-    QObject::connect(m_appContext->syncController(), &SyncController::fetchFinished,
-                     window, [this](bool success, const QString& errorMessage) {
+    // fetch/pull/push 完成信号：UI 触发的同步操作走 GitTaskRunner 异步执行，
+    // 这里连接其完成信号做提示与刷新（SyncController 保留给其他调用方）
+    QObject::connect(m_appContext->gitTaskRunner(), &GitTaskRunner::fetchFinished,
+                     window, [this](bool success, const QString&, const QString&,
+                                    const QString& errorMessage) {
         if (success) {
             showInfo(QStringLiteral("Fetch completed."));
             m_appContext->mainController()->refreshAll();
@@ -1270,8 +1298,9 @@ void Application::connectControllerSignals()
         }
     });
 
-    QObject::connect(m_appContext->syncController(), &SyncController::pullFinished,
-                     window, [this](bool success, const QString& errorMessage) {
+    QObject::connect(m_appContext->gitTaskRunner(), &GitTaskRunner::pullFinished,
+                     window, [this](bool success, const QString&,
+                                    const QString& errorMessage) {
         if (success) {
             showInfo(QStringLiteral("Pull completed."));
             m_appContext->mainController()->refreshAll();
@@ -1280,8 +1309,9 @@ void Application::connectControllerSignals()
         }
     });
 
-    QObject::connect(m_appContext->syncController(), &SyncController::pushFinished,
-                     window, [this](bool success, const QString& errorMessage) {
+    QObject::connect(m_appContext->gitTaskRunner(), &GitTaskRunner::pushFinished,
+                     window, [this](bool success, const QString&, const QString&,
+                                    const QString&, const QString& errorMessage) {
         if (success) {
             showInfo(QStringLiteral("Push completed."));
         } else {
@@ -1391,6 +1421,97 @@ void Application::connectControllerSignals()
                     m_appContext->terminalController()->clear();
             });
         }
+    }
+
+    // ---- GitTaskRunner 异步信号连接（并行刷新 + checkout） ----
+    GitTaskRunner* taskRunner = m_appContext->gitTaskRunner();
+    if (taskRunner) {
+        // checkout 完成后并行刷新全部视图
+        QObject::connect(taskRunner, &GitTaskRunner::branchCheckoutFinished,
+                         window, [this](bool success, const QString& /*repoPath*/,
+                                        const QString& branchName, const QString& errorMessage) {
+            if (!success) {
+                showError(QStringLiteral("Checkout branch"), errorMessage);
+                m_mainWindow->setBusy(false);
+                return;
+            }
+
+            showInfo(QStringLiteral("Switched to %1").arg(branchName));
+            refreshCurrentRepositoryHeader();
+
+            // 并行触发全部刷新操作（分别在不同的线程池任务中并发执行）
+            const QString repoPath = currentRepositoryPath();
+            GitTaskRunner* runner = m_appContext->gitTaskRunner();
+            if (runner) {
+                runner->loadBranches(repoPath);
+                runner->loadStatus(repoPath);
+                runner->loadCommitHistory(repoPath);
+                runner->loadCommitGraph(repoPath);
+                runner->loadStashes(repoPath);
+                runner->loadRemotes(repoPath);
+                // 同时触发冲突检查
+                if (m_appContext->mainController() && m_appContext->mainController()->conflictController()) {
+                    m_appContext->mainController()->conflictController()->loadConflicts(repoPath);
+                }
+            }
+
+            m_mainWindow->setBusy(false);
+        });
+
+        // 并行刷新结果 → 模型更新
+        QObject::connect(taskRunner, &GitTaskRunner::branchesLoaded,
+                         window, [this](bool success, const QString& /*repoPath*/,
+                                        const QList<Branch>& branches, const QString& /*errorMessage*/) {
+            if (success && m_appContext->branchListModel()) {
+                const std::vector<Branch> branchVector(branches.begin(), branches.end());
+                m_appContext->branchListModel()->setBranches(branchVector);
+            }
+        });
+
+        QObject::connect(taskRunner, &GitTaskRunner::statusLoaded,
+                         window, [this](bool success, const QString& /*repoPath*/,
+                                        const QList<FileChange>& changes, const QString& /*errorMessage*/) {
+            if (success && m_appContext->fileChangeModel()) {
+                const std::vector<FileChange> changeVector(changes.begin(), changes.end());
+                m_appContext->fileChangeModel()->setFileChanges(changeVector);
+            }
+        });
+
+        QObject::connect(taskRunner, &GitTaskRunner::commitHistoryLoaded,
+                         window, [this](bool success, const QString& /*repoPath*/,
+                                        const QList<Commit>& commits, const QString& /*errorMessage*/) {
+            if (success && m_appContext->commitHistoryModel()) {
+                const std::vector<Commit> commitVector(commits.begin(), commits.end());
+                m_appContext->commitHistoryModel()->setCommits(commitVector);
+            }
+        });
+
+        QObject::connect(taskRunner, &GitTaskRunner::commitGraphLoaded,
+                         window, [this](bool success, const QString& /*repoPath*/,
+                                        const QList<Commit>& commits, const QString& /*errorMessage*/) {
+            if (success && m_appContext->commitHistoryModel()) {
+                const std::vector<Commit> commitVector(commits.begin(), commits.end());
+                m_appContext->commitHistoryModel()->setCommits(commitVector);
+            }
+        });
+
+        QObject::connect(taskRunner, &GitTaskRunner::stashesLoaded,
+                         window, [this](bool success, const QString& /*repoPath*/,
+                                        const QList<Stash>& stashes, const QString& /*errorMessage*/) {
+            if (success && m_appContext->stashListModel()) {
+                const std::vector<Stash> stashVector(stashes.begin(), stashes.end());
+                m_appContext->stashListModel()->setStashes(stashVector);
+            }
+        });
+
+        QObject::connect(taskRunner, &GitTaskRunner::remotesLoaded,
+                         window, [this](bool success, const QString& /*repoPath*/,
+                                        const QList<Remote>& remotes, const QString& /*errorMessage*/) {
+            if (success && m_appContext->remoteListModel()) {
+                const std::vector<Remote> remoteVector(remotes.begin(), remotes.end());
+                m_appContext->remoteListModel()->setRemotes(remoteVector);
+            }
+        });
     }
 }
 

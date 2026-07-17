@@ -64,8 +64,11 @@ public:
     Result<void> checkGitAvailable() const;
 
     // 在指定工作目录执行 git 命令；进程启动失败或超时时返回结构化错误
+    // timeoutMs <= 0 时使用默认超时（setTimeoutMs 配置）；
+    // 网络类命令（fetch/pull/push/clone）应传入更长的超时时间
     Result<CommandResult> run(const QStringList& arguments,
-                              const QString& workingDirectory = QString()) const;
+                              const QString& workingDirectory = QString(),
+                              int timeoutMs = -1) const;
 
     // 判断指定路径是否是 Git 仓库
     Result<bool> isRepository(const QString& repositoryPath) const;
@@ -137,6 +140,15 @@ public:
     Result<void> remoteSetUrl(const QString& repositoryPath,
                               const QString& name,
                               const QString& url) const;
+
+    // 读取 git config 值（未传 repoPath 时使用 --global）
+    Result<QString> configGet(const QString& key,
+                              const QString& repositoryPath = QString()) const;
+
+    // 设置 git config 值（未传 repoPath 时使用 --global）
+    Result<void> configSet(const QString& key,
+                           const QString& value,
+                           const QString& repositoryPath = QString()) const;
 
     // 注册命令日志回调（供终端窗口使用）
     void setCommandLogCallback(CommandLogCallback callback);

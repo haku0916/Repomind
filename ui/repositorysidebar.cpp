@@ -270,8 +270,16 @@ void RepositorySidebar::setupUi()
     cloneButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     cloneButton->setObjectName(QStringLiteral("sidebarCloneButton"));
 
+    auto* initButton = new QToolButton(this);
+    initButton->setToolTip(tr("Initialize new repository"));
+    initButton->setIcon(QIcon(QStringLiteral(":/icons/action_init.svg")));
+    initButton->setText(tr("Init"));
+    initButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    initButton->setObjectName(QStringLiteral("sidebarInitButton"));
+
     bottomBar->addWidget(addButton);
     bottomBar->addWidget(cloneButton);
+    bottomBar->addWidget(initButton);
     bottomBar->addStretch(1);
 
     rootLayout->addWidget(m_filterEdit);
@@ -300,6 +308,7 @@ void RepositorySidebar::setupActions()
     // The buttons are accessed by object name since they're local to setupUi
     QToolButton* addBtn = findChild<QToolButton*>(QStringLiteral("sidebarAddButton"));
     QToolButton* cloneBtn = findChild<QToolButton*>(QStringLiteral("sidebarCloneButton"));
+    QToolButton* initBtn = findChild<QToolButton*>(QStringLiteral("sidebarInitButton"));
 
     if (addBtn) {
         connect(addBtn, &QToolButton::clicked,
@@ -308,6 +317,10 @@ void RepositorySidebar::setupActions()
     if (cloneBtn) {
         connect(cloneBtn, &QToolButton::clicked,
                 this, &RepositorySidebar::cloneRepositoryRequested);
+    }
+    if (initBtn) {
+        connect(initBtn, &QToolButton::clicked,
+                this, &RepositorySidebar::initRepositoryRequested);
     }
 
     connect(m_openAction, &QAction::triggered,
@@ -373,6 +386,8 @@ void RepositorySidebar::updateBusyState()
 
     QToolButton* addBtn = findChild<QToolButton*>(QStringLiteral("sidebarAddButton"));
     QToolButton* cloneBtn = findChild<QToolButton*>(QStringLiteral("sidebarCloneButton"));
+    QToolButton* initBtn = findChild<QToolButton*>(QStringLiteral("sidebarInitButton"));
     if (addBtn) addBtn->setEnabled(!m_busy);
     if (cloneBtn) cloneBtn->setEnabled(!m_busy);
+    if (initBtn) initBtn->setEnabled(!m_busy);
 }

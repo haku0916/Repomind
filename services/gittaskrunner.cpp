@@ -14,6 +14,8 @@ GitTaskRunner::GitTaskRunner(QObject* parent)
     qRegisterMetaType<QList<FileChange>>("QList<FileChange>");
     qRegisterMetaType<QList<Commit>>("QList<Commit>");
     qRegisterMetaType<QList<Branch>>("QList<Branch>");
+    qRegisterMetaType<QList<Stash>>("QList<Stash>");
+    qRegisterMetaType<QList<Remote>>("QList<Remote>");
 }
 
 QString GitTaskRunner::gitExecutablePath() const
@@ -446,6 +448,132 @@ void GitTaskRunner::push(const QString& repositoryPath,
                                     remoteName,
                                     branchName,
                                     result.errorMessage());
+
+            self->finishTask(taskName);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void GitTaskRunner::checkoutBranch(const QString& repositoryPath, const QString& branchName)
+{
+    const QString taskName = QStringLiteral("checkoutBranch");
+    startTask(taskName);
+
+    const GitService service = m_service;
+    QPointer<GitTaskRunner> self(this);
+
+    QtConcurrent::run([self, service, repositoryPath, branchName, taskName]() {
+        const Result<void> result = service.checkoutBranch(repositoryPath, branchName);
+
+        if (!self) {
+            return;
+        }
+
+        QMetaObject::invokeMethod(self.data(), [self, result, repositoryPath, branchName, taskName]() {
+            if (!self) {
+                return;
+            }
+
+            emit self->branchCheckoutFinished(result.isSuccess(),
+                                              repositoryPath,
+                                              branchName,
+                                              result.errorMessage());
+            self->finishTask(taskName);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void GitTaskRunner::loadStashes(const QString& repositoryPath)
+{
+    const QString taskName = QStringLiteral("loadStashes");
+    startTask(taskName);
+
+    const GitService service = m_service;
+    QPointer<GitTaskRunner> self(this);
+
+    QtConcurrent::run([self, service, repositoryPath, taskName]() {
+        const Result<std::vector<Stash>> result = service.listStashes(repositoryPath);
+
+        if (!self) {
+            return;
+        }
+
+        QMetaObject::invokeMethod(self.data(), [self, result, repositoryPath, taskName]() {
+            if (!self) {
+                return;
+            }
+
+            if (result.isSuccess()) {
+                const std::vector<Stash>& v = result.value();
+                const QList<Stash> stashes(v.begin(), v.end());
+                emit self->stashesLoaded(true, repositoryPath, stashes, QString());
+            } else {
+                emit self->stashesLoaded(false, repositoryPath, QList<Stash>(), result.errorMessage());
+            }
+
+            self->finishTask(taskName);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void GitTaskRunner::loadRemotes(const QString& repositoryPath)
+{
+    const QString taskName = QStringLiteral("loadRemotes");
+    startTask(taskName);
+
+    const GitService service = m_service;
+    QPointer<GitTaskRunner> self(this);
+
+    QtConcurrent::run([self, service, repositoryPath, taskName]() {
+        const Result<std::vector<Remote>> result = service.remoteDetails(repositoryPath);
+
+        if (!self) {
+            return;
+        }
+
+        QMetaObject::invokeMethod(self.data(), [self, result, repositoryPath, taskName]() {
+            if (!self) {
+                return;
+            }
+
+            if (result.isSuccess()) {
+                const std::vector<Remote>& v = result.value();
+                const QList<Remote> remotes(v.begin(), v.end());
+                emit self->remotesLoaded(true, repositoryPath, remotes, QString());
+            } else {
+                emit self->remotesLoaded(false, repositoryPath, QList<Remote>(), result.errorMessage());
+            }
+
+            self->finishTask(taskName);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void GitTaskRunner::loadCommitGraph(const QString& repositoryPath)
+{
+    const QString taskName = QStringLiteral("loadCommitGraph");
+    startTask(taskName);
+
+    const GitService service = m_service;
+    QPointer<GitTaskRunner> self(this);
+
+    QtConcurrent::run([self, service, repositoryPath, taskName]() {
+        const Result<QList<Commit>> result = service.commitGraph(repositoryPath);
+
+        if (!self) {
+            return;
+        }
+
+        QMetaObject::invokeMethod(self.data(), [self, result, repositoryPath, taskName]() {
+            if (!self) {
+                return;
+            }
+
+            if (result.isSuccess()) {
+                emit self->commitGraphLoaded(true, repositoryPath, result.value(), QString());
+            } else {
+                emit self->commitGraphLoaded(false, repositoryPath, QList<Commit>(), result.errorMessage());
+            }
 
             self->finishTask(taskName);
         }, Qt::QueuedConnection);

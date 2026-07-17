@@ -95,14 +95,15 @@ public:
     Result<void> commit(const QString& repositoryPath,
                         const QString& message) const;
 
-    // 从远程仓库获取最新信息
+    // 从远程仓库获取最新信息；remoteName 为空时 fetch 默认远程
     Result<void> fetch(const QString& repositoryPath,
-                       const QString& remoteName = QStringLiteral("origin")) const;
+                       const QString& remoteName = QString()) const;
 
     // 拉取当前分支的远程更新
     Result<void> pull(const QString& repositoryPath) const;
 
-    // 推送当前分支或指定分支到远程仓库
+    // 推送当前分支或指定分支到远程仓库；
+    // 未指定远程/分支且当前分支没有 upstream 时自动用 -u 建立跟踪关系
     Result<void> push(const QString& repositoryPath,
                       const QString& remoteName = QString(),
                       const QString& branchName = QString()) const;
@@ -256,6 +257,17 @@ public:
     // 获取暂存区原始 diff（等价于 rawDiff(repoPath, QString(), true)）
     Result<QString> stagedDiffRaw(const QString& repoPath) const;
 
+    // --- Git 配置读写 ---
+
+    // 读取 git config 值（未传 repoPath 时使用 --global）
+    Result<QString> configGet(const QString& key,
+                              const QString& repositoryPath = QString()) const;
+
+    // 设置 git config 值（未传 repoPath 时使用 --global）
+    Result<void> configSet(const QString& key,
+                           const QString& value,
+                           const QString& repositoryPath = QString()) const;
+
     // 返回底层 GitCommandExecutor 引用（供 TerminalService 执行用户命令）
     GitCommandExecutor& executor() { return m_executor; }
     const GitCommandExecutor& executor() const { return m_executor; }
@@ -264,6 +276,9 @@ public:
     void setCommandLogCallback(CommandLogCallback callback);
 
 private:
+    // 当前分支没有 upstream 时，用 git push -u <remote> <branch> 建立跟踪关系
+    Result<void> pushSetUpstream(const QString& repositoryPath) const;
+
     // 底层 Git 命令执行器
     GitCommandExecutor m_executor;
 };
