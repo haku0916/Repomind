@@ -409,7 +409,7 @@ MainWindow 中 ChangesPage 新增信号（转发到 Application 层）：
 建议 14：CLI 扩展预留
 ------------------------------------------------------------------------------
 
-Phase 7（CLI / Git Hook）中提到 `repomind review --repo . --staged` 命令。
+Phase 7（CLI / Git Hook）中提到 `sakigit review --repo . --staged` 命令。
 建议在 CodeReviewService 设计时就考虑 CLI 的可调用性：
   - reviewDiff(QString) 公开方法可直接被 CLI 命令调用
   - 不要将 UI 逻辑混入 CodeReviewService（当前设计已满足，和 CommitMessageService 一致）

@@ -43,7 +43,7 @@ bool CliCommandParserTest::parseEmptyArgs(QString* errorMessage) const
 {
     CliCommandParser parser;
     parser.registerCommand(std::make_unique<MockCommand>(QStringLiteral("test-cmd")));
-    const QStringList args = { QStringLiteral("repomind") };
+    const QStringList args = { QStringLiteral("sakigit") };
     const auto result = parser.parse(args);
     if (result.ok)
         return fail(errorMessage, QStringLiteral("Empty args should not be ok"));
@@ -56,7 +56,7 @@ bool CliCommandParserTest::parseUnknownCommand(QString* errorMessage) const
 {
     CliCommandParser parser;
     parser.registerCommand(std::make_unique<MockCommand>(QStringLiteral("test-cmd")));
-    const QStringList args = { QStringLiteral("repomind"), QStringLiteral("nonexistent") };
+    const QStringList args = { QStringLiteral("sakigit"), QStringLiteral("nonexistent") };
     const auto result = parser.parse(args);
     if (result.ok)
         return fail(errorMessage, QStringLiteral("Unknown command should not be ok"));
@@ -70,7 +70,7 @@ bool CliCommandParserTest::parseKnownCommand(QString* errorMessage) const
     CliCommandParser parser;
     parser.registerCommand(std::make_unique<MockCommand>(QStringLiteral("test-cmd")));
     const QStringList args = {
-        QStringLiteral("repomind"), QStringLiteral("test-cmd"),
+        QStringLiteral("sakigit"), QStringLiteral("test-cmd"),
         QStringLiteral("--repo"), QStringLiteral("/tmp/repo")
     };
     const auto result = parser.parse(args);
@@ -89,7 +89,7 @@ bool CliCommandParserTest::parseGlobalHelp(QString* errorMessage) const
 {
     CliCommandParser parser;
     parser.registerCommand(std::make_unique<MockCommand>(QStringLiteral("test-cmd")));
-    const QStringList args = { QStringLiteral("repomind"), QStringLiteral("--help") };
+    const QStringList args = { QStringLiteral("sakigit"), QStringLiteral("--help") };
     const auto result = parser.parse(args);
     if (!result.ok)
         return fail(errorMessage, QStringLiteral("--help should parse ok"));
@@ -105,7 +105,7 @@ bool CliCommandParserTest::parseCommandHelp(QString* errorMessage) const
     CliCommandParser parser;
     parser.registerCommand(std::make_unique<MockCommand>(QStringLiteral("test-cmd")));
     const QStringList args = {
-        QStringLiteral("repomind"), QStringLiteral("test-cmd"), QStringLiteral("--help")
+        QStringLiteral("sakigit"), QStringLiteral("test-cmd"), QStringLiteral("--help")
     };
     const auto result = parser.parse(args);
     if (!result.ok)
@@ -122,7 +122,7 @@ bool CliCommandParserTest::parseWithRepoOption(QString* errorMessage) const
     CliCommandParser parser;
     parser.registerCommand(std::make_unique<MockCommand>(QStringLiteral("test-cmd")));
     const QStringList args = {
-        QStringLiteral("repomind"), QStringLiteral("test-cmd"),
+        QStringLiteral("sakigit"), QStringLiteral("test-cmd"),
         QStringLiteral("--repo"), QStringLiteral("/my/repo"), QStringLiteral("extra-arg")
     };
     const auto result = parser.parse(args);
@@ -137,7 +137,7 @@ bool CliCommandParserTest::parseGlobalHelpShortFlag(QString* errorMessage) const
 {
     CliCommandParser parser;
     parser.registerCommand(std::make_unique<MockCommand>(QStringLiteral("test-cmd")));
-    const QStringList args = { QStringLiteral("repomind"), QStringLiteral("-h") };
+    const QStringList args = { QStringLiteral("sakigit"), QStringLiteral("-h") };
     const auto result = parser.parse(args);
     if (!result.ok)
         return fail(errorMessage, QStringLiteral("-h should parse ok"));

@@ -56,7 +56,7 @@ bool ReviewCommandTest::runAll(QString* errorMessage)
 
 bool ReviewCommandTest::commandNameIsCorrect(QString* errorMessage) const
 {
-    SettingsService settings(QStringLiteral("RepoMind"), QStringLiteral("RepoMind"));
+    SettingsService settings(QStringLiteral("SakiGit"), QStringLiteral("SakiGit"));
     ReviewCommand cmd(nullptr, &settings);
     if (cmd.name() != QStringLiteral("review"))
         return fail(errorMessage, QStringLiteral("Expected 'review', got '%1'").arg(cmd.name()));
@@ -81,7 +81,7 @@ bool ReviewCommandTest::nullSettingsService(QString* errorMessage) const
 bool ReviewCommandTest::aiNotConfigured(QString* errorMessage) const
 {
     const QString repoPath = createTempGitRepo();
-    SettingsService settings(QStringLiteral("RepoMind"), QStringLiteral("RepoMind"));
+    SettingsService settings(QStringLiteral("SakiGit"), QStringLiteral("SakiGit"));
     settings.setAIApiKey(QString());
     ReviewCommand cmd(nullptr, &settings);
     const QStringList args = { QStringLiteral("--repo"), repoPath };
@@ -93,7 +93,7 @@ bool ReviewCommandTest::aiNotConfigured(QString* errorMessage) const
 
 bool ReviewCommandTest::repoPathNotFound(QString* errorMessage) const
 {
-    SettingsService settings(QStringLiteral("RepoMind"), QStringLiteral("RepoMind"));
+    SettingsService settings(QStringLiteral("SakiGit"), QStringLiteral("SakiGit"));
     ReviewCommand cmd(nullptr, &settings);
     const QStringList args = { QStringLiteral("--repo"), QStringLiteral("/nonexistent/path/for/review/test") };
     const CliResult result = cmd.run(args);
@@ -104,7 +104,7 @@ bool ReviewCommandTest::repoPathNotFound(QString* errorMessage) const
 
 bool ReviewCommandTest::stagedFlagParsing(QString* errorMessage) const
 {
-    SettingsService settings(QStringLiteral("RepoMind"), QStringLiteral("RepoMind"));
+    SettingsService settings(QStringLiteral("SakiGit"), QStringLiteral("SakiGit"));
     ReviewCommand cmd(nullptr, &settings);
     const QStringList args1 = { QStringLiteral("--repo"), QStringLiteral("/nonexistent"), QStringLiteral("--staged") };
     const CliResult result1 = cmd.run(args1);
@@ -120,7 +120,7 @@ bool ReviewCommandTest::stagedFlagParsing(QString* errorMessage) const
 bool ReviewCommandTest::defaultRepoPathIsDot(QString* errorMessage) const
 {
     const QString repoPath = createTempGitRepo();
-    SettingsService settings(QStringLiteral("RepoMind"), QStringLiteral("RepoMind"));
+    SettingsService settings(QStringLiteral("SakiGit"), QStringLiteral("SakiGit"));
     settings.setAIApiKey(QStringLiteral("sk-test-key"));
     ReviewCommand cmd(nullptr, &settings);
     const QStringList args = { QStringLiteral("--repo"), repoPath };

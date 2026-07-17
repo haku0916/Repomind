@@ -83,8 +83,8 @@ AppContext* CliApplication::appContext() const
 void CliApplication::initializeServices()
 {
     // 设置应用元信息（与 GUI Application::configureApplicationMetadata() 一致）
-    QCoreApplication::setOrganizationName(QStringLiteral("RepoMind"));
-    QCoreApplication::setApplicationName(QStringLiteral("RepoMind"));
+    QCoreApplication::setOrganizationName(QStringLiteral("SakiGit"));
+    QCoreApplication::setApplicationName(QStringLiteral("SakiGit"));
 
     m_context = std::make_unique<AppContext>();
     m_context->initialize();

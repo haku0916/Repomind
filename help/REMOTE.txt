@@ -2,9 +2,9 @@
 REMOTE 模块技术文档
 =================================================================
 
-版本：v1.0（基于 RepoMind main 分支）
+版本：v1.0（基于 SakiGit main 分支）
 日期：2026-07-10
-目录：D:/Qt/project/RepoMind/src/
+目录：D:/Qt/project/SakiGit/src/
 定位：完整实现 Git Remote 多仓库管理的横切模块——覆盖从底层 Git 命令执行
       到上层 UI 交互的全部六层架构，支持 Remote 的增删改查与重命名。
 
@@ -18,7 +18,7 @@ REMOTE 模块技术文档
   之间的连接。每个 Remote 包含一个名称（如 origin）和一个或多个 URL（fetch /
   push）。
 
-  RepoMind 的 Remote 模块提供完整的 Remote 管理能力：
+  SakiGit 的 Remote 模块提供完整的 Remote 管理能力：
     - 列出当前仓库的所有 Remote 及其 URL（list）
     - 添加新的 Remote（add）
     - 删除指定 Remote（remove）
@@ -67,7 +67,7 @@ REMOTE 模块技术文档
 
 1.1 分层定位
 -----------
-  Remote 模块严格遵循 RepoMind 的四色架构，自下而上依次为：
+  Remote 模块严格遵循 SakiGit 的四色架构，自下而上依次为：
 
     infrastructure → domain → services → models/controllers → ui
         (蓝)           (绿)      (绿)        (橙)            (红)
@@ -720,7 +720,7 @@ REMOTE 模块技术文档
 13.1 底层命令映射
 ----------------
   ┌──────────────────────────────────┬────────────────────────────────────┐
-  │ RepoMind 方法                     │ Git 命令                            │
+  │ SakiGit 方法                     │ Git 命令                            │
   ├──────────────────────────────────┼────────────────────────────────────┤
   │ remoteVerbose()                   │ git remote -v                      │
   │ remoteRename(old, new)            │ git remote rename <old> <new>      │
@@ -786,8 +786,8 @@ REMOTE 模块技术文档
 14.2 测试运行
 -----------
   命令行入口（main.cpp 注册）：
-    RepoMind.exe --run-remoteservicetest
-    RepoMind.exe --run-all-tests（包含上述测试）
+    SakiGit.exe --run-remoteservicetest
+    SakiGit.exe --run-all-tests（包含上述测试）
 
   测试模式使用 QCoreApplication（无 GUI），不创建窗口。
 

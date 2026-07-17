@@ -37,7 +37,7 @@ CliResult ReviewCommand::run(const QStringList& args)
     // 1. 基础设施检查：SettingsService 是否存在
     if (!m_settingsService) {
         return CliResult::failure(CliExitCode::AINotConfigured,
-                                  QStringLiteral("repomind review: error: "
+                                  QStringLiteral("sakigit review: error: "
                                                  "Settings service not available."));
     }
 
@@ -49,14 +49,14 @@ CliResult ReviewCommand::run(const QStringList& args)
     const QFileInfo repoInfo(repoPath);
     if (!repoInfo.exists() || !repoInfo.isDir()) {
         return CliResult::failure(CliExitCode::GeneralError,
-                                  QStringLiteral("repomind review: error: "
+                                  QStringLiteral("sakigit review: error: "
                                                  "Repository not found: %1").arg(repoPath));
     }
 
     const QDir repoDir(repoPath);
     if (!repoDir.exists(QStringLiteral(".git"))) {
         return CliResult::failure(CliExitCode::GeneralError,
-                                  QStringLiteral("repomind review: error: "
+                                  QStringLiteral("sakigit review: error: "
                                                  "Not a Git repository: %1").arg(repoPath));
     }
 
@@ -64,16 +64,16 @@ CliResult ReviewCommand::run(const QStringList& args)
     const QString apiKey = m_settingsService->aiApiKey();
     if (apiKey.isEmpty()) {
         return CliResult::failure(CliExitCode::AINotConfigured,
-                                  QStringLiteral("repomind review: error: "
+                                  QStringLiteral("sakigit review: error: "
                                                  "AI service not configured.\n"
                                                  "Please set up your AI provider, API key, "
-                                                 "and model in RepoMind Settings."));
+                                                 "and model in SakiGit Settings."));
     }
 
     // 4. 服务可用性检查
     if (!m_codeReviewService) {
         return CliResult::failure(CliExitCode::GeneralError,
-                                  QStringLiteral("repomind review: error: "
+                                  QStringLiteral("sakigit review: error: "
                                                  "Code review service not available."));
     }
 
@@ -87,7 +87,7 @@ CliResult ReviewCommand::run(const QStringList& args)
 
     if (!result.isSuccess()) {
         return CliResult::failure(CliExitCode::AIServiceError,
-                                  QStringLiteral("repomind review: error: %1")
+                                  QStringLiteral("sakigit review: error: %1")
                                       .arg(result.errorMessage()));
     }
 
@@ -110,7 +110,7 @@ CliResult ReviewCommand::run(const QStringList& args)
             cliResult.exitCode = CliExitCode::GeneralError;
             cliResult.stdOut = jsonOutput;
             cliResult.stdErr = QStringLiteral(
-                "repomind review: Blocking issues found (strict mode).\n");
+                "sakigit review: Blocking issues found (strict mode).\n");
             return cliResult;
         }
     }

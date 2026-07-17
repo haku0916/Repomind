@@ -55,7 +55,7 @@ bool GenerateCommitCommandTest::runAll(QString* errorMessage)
 
 bool GenerateCommitCommandTest::commandNameIsCorrect(QString* errorMessage) const
 {
-    SettingsService settings(QStringLiteral("RepoMind"), QStringLiteral("RepoMind"));
+    SettingsService settings(QStringLiteral("SakiGit"), QStringLiteral("SakiGit"));
     GenerateCommitCommand cmd(nullptr, &settings);
     if (cmd.name() != QStringLiteral("commit-message"))
         return fail(errorMessage, QStringLiteral("Expected 'commit-message', got '%1'").arg(cmd.name()));
@@ -80,7 +80,7 @@ bool GenerateCommitCommandTest::nullSettingsService(QString* errorMessage) const
 bool GenerateCommitCommandTest::aiNotConfigured(QString* errorMessage) const
 {
     const QString repoPath = createTempGitRepo();
-    SettingsService settings(QStringLiteral("RepoMind"), QStringLiteral("RepoMind"));
+    SettingsService settings(QStringLiteral("SakiGit"), QStringLiteral("SakiGit"));
     settings.setAIApiKey(QString());
     GenerateCommitCommand cmd(nullptr, &settings);
     const QStringList args = { QStringLiteral("--repo"), repoPath };
@@ -92,7 +92,7 @@ bool GenerateCommitCommandTest::aiNotConfigured(QString* errorMessage) const
 
 bool GenerateCommitCommandTest::repoPathNotFound(QString* errorMessage) const
 {
-    SettingsService settings(QStringLiteral("RepoMind"), QStringLiteral("RepoMind"));
+    SettingsService settings(QStringLiteral("SakiGit"), QStringLiteral("SakiGit"));
     GenerateCommitCommand cmd(nullptr, &settings);
     const QStringList args = { QStringLiteral("--repo"), QStringLiteral("/nonexistent/path/that/does/not/exist") };
     const CliResult result = cmd.run(args);
@@ -106,7 +106,7 @@ bool GenerateCommitCommandTest::repoPathNotFound(QString* errorMessage) const
 bool GenerateCommitCommandTest::defaultRepoPathIsDot(QString* errorMessage) const
 {
     const QString repoPath = createTempGitRepo();
-    SettingsService settings(QStringLiteral("RepoMind"), QStringLiteral("RepoMind"));
+    SettingsService settings(QStringLiteral("SakiGit"), QStringLiteral("SakiGit"));
     settings.setAIApiKey(QStringLiteral("sk-test-key"));
     GenerateCommitCommand cmd(nullptr, &settings);
     const QStringList args = { QStringLiteral("--repo"), repoPath };

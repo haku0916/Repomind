@@ -80,7 +80,7 @@
   - CliResult.h：统一的 CLI 输出结构，包含退出码、stdout 文本、stderr 文本
 
 理由：
-  - 当前只有 2 个子命令，但后续可能扩展（如 repomind config、repomind hook install）
+  - 当前只有 2 个子命令，但后续可能扩展（如 sakigit config、sakigit hook install）
   - 统一基类使 CliCommandParser 和测试更加规整
   - CliResult 结构体统一了命令的返回契约（便于测试断言）
 
@@ -207,11 +207,11 @@ private:
 
 解析规则（参照原计划建议的 CLI 命令格式）：
 
-  repomind commit-message --repo <path>
-  repomind review --repo <path>
-  repomind review --repo <path> --staged
-  repomind --help
-  repomind commit-message --help
+  sakigit commit-message --repo <path>
+  sakigit review --repo <path>
+  sakigit review --repo <path> --staged
+  sakigit --help
+  sakigit commit-message --help
 
 解析流程：
   1. 提取第一个非选项参数作为子命令名（"commit-message" 或 "review"）
@@ -282,7 +282,7 @@ private:
 ```
 
 JSON 输出格式设计理由：
-  - 脚本可通过 `repomind commit-message --repo . | jq .fullMessage` 提取结果
+  - 脚本可通过 `sakigit commit-message --repo . | jq .fullMessage` 提取结果
   - Git Hook（commit-msg）可解析 JSON 将消息填入 .git/COMMIT_EDITMSG
   - 包含 raw 的 fullMessage 便于直接使用，type/scope/subject/body 可单独引用
 
@@ -369,10 +369,10 @@ private:
 
 ```bash
 # 宽松模式（默认）：总是返回 0
-repomind review --repo . --staged
+sakigit review --repo . --staged
 
 # 严格模式：有 critical/high 时返回 1
-repomind review --repo . --staged --strict
+sakigit review --repo . --staged --strict
 ```
 
 
@@ -440,7 +440,7 @@ private:
   方案 A（推荐）：独立入口文件 CliMain.cpp
     - CliMain.cpp 包含独立的 int main(int argc, char* argv[])
     - CMakeLists.txt 中将 CliMain.cpp 和 main.cpp 二选一编译，
-      或编译为两个独立可执行文件（RepoMind.exe + repomind.exe）
+      或编译为两个独立可执行文件（SakiGit.exe + sakigit.exe）
     - 优点：职责完全分离，CLI 绝不链接 GUI 相关代码
     - 缺点：需要管理两个构建目标
 
@@ -451,8 +451,8 @@ private:
     - 缺点：CLI 模式仍需链接 Qt::Widgets（即使不使用），增大二进制体积
 
   建议：采用方案 A，编译为两个可执行文件：
-    - RepoMind.exe（GUI，链接 Qt::Widgets）
-    - repomind.exe（CLI，仅链接 Qt::Core + Qt::Network）
+    - SakiGit.exe（GUI，链接 Qt::Widgets）
+    - sakigit.exe（CLI，仅链接 Qt::Core + Qt::Network）
     这符合 Unix 工具的哲学，也便于分发（CI 环境不需要 Qt Widgets 依赖）。
 
   如果不想管理两个二进制文件，方案 B 也可以接受。当前代码已有
@@ -521,23 +521,23 @@ set(CLI_SHARED_SOURCES
     # ... 其他 CLI 需要的 domain 类
 )
 
-add_executable(repomind
+add_executable(sakigit
     ${CLI_SOURCES}
     ${CLI_SHARED_SOURCES}
 )
 
-target_link_libraries(repomind PRIVATE
+target_link_libraries(sakigit PRIVATE
     Qt6::Core
     Qt6::Network
 )
 
-# repomind 不链接 Qt6::Widgets（headless 模式）
+# sakigit 不链接 Qt6::Widgets（headless 模式）
 ```
 
 ### 7.2 方案 B：单一可执行文件（扩展 main.cpp）
 
 ```cmake
-# 在现有 RepoMind 目标的源文件列表中添加：
+# 在现有 SakiGit 目标的源文件列表中添加：
 set(CLI_SOURCES
     src/cli/CliApplication.h
     src/cli/CliApplication.cpp
@@ -551,8 +551,8 @@ set(CLI_SOURCES
     src/cli/ReviewCommand.cpp
 )
 
-# 所有文件链接到同一个 RepoMind 可执行文件
-target_sources(RepoMind PRIVATE ${CLI_SOURCES})
+# 所有文件链接到同一个 SakiGit 可执行文件
+target_sources(SakiGit PRIVATE ${CLI_SOURCES})
 ```
 
 即使用方案 B，也建议在链接时不强制依赖 Widgets：
@@ -565,7 +565,7 @@ target_sources(RepoMind PRIVATE ${CLI_SOURCES})
 | 维度             | 方案 A（两个可执行文件）          | 方案 B（单一可执行文件）        |
 |------------------|----------------------------------|-------------------------------|
 | 二进制体积         | CLI 更小（无 Widgets 依赖）       | 较大                           |
-| CI 部署           | 只需复制 repomind                 | 需完整 Qt 安装                 |
+| CI 部署           | 只需复制 sakigit                 | 需完整 Qt 安装                 |
 | 代码复杂度         | 需管理两个构建目标                | 简单，仅扩展现有 main.cpp       |
 | 测试集成           | 独立测试目标                      | 共用现有测试框架                |
 | 与现有模式一致性   | 新引入                            | 与现有 --run-xxx 测试模式一致   |
@@ -646,8 +646,8 @@ generateFromDiff() 公开方法。
 ### 8.5 src/services/CodeReviewService.h
 
 当前接口（CodeReviewService.h:16-55）已满足 CLI 的核心需求：
-  - reviewStagedDiff(repoPath) → repomind review --repo . --staged 调用
-  - reviewWorkingTreeDiff(repoPath) → repomind review --repo . 调用
+  - reviewStagedDiff(repoPath) → sakigit review --repo . --staged 调用
+  - reviewWorkingTreeDiff(repoPath) → sakigit review --repo . 调用
   - reviewDiff(diffText) → 支持从 stdin 读取 diff 的场景
   - cancel() / isReviewing() → CLI 场景中不需要（同步调用）
 
@@ -679,8 +679,8 @@ settingsService()、gitService()）。
 #!/bin/bash
 # .git/hooks/pre-commit
 
-echo "Running RepoMind AI code review..."
-RESULT=$(repomind review --repo . --staged --strict 2>&1)
+echo "Running SakiGit AI code review..."
+RESULT=$(sakigit review --repo . --staged --strict 2>&1)
 EXIT_CODE=$?
 
 if [ $EXIT_CODE -ne 0 ]; then
@@ -710,7 +710,7 @@ COMMIT_MSG=$(cat "$COMMIT_MSG_FILE")
 # 如果提交信息为空或只有注释，自动生成
 if [ -z "$(echo "$COMMIT_MSG" | grep -v '^#')" ]; then
     echo "Commit message is empty. Generating with AI..."
-    SUGGESTION=$(repomind commit-message --repo . 2>&1)
+    SUGGESTION=$(sakigit commit-message --repo . 2>&1)
 
     if [ $? -eq 0 ]; then
         FULL_MSG=$(echo "$SUGGESTION" | jq -r '.fullMessage')
@@ -758,7 +758,7 @@ while read LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
     # 获取 diff 并发送给 AI 审查（通过管道）
     DIFF=$(git diff "$RANGE" 2>/dev/null)
     if [ -n "$DIFF" ]; then
-        RESULT=$(echo "$DIFF" | repomind review --repo . --stdin --strict 2>&1)
+        RESULT=$(echo "$DIFF" | sakigit review --repo . --stdin --strict 2>&1)
         # ... 处理结果
     fi
 done
@@ -769,10 +769,10 @@ done
 建议在 CLI 中新增 `hook install` 子命令（后续扩展），自动安装 Hook 脚本：
 
 ```bash
-repomind hook install          # 安装所有 hook 到当前仓库
-repomind hook install pre-commit  # 仅安装 pre-commit
-repomind hook uninstall        # 卸载
-repomind hook status           # 查看 hook 安装状态
+sakigit hook install          # 安装所有 hook 到当前仓库
+sakigit hook install pre-commit  # 仅安装 pre-commit
+sakigit hook uninstall        # 卸载
+sakigit hook status           # 查看 hook 安装状态
 ```
 
 初期可以手动提供 Hook 脚本模板（放在 help/hooks/ 目录下），用户手动复制到
@@ -805,10 +805,10 @@ repomind hook status           # 查看 hook 安装状态
 
 ```bash
 # 从管道读取 diff
-git diff HEAD~1 | repomind review --stdin
+git diff HEAD~1 | sakigit review --stdin
 
 # 审查任意 diff 文件
-cat some_diff.patch | repomind review --stdin
+cat some_diff.patch | sakigit review --stdin
 ```
 
 实现：
@@ -821,9 +821,9 @@ cat some_diff.patch | repomind review --stdin
 用途：控制输出格式，适配不同的消费方
 
 ```bash
-repomind review --repo . --format json   # JSON（默认）
-repomind review --repo . --format text   # 人类可读的纯文本
-repomind review --repo . --format short  # 仅输出 file:line:severity:title
+sakigit review --repo . --format json   # JSON（默认）
+sakigit review --repo . --format text   # 人类可读的纯文本
+sakigit review --repo . --format short  # 仅输出 file:line:severity:title
 ```
 
 建议初期仅实现 JSON 格式，后续按需添加。
@@ -833,7 +833,7 @@ repomind review --repo . --format short  # 仅输出 file:line:severity:title
 用途：在多项目或 CI 环境中指定不同的 AI 配置
 
 ```bash
-repomind commit-message --repo . --config /path/to/repomind.conf
+sakigit commit-message --repo . --config /path/to/sakigit.conf
 ```
 
 建议列为低优先级，初期不实现。
@@ -841,8 +841,8 @@ repomind commit-message --repo . --config /path/to/repomind.conf
 ### 10.4 --quiet / --verbose
 
 ```bash
-repomind review --repo . --quiet     # 仅输出 JSON，不输出进度信息
-repomind review --repo . --verbose   # 输出详细的调试信息
+sakigit review --repo . --quiet     # 仅输出 JSON，不输出进度信息
+sakigit review --repo . --verbose   # 输出详细的调试信息
 ```
 
 
@@ -921,15 +921,15 @@ repomind review --repo . --verbose   # 输出详细的调试信息
 建议采用统一格式：
 
 ```
-repomind <command>: <error-type>: <detail>
+sakigit <command>: <error-type>: <detail>
 ```
 
 示例：
 ```
-repomind commit-message: error: Repository not found: /path/to/nowhere
-repomind commit-message: error: No staged changes found. Please stage files first.
-repomind review: error: AI service not configured. Run 'repomind config' to set up.
-repomind review: error: API request timeout after 30 seconds.
+sakigit commit-message: error: Repository not found: /path/to/nowhere
+sakigit commit-message: error: No staged changes found. Please stage files first.
+sakigit review: error: AI service not configured. Run 'sakigit config' to set up.
+sakigit review: error: API request timeout after 30 seconds.
 ```
 
 ### 12.3 进度指示
@@ -937,7 +937,7 @@ repomind review: error: API request timeout after 30 seconds.
 由于 AI 调用可能需要 10-30 秒，建议在 stderr 输出进度信息（不影响 stdout 的 JSON 解析）：
 
 ```
-$ repomind review --repo . --staged
+$ sakigit review --repo . --staged
 Analyzing staged changes... (stderr)
 Fetching 3 files, 157 lines of diff... (stderr)
 Waiting for AI response... (stderr)
@@ -1025,10 +1025,10 @@ CLI 模式下 API Key 同样从 QSettings 读取（SettingsService）。
 建议支持通过环境变量设置 API 配置：
 
 ```bash
-export REPOMIND_AI_PROVIDER=openai
-export REPOMIND_AI_API_KEY=sk-xxxxxxxx
-export REPOMIND_AI_MODEL=gpt-4o
-repomind commit-message --repo .
+export SAKIGIT_AI_PROVIDER=openai
+export SAKIGIT_AI_API_KEY=sk-xxxxxxxx
+export SAKIGIT_AI_MODEL=gpt-4o
+sakigit commit-message --repo .
 ```
 
 优先级：环境变量 > QSettings > 默认值
@@ -1036,7 +1036,7 @@ repomind commit-message --repo .
 ### 14.2 Hook 中的权限问题
 
 Git Hook 在 git 进程的上下文中运行，继承 git 进程的环境变量。
-确保 Hook 脚本能找到 repomind 可执行文件（建议将其放在 PATH 中）。
+确保 Hook 脚本能找到 sakigit 可执行文件（建议将其放在 PATH 中）。
 
 ### 14.3 敏感信息泄露防护
 
@@ -1044,7 +1044,7 @@ Hook 脚本在执行 review 时会将 diff 发送到 AI API。
 用户应知晓此行为并确保：
   - 不在 diff 中硬编码密钥
   - 使用 --dry-run 模式预览将要发送的内容
-  - 配置 .repomindignore 排除敏感文件
+  - 配置 .sakigitignore 排除敏感文件
 
 
 ------------------------------------------------------------------------------
@@ -1073,7 +1073,7 @@ Step 3：主程序入口
 Step 4：Git Hook 集成
   - Hook 脚本模板（help/hooks/）
   - Hook 使用文档
-  - Hook 安装工具（可选，`repomind hook install`）
+  - Hook 安装工具（可选，`sakigit hook install`）
 
 
 ------------------------------------------------------------------------------
@@ -1092,10 +1092,10 @@ Step 4：Git Hook 集成
 
 ### 与 Phase 8（多 Remote 管理）的关系
   - 无直接关联
-  - 但可以后续扩展 `repomind remote list/add/remove` CLI 子命令
+  - 但可以后续扩展 `sakigit remote list/add/remove` CLI 子命令
 
 ### 与 Phase 9（GitHub 登录与 Pull Request）的关系
-  - 可以后续扩展 `repomind pr list/create/merge` CLI 子命令
+  - 可以后续扩展 `sakigit pr list/create/merge` CLI 子命令
   - 当前 CLI 框架通过 CliCommand 抽象基类预留了扩展能力
 
 ### 与 Phase 10（测试、打包、质量优化）的关系
@@ -1119,7 +1119,7 @@ Step 4：Git Hook 集成
 | Git Hook 模板            | 仅文字说明                     | 提供可执行的 Shell 模板文件      |
 | Hook 安装工具            | 未提及                         | 手动复制模板（未来实现自动安装）  |
 | AI 配置未设置时的行为     | 未明确                         | exitCode=3 + 明确错误提示        |
-| 环境变量支持              | 未提及                         | REPOMIND_AI_* 环境变量支持       |
+| 环境变量支持              | 未提及                         | SAKIGIT_AI_* 环境变量支持       |
 | 构建方案                  | 单一可执行文件                 | 建议方案 A（两文件）/ 方案 B 可选 |
 | AIService.h 修改          | 计划修改                       | 建议不需要修改（现有接口已满足）   |
 | CommitMessageService.h    | 计划修改                       | 建议不需要修改（现有接口已满足）   |

@@ -170,10 +170,10 @@ RunMode detectRunMode(const QStringList& arguments)
 void printHelp()
 {
     QTextStream out(stdout);
-    out << "RepoMind - Git Repository Analysis Tool\n"
+    out << "SakiGit - Git Repository Analysis Tool\n"
         << "\n"
-        << "Usage: RepoMind [options]\n"
-        << "       RepoMind <command> [command-options]\n"
+        << "Usage: SakiGit [options]\n"
+        << "       SakiGit <command> [command-options]\n"
         << "\n"
         << "Commands:\n"
         << "  commit-message    Generate AI commit message from staged changes\n"
@@ -206,7 +206,7 @@ void printHelp()
         << "  --run-all-tests                  Run all test suites\n"
         << "  --help                           Show this help message\n"
         << "\n"
-        << "Without any test options, RepoMind launches the graphical interface.\n";
+        << "Without any test options, SakiGit launches the graphical interface.\n";
 }
 
 // 模板函数：运行单个测试类，消除 9 个几乎相同的 runXxxTest() 函数
@@ -324,37 +324,37 @@ int main(int argc, char* argv[])
     }
 
     // 测试模式统一通过模板宏展开
-#define REPOMIND_RUN_TEST(TestClass, TestName) \
+#define SAKIGIT_RUN_TEST(TestClass, TestName) \
     case RunMode::TestClass: { \
         QCoreApplication coreApp(argc, argv); \
         return runSingleTest<TestClass>(TestName); \
     }
 
-    REPOMIND_RUN_TEST(DiffParseTest,           "DiffParseTest")
-    REPOMIND_RUN_TEST(GitCommandExecutorTest,   "GitCommandExecutorTest")
-    REPOMIND_RUN_TEST(RepositoryServiceTest,    "RepositoryServiceTest")
-    REPOMIND_RUN_TEST(BranchServiceTest,        "BranchServiceTest")
-    REPOMIND_RUN_TEST(SyncServiceTest,          "SyncServiceTest")
-    REPOMIND_RUN_TEST(SettingServiceTest,       "SettingServiceTest")
-    REPOMIND_RUN_TEST(FileChangeModelTest,      "FileChangeModelTest")
-    REPOMIND_RUN_TEST(CommitHistoryModelTest,   "CommitHistoryModelTest")
-    REPOMIND_RUN_TEST(BranchListModelTest,      "BranchListModelTest")
-    REPOMIND_RUN_TEST(StashServiceTest,         "StashServiceTest")
-    REPOMIND_RUN_TEST(StashListModelTest,       "StashListModelTest")
-    REPOMIND_RUN_TEST(RemoteServiceTest,        "RemoteServiceTest")
-    REPOMIND_RUN_TEST(AIServiceTest,            "AIServiceTest")
-    REPOMIND_RUN_TEST(CommitMessageServiceTest,  "CommitMessageServiceTest")
-    REPOMIND_RUN_TEST(AuthServiceTest,          "AuthServiceTest")
-    REPOMIND_RUN_TEST(CredentialStoreTest,      "CredentialStoreTest")
-    REPOMIND_RUN_TEST(PullRequestServiceTest,   "PullRequestServiceTest")
-    REPOMIND_RUN_TEST(PullRequestModelTest,     "PullRequestModelTest")
-    REPOMIND_RUN_TEST(CodeReviewServiceTest,      "CodeReviewServiceTest")
-    REPOMIND_RUN_TEST(ReviewFindingModelTest,     "ReviewFindingModelTest")
-    REPOMIND_RUN_TEST(CliCommandParserTest,       "CliCommandParserTest")
-    REPOMIND_RUN_TEST(GenerateCommitCommandTest,   "GenerateCommitCommandTest")
-    REPOMIND_RUN_TEST(ReviewCommandTest,           "ReviewCommandTest")
+    SAKIGIT_RUN_TEST(DiffParseTest,           "DiffParseTest")
+    SAKIGIT_RUN_TEST(GitCommandExecutorTest,   "GitCommandExecutorTest")
+    SAKIGIT_RUN_TEST(RepositoryServiceTest,    "RepositoryServiceTest")
+    SAKIGIT_RUN_TEST(BranchServiceTest,        "BranchServiceTest")
+    SAKIGIT_RUN_TEST(SyncServiceTest,          "SyncServiceTest")
+    SAKIGIT_RUN_TEST(SettingServiceTest,       "SettingServiceTest")
+    SAKIGIT_RUN_TEST(FileChangeModelTest,      "FileChangeModelTest")
+    SAKIGIT_RUN_TEST(CommitHistoryModelTest,   "CommitHistoryModelTest")
+    SAKIGIT_RUN_TEST(BranchListModelTest,      "BranchListModelTest")
+    SAKIGIT_RUN_TEST(StashServiceTest,         "StashServiceTest")
+    SAKIGIT_RUN_TEST(StashListModelTest,       "StashListModelTest")
+    SAKIGIT_RUN_TEST(RemoteServiceTest,        "RemoteServiceTest")
+    SAKIGIT_RUN_TEST(AIServiceTest,            "AIServiceTest")
+    SAKIGIT_RUN_TEST(CommitMessageServiceTest,  "CommitMessageServiceTest")
+    SAKIGIT_RUN_TEST(AuthServiceTest,          "AuthServiceTest")
+    SAKIGIT_RUN_TEST(CredentialStoreTest,      "CredentialStoreTest")
+    SAKIGIT_RUN_TEST(PullRequestServiceTest,   "PullRequestServiceTest")
+    SAKIGIT_RUN_TEST(PullRequestModelTest,     "PullRequestModelTest")
+    SAKIGIT_RUN_TEST(CodeReviewServiceTest,      "CodeReviewServiceTest")
+    SAKIGIT_RUN_TEST(ReviewFindingModelTest,     "ReviewFindingModelTest")
+    SAKIGIT_RUN_TEST(CliCommandParserTest,       "CliCommandParserTest")
+    SAKIGIT_RUN_TEST(GenerateCommitCommandTest,   "GenerateCommitCommandTest")
+    SAKIGIT_RUN_TEST(ReviewCommandTest,           "ReviewCommandTest")
 
-#undef REPOMIND_RUN_TEST
+#undef SAKIGIT_RUN_TEST
 
     case RunMode::Cli: {
         // 委托给 CliMain.cpp 中定义的 CLI 入口函数

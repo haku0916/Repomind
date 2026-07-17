@@ -90,19 +90,19 @@ QString AIService::configurationError() const
     const QString provider = m_settings->aiProvider();
     if (provider.isEmpty()) {
         return QStringLiteral("AI provider is not set. "
-                              "Please configure AI provider in RepoMind Settings.");
+                              "Please configure AI provider in SakiGit Settings.");
     }
 
     const QString apiKey = m_settings->aiApiKey();
     if (apiKey.isEmpty()) {
         return QStringLiteral("AI API key is not set. "
-                              "Please configure API key in RepoMind Settings.");
+                              "Please configure API key in SakiGit Settings.");
     }
 
     const QString model = m_settings->aiModel();
     if (model.isEmpty()) {
         return QStringLiteral("AI model is not set. "
-                              "Please configure model in RepoMind Settings.");
+                              "Please configure model in SakiGit Settings.");
     }
 
     if (!m_client) {

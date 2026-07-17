@@ -77,8 +77,8 @@ bool AuthServiceTest::runAll(QString* errorMessage)
 // 测试 1: 登录成功
 bool AuthServiceTest::loginSuccessTest(QString* errorMessage)
 {
-    QCoreApplication::setOrganizationName(QStringLiteral("RepoMindTest"));
-    QCoreApplication::setApplicationName(QStringLiteral("RepoMindTest_Auth1"));
+    QCoreApplication::setOrganizationName(QStringLiteral("SakiGitTest"));
+    QCoreApplication::setApplicationName(QStringLiteral("SakiGitTest_Auth1"));
 
     MockHttpClient* mockHttp = new MockHttpClient(200, VALID_USER_JSON);
     GitHubProvider provider(mockHttp);
@@ -120,8 +120,8 @@ bool AuthServiceTest::loginSuccessTest(QString* errorMessage)
 // 测试 2: 登录失败
 bool AuthServiceTest::loginFailureTest(QString* errorMessage)
 {
-    QCoreApplication::setOrganizationName(QStringLiteral("RepoMindTest"));
-    QCoreApplication::setApplicationName(QStringLiteral("RepoMindTest_Auth2"));
+    QCoreApplication::setOrganizationName(QStringLiteral("SakiGitTest"));
+    QCoreApplication::setApplicationName(QStringLiteral("SakiGitTest_Auth2"));
 
     MockHttpClient* mockHttp = new MockHttpClient(401, ERROR_JSON);
     GitHubProvider provider(mockHttp);

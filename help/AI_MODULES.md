@@ -1,4 +1,4 @@
-# RepoMind AI 模块技术文档
+# SakiGit AI 模块技术文档
 
 ## 一、整体架构
 

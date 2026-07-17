@@ -567,7 +567,7 @@ main.cpp        程序入口
 # 十二、MVP 最终验收流程
 
 ```text
-1. 启动 RepoMind
+1. 启动 SakiGit
 2. 打开一个已有 Git 仓库
 3. 显示当前分支
 4. 显示文件变更
