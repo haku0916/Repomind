@@ -277,6 +277,16 @@ QString MainWindow::currentRepositoryPath() const
     return m_currentRepositoryPath;
 }
 
+QString MainWindow::selectedRemote() const
+{
+    return m_selectedRemote;
+}
+
+void MainWindow::setSelectedRemote(const QString& remote)
+{
+    m_selectedRemote = remote.trimmed();
+}
+
 // ========== 页面与状态 ==========
 
 void MainWindow::setCurrentPage(Page page)
@@ -805,10 +815,13 @@ void MainWindow::setupCentralArea()
         containerAction->setDefaultWidget(container);
         remoteMenu->addAction(containerAction);
 
-        // Left-click → switch current remote (update button text)
+        // Left-click → switch current remote (update button text + store selection)
         connect(remoteList, &QListView::clicked, this, [this, remoteBtn](const QModelIndex& idx) {
             const QString name = idx.data(Qt::DisplayRole).toString();
-            if (!name.isEmpty()) updateHeaderValue(remoteBtn, name);
+            if (!name.isEmpty()) {
+                updateHeaderValue(remoteBtn, name);
+                setSelectedRemote(name);
+            }
         });
 
         // Right-click context menu: Rename, Change URL, Remove

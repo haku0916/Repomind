@@ -708,16 +708,18 @@ Result<void> GitService::push(const QString& repositoryPath,
     QStringList arguments;
     arguments << QStringLiteral("push");
 
-    // 自动设置上游分支，避免首次推送时报 "no upstream branch" 错误
-    arguments << QStringLiteral("--set-upstream");
+    const QString cleanRemote = remoteName.trimmed();
+    const QString cleanBranch = branchName.trimmed();
 
-    if (!remoteName.trimmed().isEmpty()) {
-        arguments << remoteName.trimmed();
+    if (!cleanRemote.isEmpty() && !cleanBranch.isEmpty()) {
+        // 指定了 remote 和 branch → 设置上游并推送
+        arguments << QStringLiteral("--set-upstream")
+                  << cleanRemote << cleanBranch;
+    } else if (!cleanRemote.isEmpty()) {
+        // 仅指定 remote → git push <remote>
+        arguments << cleanRemote;
     }
-
-    if (!branchName.trimmed().isEmpty()) {
-        arguments << branchName.trimmed();
-    }
+    // 都未指定 → git push（使用已配置的上游，由 git 默认行为处理）
 
     return toVoidResult(m_executor.run(arguments, repositoryPath));
 }

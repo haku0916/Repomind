@@ -64,7 +64,7 @@ Error gitCommandError(const GitCommandExecutor::CommandResult& result,
 
 GitCommandExecutor::GitCommandExecutor()
     : m_gitExecutablePath(QStringLiteral("git")),
-    m_timeoutMs(30000)
+    m_timeoutMs(120000)
 {
 }
 

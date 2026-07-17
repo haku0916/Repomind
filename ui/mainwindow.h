@@ -99,6 +99,8 @@ public:
                               const QString& stateHint = QString());
     QString currentRepositoryName() const;
     QString currentRepositoryPath() const;
+    QString selectedRemote() const;
+    void setSelectedRemote(const QString& remote);
 
     // -- 页面与状态 --
 
@@ -252,6 +254,7 @@ private:
     QString m_currentRepositoryName;
     QString m_currentRepositoryPath;
     QString m_currentRepositoryBranch;
+    QString m_selectedRemote;
     bool m_busy;
 
     // 分支模型（供顶栏下拉菜单使用）

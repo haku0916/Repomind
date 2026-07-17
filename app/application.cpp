@@ -479,7 +479,9 @@ void Application::connectMainWindowSignals()
         }
 
         showInfo(QStringLiteral("Fetching..."));
-        m_appContext->syncController()->fetch(currentRepositoryPath());
+        const QString remote = m_mainWindow->selectedRemote();
+        m_appContext->syncController()->fetch(currentRepositoryPath(),
+            remote.isEmpty() ? QStringLiteral("origin") : remote);
     });
 
     QObject::connect(window, &MainWindow::pullRequested, window, [this]() {
@@ -497,9 +499,10 @@ void Application::connectMainWindowSignals()
         }
 
         showInfo(QStringLiteral("Pushing..."));
-        // 传入当前分支名，确保首次推送时 --set-upstream 能正常工作
         const QString branchName = currentBranchNameForPath(currentRepositoryPath());
-        m_appContext->syncController()->push(currentRepositoryPath(), QString(), branchName);
+        const QString remote = m_mainWindow->selectedRemote();
+        m_appContext->syncController()->push(currentRepositoryPath(),
+            remote.isEmpty() ? QStringLiteral("origin") : remote, branchName);
     });
 
     QObject::connect(window, &MainWindow::repositoryActivated, window, [this](const QModelIndex& index) {
