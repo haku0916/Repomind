@@ -14,7 +14,7 @@ qt_add_executable(SakiGit
     ui/mainwindow.cpp
     ui/mainwindow.h
     ui/mainwindow.ui
-    ${CMAKE_CURRENT_SOURCE_DIR}/resources/sakigit.qrc
+    ${CMAKE_CURRENT_SOURCE_DIR}/resources/repomind.qrc
     domain/gittypes.h domain/gittypes.cpp
     domain/Stash.h domain/Stash.cpp
     domain/Remote.h domain/Remote.cpp
