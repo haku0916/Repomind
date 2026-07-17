@@ -76,8 +76,10 @@ public slots:
     // 异步执行 fetch
     void fetch(const QString& repositoryPath, const QString& remoteName = QStringLiteral("origin"));
 
-    // 异步执行 pull
-    void pull(const QString& repositoryPath);
+    // 异步执行 pull（默认使用 --rebase，避免多余 merge commit）
+    void pull(const QString& repositoryPath,
+              const QString& remoteName = QString(),
+              bool useRebase = true);
 
     // 异步执行 push
     void push(const QString& repositoryPath,

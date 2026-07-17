@@ -29,6 +29,10 @@ QProcessEnvironment utf8ProcessEnvironment()
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     environment.insert(QStringLiteral("LANG"), QStringLiteral("C.UTF-8"));
     environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C.UTF-8"));
+    // 禁止 Git 通过终端交互式询问用户名/密码。
+    // QProcess 没有分配终端，如果 Git 尝试交互式提示会导致进程挂起直到超时（默认 30s）。
+    // 设置此变量后，Git 会立即失败并返回错误，而不是阻塞。
+    environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
     return environment;
 }
 
@@ -576,4 +580,50 @@ Result<void> GitCommandExecutor::remoteSetUrl(const QString& repositoryPath,
     }
 
     return Result<void>::success();
+}
+
+Result<QString> GitCommandExecutor::readConfig(const QString& key,
+                                                const QString& workingDirectory,
+                                                bool global) const
+{
+    const QString cleanKey = key.trimmed();
+    if (cleanKey.isEmpty()) {
+        return Result<QString>::failure(
+            Error::invalidArgument(QStringLiteral("Config key cannot be empty.")));
+    }
+
+    QStringList arguments;
+    arguments << QStringLiteral("config");
+    if (global) {
+        arguments << QStringLiteral("--global");
+    }
+    arguments << cleanKey;
+
+    const Result<QString> result = executeAndCheck(
+        arguments, workingDirectory, QStringLiteral("readConfig"));
+    if (result.isFailure())
+        return Result<QString>::failure(
+            result.error().withContextValue(QStringLiteral("configKey"), cleanKey));
+    return Result<QString>::success(result.value().trimmed());
+}
+
+Result<void> GitCommandExecutor::writeConfig(const QString& key,
+                                              const QString& value,
+                                              const QString& workingDirectory,
+                                              bool global) const
+{
+    const QString cleanKey = key.trimmed();
+    if (cleanKey.isEmpty()) {
+        return Result<void>::failure(
+            Error::invalidArgument(QStringLiteral("Config key cannot be empty.")));
+    }
+
+    QStringList arguments;
+    arguments << QStringLiteral("config");
+    if (global) {
+        arguments << QStringLiteral("--global");
+    }
+    arguments << cleanKey << value;
+
+    return executeAndCheckVoid(arguments, workingDirectory, QStringLiteral("writeConfig"));
 }

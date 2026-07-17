@@ -222,6 +222,8 @@ void BranchController::setRebaseController(RebaseController* controller)
 void BranchController::setGitTaskRunner(GitTaskRunner* taskRunner)
 {
     if (m_taskRunner) {
+        QObject::disconnect(m_taskRunner, &GitTaskRunner::branchesLoaded,
+                            this, &BranchController::onBranchesLoaded);
         QObject::disconnect(m_taskRunner, &GitTaskRunner::branchCreated,
                             this, &BranchController::onBranchCreated);
         QObject::disconnect(m_taskRunner, &GitTaskRunner::branchCheckedOut,
@@ -233,6 +235,8 @@ void BranchController::setGitTaskRunner(GitTaskRunner* taskRunner)
     m_taskRunner = taskRunner;
 
     if (m_taskRunner) {
+        QObject::connect(m_taskRunner, &GitTaskRunner::branchesLoaded,
+                         this, &BranchController::onBranchesLoaded);
         QObject::connect(m_taskRunner, &GitTaskRunner::branchCreated,
                          this, &BranchController::onBranchCreated);
         QObject::connect(m_taskRunner, &GitTaskRunner::branchCheckedOut,
@@ -355,13 +359,21 @@ void BranchController::showRebaseDialog(const QString& repoPath,
 
 void BranchController::onMergeCompleted(const GitOperationResult& result)
 {
-    loadBranches(m_currentRepoPath);
+    if (m_taskRunner) {
+        m_taskRunner->loadBranches(m_currentRepoPath);
+    } else {
+        loadBranches(m_currentRepoPath);
+    }
     emit mergeRebaseCompleted(QStringLiteral("merge"), result.summary());
 }
 
 void BranchController::onMergeConflict(const GitOperationResult& result)
 {
-    loadBranches(m_currentRepoPath);
+    if (m_taskRunner) {
+        m_taskRunner->loadBranches(m_currentRepoPath);
+    } else {
+        loadBranches(m_currentRepoPath);
+    }
     emit mergeRebaseCompleted(QStringLiteral("merge"),
                               result.summary() + QStringLiteral("\n冲突文件: ")
                               + result.conflictFiles.join(QStringLiteral(", ")));
@@ -376,13 +388,21 @@ void BranchController::onMergeFailed(const QString& errorMessage)
 
 void BranchController::onRebaseCompleted(const GitOperationResult& result)
 {
-    loadBranches(m_currentRepoPath);
+    if (m_taskRunner) {
+        m_taskRunner->loadBranches(m_currentRepoPath);
+    } else {
+        loadBranches(m_currentRepoPath);
+    }
     emit mergeRebaseCompleted(QStringLiteral("rebase"), result.summary());
 }
 
 void BranchController::onRebaseConflict(const GitOperationResult& result)
 {
-    loadBranches(m_currentRepoPath);
+    if (m_taskRunner) {
+        m_taskRunner->loadBranches(m_currentRepoPath);
+    } else {
+        loadBranches(m_currentRepoPath);
+    }
     emit mergeRebaseCompleted(QStringLiteral("rebase"),
                               result.summary() + QStringLiteral("\n冲突文件: ")
                               + result.conflictFiles.join(QStringLiteral(", ")));
@@ -418,10 +438,31 @@ void BranchController::connectMergeRebaseSignals()
 
 // -- GitTaskRunner 异步回调 --
 
+void BranchController::onBranchesLoaded(bool success, const QString& repoPath,
+                                         const QList<Branch>& branches,
+                                         const QString& errorMessage)
+{
+    if (!success) {
+        emit errorOccurred(QStringLiteral("loadBranches"), errorMessage);
+        return;
+    }
+
+    if (m_branchListModel) {
+        const std::vector<Branch> branchVector(branches.begin(), branches.end());
+        m_branchListModel->setBranches(branchVector);
+    }
+
+    emit branchesLoaded(true, QString());
+}
+
 void BranchController::onBranchCreated(bool success, const QString& repoPath, const QString& branchName, const QString& errorMessage)
 {
     if (success) {
-        loadBranches(repoPath);
+        if (m_taskRunner) {
+            m_taskRunner->loadBranches(repoPath);
+        } else {
+            loadBranches(repoPath);
+        }
         emit operationFinished(QStringLiteral("createBranch"), true, QString());
     } else {
         emit operationFinished(QStringLiteral("createBranch"), false, errorMessage);
@@ -432,7 +473,12 @@ void BranchController::onBranchCreated(bool success, const QString& repoPath, co
 void BranchController::onBranchCheckedOut(bool success, const QString& repoPath, const QString& branchName, const QString& errorMessage)
 {
     if (success) {
-        loadBranches(repoPath);
+        // 异步加载分支列表，避免主线程调用同步 QProcess 导致 UI 卡顿
+        if (m_taskRunner) {
+            m_taskRunner->loadBranches(repoPath);
+        } else {
+            loadBranches(repoPath);
+        }
         emit operationFinished(QStringLiteral("checkoutBranch"), true, QString());
     } else {
         emit operationFinished(QStringLiteral("checkoutBranch"), false, errorMessage);
@@ -443,7 +489,11 @@ void BranchController::onBranchCheckedOut(bool success, const QString& repoPath,
 void BranchController::onBranchDeleted(bool success, const QString& repoPath, const QString& branchName, const QString& errorMessage)
 {
     if (success) {
-        loadBranches(repoPath);
+        if (m_taskRunner) {
+            m_taskRunner->loadBranches(repoPath);
+        } else {
+            loadBranches(repoPath);
+        }
         emit operationFinished(QStringLiteral("deleteBranch"), true, QString());
     } else {
         emit operationFinished(QStringLiteral("deleteBranch"), false, errorMessage);

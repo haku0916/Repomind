@@ -395,7 +395,9 @@ void GitTaskRunner::fetch(const QString& repositoryPath, const QString& remoteNa
     });
 }
 
-void GitTaskRunner::pull(const QString& repositoryPath)
+void GitTaskRunner::pull(const QString& repositoryPath,
+                           const QString& remoteName,
+                           bool useRebase)
 {
     const QString taskName = QStringLiteral("pull");
     startTask(taskName);
@@ -403,8 +405,8 @@ void GitTaskRunner::pull(const QString& repositoryPath)
     const GitService service = m_service;
     QPointer<GitTaskRunner> self(this);
 
-    QtConcurrent::run([self, service, repositoryPath, taskName]() {
-        const Result<void> result = service.pull(repositoryPath);
+    QtConcurrent::run([self, service, repositoryPath, remoteName, useRebase, taskName]() {
+        const Result<void> result = service.pull(repositoryPath, remoteName, useRebase);
 
         if (!self) {
             return;

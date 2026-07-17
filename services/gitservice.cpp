@@ -686,9 +686,19 @@ Result<void> GitService::fetch(const QString& repositoryPath, const QString& rem
     return toVoidResult(m_executor.run(arguments, repositoryPath));
 }
 
-Result<void> GitService::pull(const QString& repositoryPath) const
+Result<void> GitService::pull(const QString& repositoryPath,
+                             const QString& remoteName,
+                             bool useRebase) const
 {
-    return toVoidResult(m_executor.run(QStringList() << QStringLiteral("pull"), repositoryPath));
+    QStringList arguments;
+    arguments << QStringLiteral("pull");
+    if (useRebase) {
+        arguments << QStringLiteral("--rebase");
+    }
+    if (!remoteName.trimmed().isEmpty()) {
+        arguments << remoteName.trimmed();
+    }
+    return toVoidResult(m_executor.run(arguments, repositoryPath));
 }
 
 Result<void> GitService::push(const QString& repositoryPath,
@@ -697,6 +707,9 @@ Result<void> GitService::push(const QString& repositoryPath,
 {
     QStringList arguments;
     arguments << QStringLiteral("push");
+
+    // 自动设置上游分支，避免首次推送时报 "no upstream branch" 错误
+    arguments << QStringLiteral("--set-upstream");
 
     if (!remoteName.trimmed().isEmpty()) {
         arguments << remoteName.trimmed();
@@ -934,37 +947,37 @@ Result<void> GitService::abortRebase(const QString& repoPath) const
 
 Result<bool> GitService::isMerging(const QString& repoPath) const
 {
-    const Result<GitCommandExecutor::CommandResult> rootResult = m_executor.run(
+    const Result<GitCommandExecutor::CommandResult> gitDirResult = m_executor.run(
         QStringList() << QStringLiteral("rev-parse")
-                      << QStringLiteral("--show-toplevel"),
+                      << QStringLiteral("--git-dir"),
         repoPath);
 
-    if (rootResult.isFailure() || !rootResult.value().isSuccess()) {
+    if (gitDirResult.isFailure() || !gitDirResult.value().isSuccess()) {
         return Result<bool>::failure(
-            QStringLiteral("Cannot determine repository root."));
+            QStringLiteral("Cannot determine git directory."));
     }
 
-    const QString gitDir = rootResult.value().standardOutput.trimmed();
-    const QString mergeHeadPath = gitDir + QStringLiteral("/.git/MERGE_HEAD");
+    const QString gitDir = gitDirResult.value().standardOutput.trimmed();
+    const QString mergeHeadPath = gitDir + QStringLiteral("/MERGE_HEAD");
 
     return Result<bool>::success(QFileInfo::exists(mergeHeadPath));
 }
 
 Result<bool> GitService::isRebasing(const QString& repoPath) const
 {
-    const Result<GitCommandExecutor::CommandResult> rootResult = m_executor.run(
+    const Result<GitCommandExecutor::CommandResult> gitDirResult = m_executor.run(
         QStringList() << QStringLiteral("rev-parse")
-                      << QStringLiteral("--show-toplevel"),
+                      << QStringLiteral("--git-dir"),
         repoPath);
 
-    if (rootResult.isFailure() || !rootResult.value().isSuccess()) {
+    if (gitDirResult.isFailure() || !gitDirResult.value().isSuccess()) {
         return Result<bool>::failure(
-            QStringLiteral("Cannot determine repository root."));
+            QStringLiteral("Cannot determine git directory."));
     }
 
-    const QString gitDir = rootResult.value().standardOutput.trimmed();
-    const QString rebaseMergeDir = gitDir + QStringLiteral("/.git/rebase-merge");
-    const QString rebaseApplyDir = gitDir + QStringLiteral("/.git/rebase-apply");
+    const QString gitDir = gitDirResult.value().standardOutput.trimmed();
+    const QString rebaseMergeDir = gitDir + QStringLiteral("/rebase-merge");
+    const QString rebaseApplyDir = gitDir + QStringLiteral("/rebase-apply");
 
     return Result<bool>::success(
         QFileInfo::exists(rebaseMergeDir) || QFileInfo::exists(rebaseApplyDir));
@@ -1306,6 +1319,21 @@ Result<void> GitService::setRemoteUrl(const QString& repoPath,
     }
 
     return m_executor.remoteSetUrl(repoPath, cleanName, cleanUrl);
+}
+
+Result<QString> GitService::readConfig(const QString& key,
+                                        const QString& repoPath,
+                                        bool global) const
+{
+    return m_executor.readConfig(key, repoPath, global);
+}
+
+Result<void> GitService::writeConfig(const QString& key,
+                                      const QString& value,
+                                      const QString& repoPath,
+                                      bool global) const
+{
+    return m_executor.writeConfig(key, value, repoPath, global);
 }
 
 // ============================================================================

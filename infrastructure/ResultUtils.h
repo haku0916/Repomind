@@ -20,7 +20,12 @@ inline Result<void> toVoidResult(const Result<GitCommandExecutor::CommandResult>
     }
 
     if (!result.value().isSuccess()) {
-        return Result<void>::failure(result.value().message());
+        // 在错误消息中附带 exit code 便于调试
+        const auto& cmdResult = result.value();
+        const QString message = QStringLiteral("git exited with code %1: %2")
+            .arg(cmdResult.exitCode)
+            .arg(cmdResult.message());
+        return Result<void>::failure(message);
     }
 
     return Result<void>::success();

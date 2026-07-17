@@ -113,7 +113,10 @@ public:
                        const QString& remoteName = QStringLiteral("origin")) const;
 
     // 拉取当前分支的远程更新
-    Result<void> pull(const QString& repositoryPath) const;
+    // useRebase=true 时使用 git pull --rebase（推荐，避免多余的 merge commit）
+    Result<void> pull(const QString& repositoryPath,
+                     const QString& remoteName = QString(),
+                     bool useRebase = true) const;
 
     // 推送当前分支或指定分支到远程仓库
     Result<void> push(const QString& repositoryPath,
@@ -246,6 +249,17 @@ public:
     Result<void> setRemoteUrl(const QString& repoPath,
                               const QString& name,
                               const QString& url) const;
+
+    // 读取 Git 配置值（默认读取全局配置）
+    Result<QString> readConfig(const QString& key,
+                               const QString& repoPath = QString(),
+                               bool global = true) const;
+
+    // 写入 Git 配置值（默认写入全局配置）
+    Result<void> writeConfig(const QString& key,
+                             const QString& value,
+                             const QString& repoPath = QString(),
+                             bool global = true) const;
 
     // --- Stash 管理 ---
 

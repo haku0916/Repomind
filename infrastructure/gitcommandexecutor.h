@@ -147,6 +147,18 @@ public:
                               const QString& name,
                               const QString& url) const;
 
+    // 读取 Git 配置值（可选 --global / --local，默认 --global）
+    // workingDirectory 为空时使用全局配置，非空时读取当前仓库的本地配置
+    Result<QString> readConfig(const QString& key,
+                               const QString& workingDirectory = QString(),
+                               bool global = true) const;
+
+    // 写入 Git 配置值（可选 --global / --local，默认 --global）
+    Result<void> writeConfig(const QString& key,
+                             const QString& value,
+                             const QString& workingDirectory = QString(),
+                             bool global = true) const;
+
     // 注册命令日志回调（供终端窗口使用）
     void setCommandLogCallback(CommandLogCallback callback);
 

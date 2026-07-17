@@ -2,9 +2,11 @@
 #define BRANCHCONTROLLER_H
 
 #include "domain/GitOperationResult.h"
+#include "domain/branch.h"
 #include "infrastructure/result.h"
 
 #include "BaseController.h"
+#include <QList>
 #include <QString>
 
 class BranchListModel;
@@ -83,6 +85,7 @@ private slots:
     void onRebaseFailed(const QString& errorMessage);
 
     // GitTaskRunner 异步回调
+    void onBranchesLoaded(bool success, const QString& repoPath, const QList<Branch>& branches, const QString& errorMessage);
     void onBranchCreated(bool success, const QString& repoPath, const QString& branchName, const QString& errorMessage);
     void onBranchCheckedOut(bool success, const QString& repoPath, const QString& branchName, const QString& errorMessage);
     void onBranchDeleted(bool success, const QString& repoPath, const QString& branchName, const QString& errorMessage);

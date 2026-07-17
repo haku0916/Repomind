@@ -7,6 +7,7 @@
 #include "repositorysidebar.h"
 #include "PullRequestsPage.h"
 #include "StashPage.h"
+#include "services/gitservice.h"
 #include "services/settingsservice.h"
 #include "TerminalWidget.h"
 
@@ -95,6 +96,7 @@ MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent),
     m_openRepositoryAction(nullptr),
     m_cloneRepositoryAction(nullptr),
+    m_initRepositoryAction(nullptr),
     m_refreshAction(nullptr),
     m_fetchAction(nullptr),
     m_pullAction(nullptr),
@@ -350,6 +352,11 @@ void MainWindow::setSettingsService(SettingsService* settings)
     m_settingsService = settings;
 }
 
+void MainWindow::setGitService(GitService* service)
+{
+    m_gitService = service;
+}
+
 // ========== 内部槽 ==========
 
 void MainWindow::clearCommitMessage()
@@ -403,6 +410,10 @@ void MainWindow::setupActions()
     m_cloneRepositoryAction = new QAction(
         QIcon(QStringLiteral(":/icons/action_clone.svg")), tr("Clone"), this);
 
+    m_initRepositoryAction = new QAction(
+        QIcon(QStringLiteral(":/icons/action_open.svg")), tr("Init..."), this);
+    m_initRepositoryAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
+
     m_refreshAction = new QAction(
         QIcon(QStringLiteral(":/icons/action_refresh.svg")), tr("Refresh"), this);
     m_refreshAction->setShortcut(QKeySequence::Refresh);
@@ -425,6 +436,8 @@ void MainWindow::setupActions()
             this, &MainWindow::openRepositoryRequested);
     connect(m_cloneRepositoryAction, &QAction::triggered,
             this, &MainWindow::cloneRepositoryRequested);
+    connect(m_initRepositoryAction, &QAction::triggered,
+            this, &MainWindow::initRepositoryRequested);
     connect(m_refreshAction, &QAction::triggered,
             this, &MainWindow::refreshRequested);
     connect(m_fetchAction, &QAction::triggered,
@@ -439,6 +452,8 @@ void MainWindow::setupActions()
             this, &MainWindow::loginRequested);
 
     QMenu* fileMenu = menuBar()->addMenu(tr("File"));
+    fileMenu->addAction(m_initRepositoryAction);
+    fileMenu->addSeparator();
     fileMenu->addAction(m_openRepositoryAction);
     fileMenu->addAction(m_cloneRepositoryAction);
     fileMenu->addSeparator();
@@ -576,6 +591,7 @@ void MainWindow::setupCentralArea()
             QMenu ctxMenu(this);
             QAction* openAct = ctxMenu.addAction(tr("Open"));
             QAction* cloneAct = ctxMenu.addAction(tr("Clone"));
+            QAction* initAct = ctxMenu.addAction(tr("Init New..."));
             QAction* refreshAct = ctxMenu.addAction(tr("Refresh"));
             ctxMenu.addSeparator();
             QAction* removeAct = ctxMenu.addAction(tr("Remove"));
@@ -585,6 +601,8 @@ void MainWindow::setupCentralArea()
                 emit openRepositoryRequested();
             } else if (chosen == cloneAct) {
                 emit cloneRepositoryRequested();
+            } else if (chosen == initAct) {
+                emit initRepositoryRequested();
             } else if (chosen == refreshAct) {
                 emit refreshRequested();
             } else if (chosen == removeAct) {
@@ -597,6 +615,7 @@ void MainWindow::setupCentralArea()
 
         // Bottom actions
         repoMenu->addSeparator();
+        repoMenu->addAction(m_initRepositoryAction);
         repoMenu->addAction(m_openRepositoryAction);
         repoMenu->addAction(m_cloneRepositoryAction);
     });
@@ -1181,11 +1200,16 @@ QWidget* MainWindow::createSettingsPage()
     saveBtn->setObjectName(QStringLiteral("settingsSaveButton"));
     layout->addWidget(saveBtn);
 
-    // Connect save: read all fields and write to SettingsService
+    // Connect save: read all fields and write to SettingsService + git config
     connect(saveBtn, &QPushButton::clicked, saveBtn, [=]() {
         if (!m_settingsService) return;
-        m_settingsService->setValue(QStringLiteral("git/userName"), userNameEdit->text().trimmed());
-        m_settingsService->setValue(QStringLiteral("git/userEmail"), userEmailEdit->text().trimmed());
+
+        const QString userName = userNameEdit->text().trimmed();
+        const QString userEmail = userEmailEdit->text().trimmed();
+
+        // 写入 QSettings 作为持久化缓存
+        m_settingsService->setValue(QStringLiteral("git/userName"), userName);
+        m_settingsService->setValue(QStringLiteral("git/userEmail"), userEmail);
         m_settingsService->setDefaultClonePath(defaultPathEdit->text().trimmed());
         m_settingsService->setAIProvider(aiProviderCombo->currentData().toString().isEmpty()
             ? aiProviderCombo->currentText().trimmed()
@@ -1193,6 +1217,27 @@ QWidget* MainWindow::createSettingsPage()
         m_settingsService->setAIApiKey(aiApiKeyEdit->text().trimmed());
         m_settingsService->setAIModel(aiModelEdit->text().trimmed());
         m_settingsService->sync();
+
+        // 写入 git config --global，让 git commit 能识别用户身份
+        if (m_gitService) {
+            if (!userName.isEmpty()) {
+                const auto r = m_gitService->writeConfig(
+                    QStringLiteral("user.name"), userName, QString(), true);
+                if (r.isFailure()) {
+                    setStatusMessage(tr("Warning: failed to set git user.name - %1")
+                        .arg(r.errorMessage()), 4000);
+                }
+            }
+            if (!userEmail.isEmpty()) {
+                const auto r = m_gitService->writeConfig(
+                    QStringLiteral("user.email"), userEmail, QString(), true);
+                if (r.isFailure()) {
+                    setStatusMessage(tr("Warning: failed to set git user.email - %1")
+                        .arg(r.errorMessage()), 4000);
+                }
+            }
+        }
+
         setStatusMessage(tr("Settings saved."), 3000);
         saveBtn->setText(tr("✓ Saved"));
         QTimer::singleShot(2000, saveBtn, [saveBtn]() {
@@ -1205,8 +1250,30 @@ QWidget* MainWindow::createSettingsPage()
     QTimer::singleShot(0, saveBtn, [this, userNameEdit, userEmailEdit, defaultPathEdit,
                                      aiProviderCombo, aiApiKeyEdit, aiModelEdit]() {
         if (!m_settingsService) return;
-        userNameEdit->setText(m_settingsService->value(QStringLiteral("git/userName")).toString());
-        userEmailEdit->setText(m_settingsService->value(QStringLiteral("git/userEmail")).toString());
+
+        // 优先从 git config --global 读取（Git 的真正配置来源）
+        QString gitUserName;
+        QString gitUserEmail;
+        if (m_gitService) {
+            const auto nameResult = m_gitService->readConfig(
+                QStringLiteral("user.name"), QString(), true);
+            if (nameResult.isSuccess() && !nameResult.value().isEmpty()) {
+                gitUserName = nameResult.value();
+            }
+            const auto emailResult = m_gitService->readConfig(
+                QStringLiteral("user.email"), QString(), true);
+            if (emailResult.isSuccess() && !emailResult.value().isEmpty()) {
+                gitUserEmail = emailResult.value();
+            }
+        }
+
+        // 以 git config 为准，QSettings 作为 fallback
+        userNameEdit->setText(!gitUserName.isEmpty()
+            ? gitUserName
+            : m_settingsService->value(QStringLiteral("git/userName")).toString());
+        userEmailEdit->setText(!gitUserEmail.isEmpty()
+            ? gitUserEmail
+            : m_settingsService->value(QStringLiteral("git/userEmail")).toString());
         defaultPathEdit->setText(m_settingsService->defaultClonePath());
         const int idx = aiProviderCombo->findData(m_settingsService->aiProvider());
         if (idx >= 0) aiProviderCombo->setCurrentIndex(idx);
@@ -1260,6 +1327,7 @@ void MainWindow::updateBusyState()
 
     m_openRepositoryAction->setEnabled(!m_busy);
     m_cloneRepositoryAction->setEnabled(!m_busy);
+    m_initRepositoryAction->setEnabled(!m_busy);
     m_refreshAction->setEnabled(hasRepository && !m_busy);
     m_fetchAction->setEnabled(hasRepository && !m_busy);
     m_pullAction->setEnabled(hasRepository && !m_busy);
