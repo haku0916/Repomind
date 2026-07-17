@@ -44,11 +44,12 @@ void PullRequestsPage::setupUi()
 {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(8);
+    layout->setSpacing(2);
 
     // 标题 + 刷新按钮
     auto* headerLayout = new QHBoxLayout;
     auto* titleLabel = new QLabel(tr("Pull Requests"), this);
+    titleLabel->setObjectName(QStringLiteral("sectionLabel"));
     auto* refreshButton = new QPushButton(tr("Refresh"), this);
     refreshButton->setFixedWidth(80);
     headerLayout->addWidget(titleLabel, 1);

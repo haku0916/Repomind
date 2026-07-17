@@ -160,10 +160,11 @@ void ChangesPage::setupUi()
     auto* changesPanel = new QWidget(m_workArea);
     auto* changesLayout = new QVBoxLayout(changesPanel);
     changesLayout->setContentsMargins(0, 0, 0, 0);
-    changesLayout->setSpacing(6);
+    changesLayout->setSpacing(2);
 
     auto* stagedHeader = new QHBoxLayout;
     auto* stagedLabel = new QLabel(tr("Staged Changes"), changesPanel);
+    stagedLabel->setObjectName(QStringLiteral("sectionLabel"));
     stagedLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
     m_unstageAllButton = new QToolButton(changesPanel);
@@ -181,6 +182,7 @@ void ChangesPage::setupUi()
 
     auto* unstagedHeader = new QHBoxLayout;
     auto* unstagedLabel = new QLabel(tr("Changes"), changesPanel);
+    unstagedLabel->setObjectName(QStringLiteral("sectionLabel"));
     unstagedLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
     m_stageAllButton = new QToolButton(changesPanel);

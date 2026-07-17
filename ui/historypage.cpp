@@ -151,9 +151,10 @@ void HistoryPage::setupUi()
     auto* leftPanel = new QWidget(m_mainSplitter);
     auto* leftLayout = new QVBoxLayout(leftPanel);
     leftLayout->setContentsMargins(0, 0, 0, 0);
-    leftLayout->setSpacing(4);
+    leftLayout->setSpacing(2);
 
     auto* historyLabel = new QLabel(tr("Commits"), leftPanel);
+    historyLabel->setObjectName(QStringLiteral("sectionLabel"));
 
     m_commitListView = new QListView(leftPanel);
     m_commitListView->setObjectName(QStringLiteral("commitHistoryListView"));
@@ -219,6 +220,7 @@ void HistoryPage::setupUi()
     filesLayout->setContentsMargins(0, 0, 0, 0);
     filesLayout->setSpacing(2);
     auto* filesLabel = new QLabel(tr("Changed Files"), filesPanel);
+    filesLabel->setObjectName(QStringLiteral("sectionLabel"));
     m_changedFilesList = new QListView(filesPanel);
     m_changedFilesList->setObjectName(QStringLiteral("changedFilesListView"));
     m_changedFilesList->setEditTriggers(QListView::NoEditTriggers);

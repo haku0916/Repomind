@@ -18,5 +18,11 @@
         <file alias="action_stage_all.svg">icons/action_stage_all.svg</file>
         <file alias="action_unstage_all.svg">icons/action_unstage_all.svg</file>
         <file alias="action_commit.svg">icons/action_commit.svg</file>
+        <file alias="tab_changes.svg">icons/tab_changes.svg</file>
+        <file alias="tab_history.svg">icons/tab_history.svg</file>
+        <file alias="tab_stashes.svg">icons/tab_stashes.svg</file>
+        <file alias="tab_conflicts.svg">icons/tab_conflicts.svg</file>
+        <file alias="tab_pr.svg">icons/tab_pr.svg</file>
+        <file alias="tab_settings.svg">icons/tab_settings.svg</file>
     </qresource>
 </RCC>

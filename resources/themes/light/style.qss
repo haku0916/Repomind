@@ -79,29 +79,36 @@ QScrollArea {
 }
 
 /* ==============================================================
-   3. HEADER BAR (dark top bar)
+   3. HEADER BAR (dark top bar, 56px)
    ============================================================== */
 QWidget#topHeaderBar {
     background-color: #2A2A2A;
     border-bottom: 1px solid #3A3A3A;
 }
 
-/* Header buttons — borderless dark blocks */
+/* Header buttons — borderless dark blocks, hover fills full bar height */
 QPushButton#repoMenuButton,
 QPushButton#branchDropdownButton,
 QPushButton#remoteDropdownButton {
     background-color: transparent;
     border: none;
-    border-radius: 6px;
+    border-radius: 0px;
     text-align: left;
-    padding: 2px 10px;
-    font-size: 11px;
+    padding: 8px 16px;
+    font-size: 13px;
+    font-weight: bold;
 }
 
 QPushButton#repoMenuButton:hover,
 QPushButton#branchDropdownButton:hover,
 QPushButton#remoteDropdownButton:hover {
     background-color: #3A3A3A;
+}
+
+/* Header button two-line labels */
+QLabel#headerBtnText {
+    font-size: 13px;
+    background-color: transparent;
 }
 
 QPushButton#repoMenuButton {
@@ -120,13 +127,13 @@ QPushButton#remoteDropdownButton:hover {
     color: #FFFFFF;
 }
 
-/* Header toolbar buttons (Pull, Push, Refresh, Fetch) — 30x30 squares */
+/* Header toolbar buttons (Pull, Push, Refresh, Fetch) — 30x30 squares, no radius */
 QToolButton#topBarActionBtn,
 QToolButton#remoteFetchButton {
     background-color: transparent;
     color: #FFFFFF;
     border: none;
-    border-radius: 6px;
+    border-radius: 0px;
     min-width: 30px;
     min-height: 30px;
     max-width: 30px;
@@ -301,9 +308,9 @@ QLabel {
 
 QLabel#sectionLabel {
     color: #2A2A2A;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: bold;
-    padding: 4px 0px;
+    padding: 1px 0px;
 }
 
 QLabel#commitPanelTitle {
@@ -696,15 +703,24 @@ QGroupBox {
     border: 1px solid #D0D0D0;
     border-radius: 8px;
     margin-top: 12px;
-    padding-top: 16px;
+    padding-top: 24px;
     font-weight: bold;
     background-color: #FFFFFF;
 }
 
+QGroupBox#settingsGroupBox {
+    margin-top: 0px;
+    padding-top: 12px;
+    padding-bottom: 4px;
+    font-weight: normal;
+}
+
 QGroupBox::title {
     subcontrol-origin: margin;
+    subcontrol-position: top left;
     left: 12px;
     padding: 0px 6px;
+    background-color: #FFFFFF;
 }
 
 /* ==============================================================
@@ -793,38 +809,75 @@ QWidget#rightTerminalPanel {
     border-left: 1px solid #3A3A3A;
 }
 
-/* Terminal output (needs objectName in C++: terminalOutputView) */
-QPlainTextEdit#terminalOutputView {
-    background-color: #1A1A1A;
-    color: #D0D0D0;
-    border: none;
-    font-family: "Cascadia Code", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono", monospace;
-    font-size: 10pt;
+/* Terminal title bar */
+QLabel#terminalTitleLabel {
+    color: #A0A0A0;
+    font-size: 12px;
+    font-weight: bold;
+    background-color: transparent;
+    padding: 2px 0px;
 }
 
-/* Terminal input (needs objectName in C++: terminalInputEdit) */
-QLineEdit#terminalInputEdit {
-    background-color: #222222;
-    color: #D0D0D0;
+/* Terminal clear button */
+QPushButton#terminalClearBtn {
+    background-color: #333333;
+    color: #C0C0C0;
+    border: 1px solid #444444;
+    border-radius: 4px;
+    padding: 3px 10px;
+    font-size: 11px;
+    min-height: 22px;
+}
+
+QPushButton#terminalClearBtn:hover {
+    background-color: #444444;
+    color: #FFFFFF;
+}
+
+/* Terminal output */
+QPlainTextEdit#terminalOutputView {
+    background-color: #0D1117;
+    color: #ADBAC7;
     border: 1px solid #3A3A3A;
+    border-radius: 4px;
+    font-family: "Cascadia Code", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono", monospace;
+    font-size: 10pt;
     padding: 4px;
+}
+
+/* Terminal input */
+QLineEdit#terminalInputEdit {
+    background-color: #161B22;
+    color: #ADBAC7;
+    border: 1px solid #3A3A3A;
+    border-radius: 4px;
+    padding: 5px 8px;
     font-family: "Cascadia Code", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono", monospace;
     font-size: 10pt;
     min-height: 26px;
 }
 
-/* Terminal execute button (needs objectName in C++: terminalExecuteBtn) */
+QLineEdit#terminalInputEdit:focus {
+    border-color: #539BF5;
+}
+
+/* Terminal execute button */
 QPushButton#terminalExecuteBtn {
     background-color: #2DA44E;
     color: #FFFFFF;
     border: none;
-    padding: 4px 12px;
+    padding: 5px 14px;
     border-radius: 4px;
-    min-height: 24px;
+    font-size: 12px;
+    min-height: 26px;
 }
 
 QPushButton#terminalExecuteBtn:hover {
     background-color: #347D39;
+}
+
+QPushButton#terminalExecuteBtn:pressed {
+    background-color: #2B8A3E;
 }
 
 /* ==============================================================

@@ -57,6 +57,7 @@ void PageHeaderWidget::setupUi(const QString& title, bool showStatusLabel)
     layout->setContentsMargins(0, 0, 0, 0);
 
     m_titleLabel = new QLabel(title, this);
+    m_titleLabel->setObjectName(QStringLiteral("sectionLabel"));
     m_titleLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
     if (showStatusLabel) {

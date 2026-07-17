@@ -40,11 +40,12 @@ void BranchesPage::setupUi()
 {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(8);
+    layout->setSpacing(2);
 
     // 标题行
     auto* headerLayout = new QHBoxLayout;
     auto* titleLabel = new QLabel(tr("Branches"), this);
+    titleLabel->setObjectName(QStringLiteral("sectionLabel"));
     titleLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
     m_refreshButton = new QToolButton(this);
