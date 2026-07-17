@@ -307,9 +307,26 @@ void ChangesPage::handleUnstagedContextMenu(const QPoint& pos)
     QMenu menu(this);
 
     QAction* stageAction = menu.addAction(tr("Stage"));
+    menu.addSeparator();
+    QAction* discardAction = menu.addAction(tr("Discard Changes"));
+
+    // 仅对未追踪文件显示 Ignore 选项
+    const bool isUntracked = sourceIndex.data(FileChangeModel::UntrackedRole).toBool();
+    QAction* ignoreAction = nullptr;
+    if (isUntracked) {
+        ignoreAction = menu.addAction(tr("Ignore"));
+    }
+
+    QAction* renameAction = menu.addAction(tr("Rename..."));
 
     QAction* chosenAction = menu.exec(m_unstagedListView->viewport()->mapToGlobal(pos));
     if (chosenAction == stageAction) {
         emit stageRequested(sourceIndex);
+    } else if (chosenAction == discardAction) {
+        emit discardRequested(sourceIndex);
+    } else if (ignoreAction && chosenAction == ignoreAction) {
+        emit ignoreRequested(sourceIndex);
+    } else if (chosenAction == renameAction) {
+        emit renameRequested(sourceIndex);
     }
 }

@@ -658,6 +658,33 @@ Result<void> GitService::unstageFile(const QString& repositoryPath, const QStrin
     return m_executor.unstageFile(repositoryPath, filePath);
 }
 
+Result<void> GitService::restoreFile(const QString& repositoryPath, const QString& filePath) const
+{
+    return m_executor.restoreFile(repositoryPath, filePath);
+}
+
+Result<void> GitService::renameFile(const QString& repositoryPath,
+                                    const QString& oldPath,
+                                    const QString& newPath) const
+{
+    return m_executor.mvFile(repositoryPath, oldPath, newPath);
+}
+
+Result<void> GitService::addToGitignore(const QString& repositoryPath,
+                                        const QString& pattern) const
+{
+    const QString gitignorePath = repositoryPath + QStringLiteral("/.gitignore");
+    QFile file(gitignorePath);
+    if (!file.open(QIODevice::Append | QIODevice::Text)) {
+        return Result<void>::failure(
+            QStringLiteral("Cannot open .gitignore for writing: %1").arg(gitignorePath));
+    }
+    QTextStream stream(&file);
+    stream << pattern << QStringLiteral("\n");
+    file.close();
+    return Result<void>::success();
+}
+
 Result<void> GitService::commit(const QString& repositoryPath, const QString& message) const
 {
     return m_executor.commit(repositoryPath, message);

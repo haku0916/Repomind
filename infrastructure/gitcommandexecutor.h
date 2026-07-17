@@ -105,6 +105,15 @@ public:
     Result<void> unstageFile(const QString& repositoryPath,
                              const QString& filePath) const;
 
+    // 丢弃工作区文件的未暂存更改（git restore <file>）
+    Result<void> restoreFile(const QString& repositoryPath,
+                             const QString& filePath) const;
+
+    // 重命名/移动一个已跟踪文件（git mv <oldPath> <newPath>）
+    Result<void> mvFile(const QString& repositoryPath,
+                        const QString& oldPath,
+                        const QString& newPath) const;
+
     // 创建一次提交
     Result<void> commit(const QString& repositoryPath,
                         const QString& message) const;
