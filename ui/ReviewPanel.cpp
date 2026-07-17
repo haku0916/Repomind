@@ -50,6 +50,8 @@ void ReviewPanel::setReviewing(bool reviewing)
     if (reviewing) {
         m_placeholderLabel->setText(tr("AI is reviewing your code, please wait..."));
         m_placeholderLabel->setVisible(true);
+    } else {
+        m_placeholderLabel->setVisible(false);
     }
 }
 
@@ -136,7 +138,7 @@ void ReviewPanel::setupUi()
     // 标题栏
     auto* headerLayout = new QHBoxLayout;
     auto* titleLabel = new QLabel(tr("AI Code Review"), this);
-    titleLabel->setObjectName(QStringLiteral("reviewPanelTitle"));
+    titleLabel->setObjectName(QStringLiteral("sectionLabel"));
 
     m_reviewStagedButton = new QPushButton(tr("Review Staged"), this);
     m_reviewStagedButton->setToolTip(tr("Review staged changes using AI"));

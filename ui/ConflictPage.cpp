@@ -72,7 +72,7 @@ void ConflictPage::setupUi()
 {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(8);
+    layout->setSpacing(2);
 
     // 标题行（含冲突状态标签）
     m_headerWidget = new PageHeaderWidget(tr("Conflicts"), true, this);
@@ -88,6 +88,7 @@ void ConflictPage::setupUi()
     leftLayout->setContentsMargins(0, 0, 0, 0);
 
     auto* listLabel = new QLabel(tr("Conflict Files"), leftPanel);
+    listLabel->setObjectName(QStringLiteral("sectionLabel"));
     m_conflictListView = createListView(leftPanel, QStringLiteral("conflictListView"));
 
     leftLayout->addWidget(listLabel);

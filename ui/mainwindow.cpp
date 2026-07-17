@@ -30,6 +30,7 @@
 #include <QListView>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSizePolicy>
@@ -58,6 +59,17 @@ QPushButton* makeHeaderButton(const QString& label, const QString& value,
     btn->setFlat(true);
     btn->setCursor(Qt::PointingHandCursor);
     return btn;
+}
+
+void updateHeaderValue(QPushButton* btn, const QString& value)
+{
+    if (auto* tl = btn->findChild<QLabel*>(QStringLiteral("headerBtnText"))) {
+        QString label = btn->property("headerLabel").toString();
+        tl->setText(QStringLiteral(
+            "<span style='color:#8B949E;'>%1</span><br>"
+            "<span style='color:#FFFFFF; font-weight:bold;'>%2</span>"
+        ).arg(label, value));
+    }
 }
 
 QLabel* createSectionLabel(const QString& text)
@@ -453,23 +465,42 @@ void MainWindow::setupCentralArea()
     rootLayout->setContentsMargins(0, 0, 0, 0);
     rootLayout->setSpacing(0);
 
-    // ===== GitHub Desktop-style Unified Top Bar (48px) =====
+    // ===== GitHub Desktop-style Unified Top Bar (56px) =====
     auto* topBar = new QWidget(central);
     topBar->setObjectName(QStringLiteral("topHeaderBar"));
-    topBar->setFixedHeight(48);
+    topBar->setFixedHeight(68);
 
     auto* topBarLayout = new QHBoxLayout(topBar);
-    topBarLayout->setContentsMargins(8, 4, 12, 4);
-    topBarLayout->setSpacing(6);
+    topBarLayout->setContentsMargins(4, 0, 12, 0);
+    topBarLayout->setSpacing(4);
 
+    // Helper: create a header button with two QLabel lines inside
+    auto makeHeaderBtn = [](QWidget* parent, const QString& objName,
+                             const QString& label, const QString& value,
+                             int width) -> QPushButton* {
+        auto* btn = new QPushButton(parent);
+        btn->setObjectName(objName);
+        btn->setFixedWidth(width);
+        btn->setFlat(true);
+        btn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+        btn->setProperty("headerLabel", label);
+        auto* lay = new QVBoxLayout(btn);
+        lay->setContentsMargins(14, 6, 14, 6);
+        auto* text = new QLabel(btn);
+        text->setObjectName(QStringLiteral("headerBtnText"));
+        text->setTextFormat(Qt::RichText);
+        text->setText(QStringLiteral(
+            "<span style='color:#8B949E;'>%1</span><br>"
+            "<span style='color:#FFFFFF; font-weight:bold;'>%2</span>"
+        ).arg(label, value));
+        lay->addWidget(text);
+        return btn;
+    };
     // Hamburger menu button (replaces menubar)
-    // Merged repo button: repo name + hamburger menu (Open/Clone)
     m_repositoryNameLabel = nullptr; // replaced by repoBtn below
-    auto* repoBtn = new QPushButton(topBar);
-    repoBtn->setObjectName(QStringLiteral("repoMenuButton"));
-    repoBtn->setText(tr("Repository\nNo repository"));
-    repoBtn->setFixedWidth(155);
-    repoBtn->setFlat(true);
+    auto* repoBtn = makeHeaderBtn(topBar,
+        QStringLiteral("repoMenuButton"),
+        tr("Repository"), tr("No repository"), 260);
     QMenu* repoMenu = new QMenu(repoBtn);
     repoBtn->setMenu(repoMenu);
 
@@ -571,11 +602,9 @@ void MainWindow::setupCentralArea()
     });
 
     // Branch dropdown button
-    auto* branchBtn = new QPushButton(topBar);
-    branchBtn->setObjectName(QStringLiteral("branchDropdownButton"));
-    branchBtn->setText(QStringLiteral("Branch\n-"));
-    branchBtn->setFixedWidth(130);
-    branchBtn->setFlat(true);
+    auto* branchBtn = makeHeaderBtn(topBar,
+        QStringLiteral("branchDropdownButton"),
+        QStringLiteral("Branch"), QStringLiteral("-"), 250);
 
     m_repositoryBranchLabel = nullptr; // no longer a QLabel
     QMenu* branchMenu = new QMenu(branchBtn);
@@ -710,18 +739,16 @@ void MainWindow::setupCentralArea()
     // Update button text when branch changes
     connect(branchMenu, &QMenu::aboutToHide, this, [this, branchBtn]() {
         if (!m_currentRepositoryBranch.isEmpty())
-            branchBtn->setText(tr("Branch\n%1").arg(m_currentRepositoryBranch));
+            updateHeaderValue(branchBtn, m_currentRepositoryBranch);
     });
 
     topBarLayout->addWidget(repoBtn);
     topBarLayout->addWidget(branchBtn);
 
     // Remote dropdown button (scrollable QListView + context menu)
-    auto* remoteBtn = new QPushButton(topBar);
-    remoteBtn->setObjectName(QStringLiteral("remoteDropdownButton"));
-    remoteBtn->setText(tr("Remote\nremote"));
-    remoteBtn->setFixedWidth(110);
-    remoteBtn->setFlat(true);
+    auto* remoteBtn = makeHeaderBtn(topBar,
+        QStringLiteral("remoteDropdownButton"),
+        tr("Remote"), tr("remote"), 250);
     QMenu* remoteMenu = new QMenu(remoteBtn);
     remoteBtn->setMenu(remoteMenu);
 
@@ -760,9 +787,9 @@ void MainWindow::setupCentralArea()
         remoteMenu->addAction(containerAction);
 
         // Left-click → switch current remote (update button text)
-        connect(remoteList, &QListView::clicked, this, [remoteBtn](const QModelIndex& idx) {
+        connect(remoteList, &QListView::clicked, this, [this, remoteBtn](const QModelIndex& idx) {
             const QString name = idx.data(Qt::DisplayRole).toString();
-            if (!name.isEmpty()) remoteBtn->setText(tr("Remote\n%1").arg(name));
+            if (!name.isEmpty()) updateHeaderValue(remoteBtn, name);
         });
 
         // Right-click context menu: Rename, Change URL, Remove
@@ -834,14 +861,15 @@ void MainWindow::setupCentralArea()
 
     // Update remote button text on open (default if none selected)
     connect(remoteMenu, &QMenu::aboutToShow, this, [this, remoteBtn]() {
+        auto* txtLabel = remoteBtn->findChild<QLabel*>(QStringLiteral("headerBtnText"));
         if (!m_remoteModel || m_remoteModel->rowCount() == 0) {
-            remoteBtn->setText(tr("Remote\nremote"));
+            updateHeaderValue(remoteBtn, tr("remote"));
             return;
         }
         // Only set default if button still shows placeholder
-        if (remoteBtn->text() == tr("Remote\nremote")) {
+        if (txtLabel && txtLabel->text().contains(tr("remote"))) {
             const QString first = m_remoteModel->data(m_remoteModel->index(0, 0), Qt::DisplayRole).toString();
-            if (!first.isEmpty()) remoteBtn->setText(tr("Remote\n%1").arg(first));
+            if (!first.isEmpty()) updateHeaderValue(remoteBtn, first);
         }
     });
 
@@ -894,12 +922,12 @@ void MainWindow::setupCentralArea()
     m_pageTabs = new QTabBar(content);
     m_pageTabs->setObjectName(QStringLiteral("pageTabs"));
     m_pageTabs->setExpanding(false);
-    m_pageTabs->addTab(tr("Changes"));
-    m_pageTabs->addTab(tr("History"));
-    m_pageTabs->addTab(tr("Stashes"));
-    m_pageTabs->addTab(tr("Conflicts"));
-    m_pageTabs->addTab(tr("Pull Requests"));
-    m_pageTabs->addTab(tr("Settings"));
+    m_pageTabs->addTab(QIcon(QStringLiteral(":/icons/tab_changes.svg")), tr("Changes"));
+    m_pageTabs->addTab(QIcon(QStringLiteral(":/icons/tab_history.svg")), tr("History"));
+    m_pageTabs->addTab(QIcon(QStringLiteral(":/icons/tab_stashes.svg")), tr("Stashes"));
+    m_pageTabs->addTab(QIcon(QStringLiteral(":/icons/tab_conflicts.svg")), tr("Conflicts"));
+    m_pageTabs->addTab(QIcon(QStringLiteral(":/icons/tab_pr.svg")), tr("Pull Requests"));
+    m_pageTabs->addTab(QIcon(QStringLiteral(":/icons/tab_settings.svg")), tr("Settings"));
 
     // ---- 使用独立页面组件 ----
     m_pageStack = new QStackedWidget(content);
@@ -1037,12 +1065,17 @@ QWidget* MainWindow::createSettingsPage()
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(16, 12, 16, 12);
-    layout->setSpacing(16);
+    layout->setSpacing(8);
 
     // ===== Git Identity =====
-    auto* gitGroup = new QGroupBox(tr("Git Identity"));
-    auto* gitForm = new QFormLayout(gitGroup);
-    gitForm->setSpacing(8);
+    auto* gitLabel = new QLabel(tr("Git Identity"));
+    gitLabel->setObjectName(QStringLiteral("sectionLabel"));
+    layout->addWidget(gitLabel);
+
+    auto* gitBox = new QGroupBox(page);
+    gitBox->setObjectName(QStringLiteral("settingsGroupBox"));
+    auto* gitForm = new QFormLayout(gitBox);
+    gitForm->setSpacing(6);
 
     auto* userNameEdit = new QLineEdit;
     userNameEdit->setPlaceholderText(tr("e.g. Zhang San"));
@@ -1052,12 +1085,17 @@ QWidget* MainWindow::createSettingsPage()
     userEmailEdit->setPlaceholderText(tr("e.g. zhangsan@example.com"));
     gitForm->addRow(tr("Email:"), userEmailEdit);
 
-    layout->addWidget(gitGroup);
+    layout->addWidget(gitBox);
 
     // ===== Default Path =====
-    auto* pathGroup = new QGroupBox(tr("Default Path"));
-    auto* pathForm = new QFormLayout(pathGroup);
-    pathForm->setSpacing(8);
+    auto* pathLabel = new QLabel(tr("Default Path"));
+    pathLabel->setObjectName(QStringLiteral("sectionLabel"));
+    layout->addWidget(pathLabel);
+
+    auto* pathBox = new QGroupBox(page);
+    pathBox->setObjectName(QStringLiteral("settingsGroupBox"));
+    auto* pathForm = new QFormLayout(pathBox);
+    pathForm->setSpacing(6);
 
     auto* pathLayout = new QHBoxLayout;
     auto* defaultPathEdit = new QLineEdit;
@@ -1074,12 +1112,17 @@ QWidget* MainWindow::createSettingsPage()
         if (!dir.isEmpty()) defaultPathEdit->setText(dir);
     });
 
-    layout->addWidget(pathGroup);
+    layout->addWidget(pathBox);
 
     // ===== AI Configuration =====
-    auto* aiGroup = new QGroupBox(tr("AI Configuration"));
-    auto* aiForm = new QFormLayout(aiGroup);
-    aiForm->setSpacing(8);
+    auto* aiLabel = new QLabel(tr("AI Configuration"));
+    aiLabel->setObjectName(QStringLiteral("sectionLabel"));
+    layout->addWidget(aiLabel);
+
+    auto* aiBox = new QGroupBox(page);
+    aiBox->setObjectName(QStringLiteral("settingsGroupBox"));
+    auto* aiForm = new QFormLayout(aiBox);
+    aiForm->setSpacing(6);
 
     auto* aiProviderCombo = new QComboBox;
     aiProviderCombo->setEditable(true);
@@ -1104,12 +1147,17 @@ QWidget* MainWindow::createSettingsPage()
     aiModelEdit->setPlaceholderText(tr("Model name (e.g. gpt-4o)"));
     aiForm->addRow(tr("Model:"), aiModelEdit);
 
-    layout->addWidget(aiGroup);
+    layout->addWidget(aiBox);
 
     // ===== Account =====
-    auto* acctGroup = new QGroupBox(tr("Code Hosting Account"));
-    auto* acctLayout = new QVBoxLayout(acctGroup);
-    acctLayout->setSpacing(8);
+    auto* acctLabel = new QLabel(tr("Code Hosting Account"));
+    acctLabel->setObjectName(QStringLiteral("sectionLabel"));
+    layout->addWidget(acctLabel);
+
+    auto* acctBox = new QGroupBox(page);
+    acctBox->setObjectName(QStringLiteral("settingsGroupBox"));
+    auto* acctLayout = new QVBoxLayout(acctBox);
+    acctLayout->setSpacing(6);
 
     auto* loginStatusLabel = new QLabel(tr("Not logged in"));
     loginStatusLabel->setObjectName(QStringLiteral("settingsLoginStatus"));
@@ -1120,7 +1168,7 @@ QWidget* MainWindow::createSettingsPage()
     connect(loginBtn, &QPushButton::clicked, this, &MainWindow::loginRequested);
     acctLayout->addWidget(loginBtn);
 
-    layout->addWidget(acctGroup);
+    layout->addWidget(acctBox);
 
     // ===== Save Button =====
     auto* saveBtn = new QPushButton(tr("Save Settings"));
@@ -1128,7 +1176,7 @@ QWidget* MainWindow::createSettingsPage()
     layout->addWidget(saveBtn);
 
     // Connect save: read all fields and write to SettingsService
-    connect(saveBtn, &QPushButton::clicked, this, [=]() {
+    connect(saveBtn, &QPushButton::clicked, saveBtn, [=]() {
         if (!m_settingsService) return;
         m_settingsService->setValue(QStringLiteral("git/userName"), userNameEdit->text().trimmed());
         m_settingsService->setValue(QStringLiteral("git/userEmail"), userEmailEdit->text().trimmed());
@@ -1142,8 +1190,11 @@ QWidget* MainWindow::createSettingsPage()
         setStatusMessage(tr("Settings saved."), 3000);
     });
 
-    // Populate fields from existing settings
-    if (m_settingsService) {
+    // Populate fields from existing settings (deferred — m_settingsService is
+    // set after MainWindow construction, so we wait for the event loop)
+    QTimer::singleShot(0, saveBtn, [this, userNameEdit, userEmailEdit, defaultPathEdit,
+                                     aiProviderCombo, aiApiKeyEdit, aiModelEdit]() {
+        if (!m_settingsService) return;
         userNameEdit->setText(m_settingsService->value(QStringLiteral("git/userName")).toString());
         userEmailEdit->setText(m_settingsService->value(QStringLiteral("git/userEmail")).toString());
         defaultPathEdit->setText(m_settingsService->defaultClonePath());
@@ -1152,7 +1203,7 @@ QWidget* MainWindow::createSettingsPage()
         else aiProviderCombo->setEditText(m_settingsService->aiProvider());
         aiApiKeyEdit->setText(m_settingsService->aiApiKey());
         aiModelEdit->setText(m_settingsService->aiModel());
-    }
+    });
 
     layout->addStretch(1);
     scroll->setWidget(page);
@@ -1177,14 +1228,14 @@ void MainWindow::updateRepositoryHeader()
 
     auto* repoBtn = findChild<QPushButton*>(QStringLiteral("repoMenuButton"));
     if (repoBtn) {
-        repoBtn->setText(tr("Repository\n%1").arg(name));
+        updateHeaderValue(repoBtn, name);
         repoBtn->setToolTip(m_currentRepositoryPath);
     }
 
     // Update branch dropdown button text
     auto* branchBtn = findChild<QPushButton*>(QStringLiteral("branchDropdownButton"));
     if (branchBtn)
-        branchBtn->setText(tr("Branch\n%1").arg(branch));
+        updateHeaderValue(branchBtn, branch);
 
     m_refreshAction->setEnabled(hasRepository && !m_busy);
     m_fetchAction->setEnabled(hasRepository && !m_busy);

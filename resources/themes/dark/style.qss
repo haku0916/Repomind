@@ -24,16 +24,18 @@ QMainWindow { background-color: #1E1E1E; }
 QWidget { background-color: #1E1E1E; color: #ADBAC7; font-family: "Segoe UI", "SF Pro Text", "Helvetica Neue", "Microsoft YaHei", "PingFang SC", sans-serif; font-size: 13px; }
 QScrollArea { border: none; background-color: transparent; }
 
-/* === Header Bar === */
+/* === Header Bar (56px, hover fills full height) === */
 QWidget#topHeaderBar { background-color: #24292E; border-bottom: 1px solid #373E47; }
-QPushButton#repoMenuButton, QPushButton#branchDropdownButton, QPushButton#remoteDropdownButton { background-color: transparent; border: none; border-radius: 6px; text-align: left; padding: 2px 10px; font-size: 11px; }
+QPushButton#repoMenuButton, QPushButton#branchDropdownButton, QPushButton#remoteDropdownButton { background-color: transparent; border: none; border-radius: 0px; text-align: left; padding: 8px 16px; font-size: 13px; font-weight: bold; }
 QPushButton#repoMenuButton:hover, QPushButton#branchDropdownButton:hover, QPushButton#remoteDropdownButton:hover { background-color: #2D333B; }
+
+QLabel#headerBtnText { font-size: 13px; background-color: transparent; }
 QPushButton#repoMenuButton { color: #ADBAC7; }
 QPushButton#branchDropdownButton { color: #539BF5; }
 QPushButton#remoteDropdownButton { color: #768390; }
 QPushButton#remoteDropdownButton:hover { color: #ADBAC7; }
 
-QToolButton#topBarActionBtn, QToolButton#remoteFetchButton { background-color: transparent; color: #ADBAC7; border: none; border-radius: 6px; min-width: 30px; min-height: 30px; max-width: 30px; max-height: 30px; padding: 0px; margin: 0px 1px; qproperty-iconSize: 18px; }
+QToolButton#topBarActionBtn, QToolButton#remoteFetchButton { background-color: transparent; color: #ADBAC7; border: none; border-radius: 0px; min-width: 30px; min-height: 30px; max-width: 30px; max-height: 30px; padding: 0px; margin: 0px 1px; qproperty-iconSize: 18px; }
 QToolButton#topBarActionBtn:hover, QToolButton#remoteFetchButton:hover { background-color: #343941; }
 QToolButton#topBarActionBtn:pressed, QToolButton#remoteFetchButton:pressed { background-color: #3A424A; }
 QToolButton#topBarActionBtn:disabled { color: #484F58; }
@@ -64,7 +66,7 @@ QWidget#branchPopupContainer, QWidget#repoPopupContainer, QWidget#remotePopupCon
 
 /* === Labels === */
 QLabel { background-color: transparent; color: #ADBAC7; }
-QLabel#sectionLabel { color: #ADBAC7; font-size: 14px; font-weight: bold; }
+QLabel#sectionLabel { color: #ADBAC7; font-size: 13px; font-weight: bold; padding: 1px 0px; }
 QLabel#diffViewerPlaceholder { color: #636E7B; font-size: 14px; }
 QLabel#historyToggleLabel { color: #768390; font-size: 11px; margin-left: 6px; }
 QLabel#settingsLoginStatus { color: #768390; font-size: 13px; }
@@ -122,8 +124,9 @@ QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #444C56; bor
 QCheckBox::indicator:checked { background-color: #539BF5; border-color: #539BF5; }
 
 /* === GroupBox & ScrollBar === */
-QGroupBox { color: #ADBAC7; border: 1px solid #444C56; border-radius: 8px; margin-top: 12px; padding-top: 16px; font-weight: bold; background-color: #2D333B; }
-QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0px 6px; }
+QGroupBox { color: #ADBAC7; border: 1px solid #444C56; border-radius: 8px; margin-top: 12px; padding-top: 24px; font-weight: bold; background-color: #2D333B; }
+QGroupBox#settingsGroupBox { margin-top: 0px; padding-top: 12px; padding-bottom: 4px; font-weight: normal; }
+QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 12px; padding: 0px 6px; background-color: #2D333B; }
 QScrollBar:vertical { background-color: transparent; width: 8px; margin: 0px; }
 QScrollBar::handle:vertical { background-color: #444C56; border-radius: 4px; min-height: 30px; }
 QScrollBar::handle:vertical:hover { background-color: #545D68; }
@@ -142,10 +145,20 @@ QFrame[frameShape="4"] { background-color: #373E47; max-height: 1px; border: non
 
 /* === Terminal Panel === */
 QWidget#rightTerminalPanel { background-color: #1E1E1E; border-left: 1px solid #373E47; }
-QPlainTextEdit#terminalOutputView { background-color: #0D1117; color: #ADBAC7; border: 1px solid #444C56; font-family: "Cascadia Code", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono", monospace; font-size: 10pt; }
-QLineEdit#terminalInputEdit { background-color: #161B22; color: #ADBAC7; border: 1px solid #444C56; padding: 4px; font-family: "Cascadia Code", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono", monospace; font-size: 10pt; min-height: 26px; }
-QPushButton#terminalExecuteBtn { background-color: #2DA44E; color: #FFFFFF; border: none; padding: 4px 12px; border-radius: 4px; min-height: 24px; }
+
+QLabel#terminalTitleLabel { color: #768390; font-size: 12px; font-weight: bold; background-color: transparent; padding: 2px 0px; }
+
+QPushButton#terminalClearBtn { background-color: #373E47; color: #ADBAC7; border: 1px solid #444C56; border-radius: 4px; padding: 3px 10px; font-size: 11px; min-height: 22px; }
+QPushButton#terminalClearBtn:hover { background-color: #444C56; color: #FFFFFF; }
+
+QPlainTextEdit#terminalOutputView { background-color: #0D1117; color: #ADBAC7; border: 1px solid #444C56; border-radius: 4px; padding: 4px; font-family: "Cascadia Code", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono", monospace; font-size: 10pt; }
+
+QLineEdit#terminalInputEdit { background-color: #161B22; color: #ADBAC7; border: 1px solid #444C56; border-radius: 4px; padding: 5px 8px; font-family: "Cascadia Code", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono", monospace; font-size: 10pt; min-height: 26px; }
+QLineEdit#terminalInputEdit:focus { border-color: #539BF5; }
+
+QPushButton#terminalExecuteBtn { background-color: #2DA44E; color: #FFFFFF; border: none; padding: 5px 14px; border-radius: 4px; font-size: 12px; min-height: 26px; }
 QPushButton#terminalExecuteBtn:hover { background-color: #347D39; }
+QPushButton#terminalExecuteBtn:pressed { background-color: #2B8A3E; }
 
 /* === Dynamic Properties === */
 QLabel[type="error"] { background-color: #3D1F1F; color: #F47067; border: 1px solid #F47067; border-radius: 6px; padding: 10px 18px; font-size: 13px; }
