@@ -1195,6 +1195,10 @@ QWidget* MainWindow::createSettingsPage()
         m_settingsService->setAIModel(aiModelEdit->text().trimmed());
         m_settingsService->sync();
         setStatusMessage(tr("Settings saved."), 3000);
+        saveBtn->setText(tr("✓ Saved"));
+        QTimer::singleShot(2000, saveBtn, [saveBtn]() {
+            saveBtn->setText(QObject::tr("Save Settings"));
+        });
     });
 
     // Populate fields from existing settings (deferred — m_settingsService is
